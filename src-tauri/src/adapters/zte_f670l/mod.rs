@@ -14,10 +14,10 @@ use url::Url;
 use crate::adapters::{BoxFuture, RouterAdapter};
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, ConnectedDevice, NearbyWifiNetwork, NetworkTelemetry,
+    AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, NearbyWifiNetwork, NetworkTelemetry,
     ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus, WifiAdvancedSettings,
-    WifiBand, WifiNetwork, WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload,
-    WlanMacFilterState,
+    WifiBand, WifiNetwork, WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode,
+    WlanMacFilterRulePayload, WlanMacFilterState,
 };
 use crate::security;
 
@@ -483,19 +483,43 @@ impl ZteF670lAdapter {
     }
 }
 
+const WIFI_MAX_CLIENTS_MIN: u16 = 1;
+const WIFI_MAX_CLIENTS_MAX: u16 = 64;
+
+fn validate_wifi_max_clients(max_clients: Option<u16>) -> Result<(), RouterError> {
+    if let Some(limit) = max_clients
+        && !(WIFI_MAX_CLIENTS_MIN..=WIFI_MAX_CLIENTS_MAX).contains(&limit)
+    {
+        return Err(RouterError::ValidationError(format!(
+            "Maximum Wi-Fi clients must be between {WIFI_MAX_CLIENTS_MIN} and {WIFI_MAX_CLIENTS_MAX}."
+        )));
+    }
+    Ok(())
+}
+
 /// Builds the exact form fields for `wlan_wlansssidconf_lua.lua` (`IF_ACTION=Apply`),
 /// encrypting `KeyPassphrase` with AES-256-CBC + RSA-wrapped `encode` parameter when
 /// `encode_passphrase` is `true` (matching ZTE's `commConf.setEncode` + `<encode>KeyPassphrase</encode>`).
+///
+/// Writes `VapIsolationEnable` and `MaxUserNum` from `payload` when provided, falling back to the
+/// router's existing values (`existing_vap_isolation` / `existing_max_clients`) when omitted.
 fn build_wifi_update_fields(
     payload: &WifiUpdatePayload,
     psk_id: &str,
     security_mode: &str,
+    existing_vap_isolation: Option<bool>,
+    existing_max_clients: Option<u16>,
     encode_passphrase: bool,
     rsa_pubkey_pem: Option<&str>,
 ) -> Result<Vec<(String, String)>, RouterError> {
+    validate_wifi_max_clients(payload.max_clients)?;
+
     let (beacon_type, wpa_enc, i11_enc) = encryption_params_from_security_mode(security_mode);
     let enable_str = if payload.enabled { "1" } else { "0" };
     let hidden_str = if payload.hidden { "1" } else { "0" };
+
+    let effective_vap_isolation = payload.vap_isolation_enabled.or(existing_vap_isolation);
+    let effective_max_clients = payload.max_clients.or(existing_max_clients);
 
     let (passphrase_value, encode_key_value) = if encode_passphrase {
         let crypto_key = crypto::generate_random_digits(16);
@@ -521,8 +545,20 @@ fn build_wifi_update_fields(
         ("11iAuthMode".into(), "PSKAuthentication".into()),
         ("WPAEncryptType".into(), wpa_enc.into()),
         ("11iEncryptType".into(), i11_enc.into()),
-        ("KeyPassphrase".into(), passphrase_value),
     ];
+
+    if let Some(vap_iso) = effective_vap_isolation {
+        fields.push((
+            "VapIsolationEnable".into(),
+            if vap_iso { "1" } else { "0" }.into(),
+        ));
+    }
+
+    if let Some(max_c) = effective_max_clients {
+        fields.push(("MaxUserNum".into(), max_c.to_string()));
+    }
+
+    fields.push(("KeyPassphrase".into(), passphrase_value));
 
     if let Some(encoded_kv) = encode_key_value {
         fields.push(("encode".into(), encoded_kv));
@@ -729,6 +765,7 @@ impl RouterAdapter for ZteF670lAdapter {
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async move {
             let validated = security::validate_wifi_update(&payload)?;
+            validate_wifi_max_clients(validated.max_clients)?;
 
             // Prime wlanBasic and read current config to get a fresh _sessionTOKEN, PSK ID, and <encode> flags.
             let current_xml = self
@@ -758,6 +795,8 @@ impl RouterAdapter for ZteF670lAdapter {
                 &validated,
                 &psk_id,
                 &target.security_mode,
+                target.vap_isolation_enabled,
+                target.max_clients,
                 encode_passphrase,
                 rsa_pubkey_pem.as_deref(),
             )?;
@@ -919,8 +958,22 @@ impl RouterAdapter for ZteF670lAdapter {
         Box::pin(async move { self.apply_wifi_radio_enabled(radio_id, enabled).await })
     }
 
+    fn set_wifi_radio_schedule<'a>(
+        &'a self,
+        schedule: WifiRadioSchedule,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_wifi_radio_schedule(schedule).await })
+    }
+
     fn set_band_steering_enabled(&self, enabled: bool) -> BoxFuture<'_, Result<(), RouterError>> {
         Box::pin(async move { self.apply_band_steering_enabled(enabled).await })
+    }
+
+    fn update_band_steering_config<'a>(
+        &'a self,
+        config: BandSteeringConfig,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_band_steering_config(config).await })
     }
 
     fn set_isolate_all_ssid(&self, enabled: bool) -> BoxFuture<'_, Result<(), RouterError>> {
@@ -1006,6 +1059,17 @@ mod tests {
                 signal_strength: None,
                 tx_rate_mbps: None,
                 rx_rate_mbps: None,
+                current_mode: None,
+                channel_width: None,
+                snr: None,
+                noise: None,
+                mcs: None,
+                connect_time: None,
+                link_time_seconds: None,
+                rx_bytes: None,
+                tx_bytes: None,
+                rx_packets: None,
+                tx_packets: None,
             },
             ConnectedDevice {
                 id: "aa:bb:cc:dd:ee:02".into(),
@@ -1021,6 +1085,17 @@ mod tests {
                 signal_strength: None,
                 tx_rate_mbps: None,
                 rx_rate_mbps: None,
+                current_mode: None,
+                channel_width: None,
+                snr: None,
+                noise: None,
+                mcs: None,
+                connect_time: None,
+                link_time_seconds: None,
+                rx_bytes: None,
+                tx_bytes: None,
+                rx_packets: None,
+                tx_packets: None,
             },
         ];
 
@@ -1038,12 +1113,25 @@ mod tests {
             signal_strength: Some(-52),
             tx_rate_mbps: Some(866),
             rx_rate_mbps: Some(780),
+            current_mode: Some("11ac".into()),
+            channel_width: Some("80MHz".into()),
+            snr: Some(44),
+            noise: Some(-96),
+            mcs: Some(9),
+            connect_time: Some("2026/01/15 Thu 05:32:10".into()),
+            link_time_seconds: Some(9_831),
+            rx_bytes: Some(55_440_307),
+            tx_bytes: Some(198_165_845),
+            rx_packets: Some(134_072),
+            tx_packets: Some(196_832),
         }];
 
         let merged = merge_connected_devices(lan, wlan);
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[0].interface, DeviceInterface::Wifi5g);
         assert_eq!(merged[0].signal_strength, Some(-52));
+        assert_eq!(merged[0].current_mode.as_deref(), Some("11ac"));
+        assert_eq!(merged[0].channel_width.as_deref(), Some("80MHz"));
         assert_eq!(merged[1].interface, DeviceInterface::Lan);
         assert_eq!(merged[1].lan_port.as_deref(), Some("LAN2"));
     }
@@ -1056,26 +1144,48 @@ mod tests {
             password: "ExamplePass5G!".into(),
             enabled: true,
             hidden: false,
+            vap_isolation_enabled: Some(true),
+            max_clients: Some(24),
         };
 
-        let encoded_fields =
-            build_wifi_update_fields(&payload, "DEV.WIFI.AP5.PSK1", "WPA2-PSK-AES", true, None)
-                .expect("encoded Wi-Fi fields should build");
+        let encoded_fields = build_wifi_update_fields(
+            &payload,
+            "DEV.WIFI.AP5.PSK1",
+            "WPA2-PSK-AES",
+            Some(false),
+            Some(32),
+            true,
+            None,
+        )
+        .expect("encoded Wi-Fi fields should build");
         let map: std::collections::HashMap<_, _> = encoded_fields.into_iter().collect();
         assert_eq!(map.get("IF_ACTION").map(String::as_str), Some("Apply"));
         assert_eq!(map.get("_PSKCONIG").map(String::as_str), Some("Y"));
         assert_eq!(map.get("_WEPCONIG").map(String::as_str), Some("N"));
         assert_eq!(map.get("BeaconType").map(String::as_str), Some("11i"));
+        assert_eq!(map.get("VapIsolationEnable").map(String::as_str), Some("1"));
+        assert_eq!(map.get("MaxUserNum").map(String::as_str), Some("24"));
         assert_ne!(
             map.get("KeyPassphrase").map(String::as_str),
             Some("ExamplePass5G!")
         );
         assert!(map.contains_key("encode"));
 
+        let preserve_payload = WifiUpdatePayload {
+            id: "DEV.WIFI.AP5".into(),
+            ssid: "HomeWiFi_5G".into(),
+            password: "ExamplePass5G!".into(),
+            enabled: true,
+            hidden: false,
+            vap_isolation_enabled: None,
+            max_clients: None,
+        };
         let plain_fields = build_wifi_update_fields(
-            &payload,
+            &preserve_payload,
             "DEV.WIFI.AP5.PSK1",
             "WPA/WPA2-PSK-TKIP/AES",
+            Some(false),
+            Some(32),
             false,
             None,
         )
@@ -1090,10 +1200,71 @@ mod tests {
             Some("TKIPandAESEncryption")
         );
         assert_eq!(
+            plain_map.get("VapIsolationEnable").map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(plain_map.get("MaxUserNum").map(String::as_str), Some("32"));
+        assert_eq!(
             plain_map.get("KeyPassphrase").map(String::as_str),
             Some("ExamplePass5G!")
         );
         assert!(!plain_map.contains_key("encode"));
+
+        // Rejects out-of-range max_clients (0 and 65)
+        for bad_max in [0u16, 65u16] {
+            let mut bad_payload = preserve_payload.clone();
+            bad_payload.max_clients = Some(bad_max);
+            assert!(matches!(
+                build_wifi_update_fields(
+                    &bad_payload,
+                    "DEV.WIFI.AP5.PSK1",
+                    "WPA2-PSK-AES",
+                    Some(false),
+                    Some(32),
+                    false,
+                    None,
+                ),
+                Err(RouterError::ValidationError(_))
+            ));
+        }
+
+        // Accepts boundary max_clients (1 and 64) and omits optional fields when both payload & router are None
+        for ok_max in [1u16, 64u16] {
+            let mut ok_payload = preserve_payload.clone();
+            ok_payload.max_clients = Some(ok_max);
+            let ok_map: std::collections::HashMap<_, _> = build_wifi_update_fields(
+                &ok_payload,
+                "DEV.WIFI.AP5.PSK1",
+                "WPA2-PSK-AES",
+                None,
+                None,
+                false,
+                None,
+            )
+            .expect("boundary max_clients should succeed")
+            .into_iter()
+            .collect();
+            assert_eq!(
+                ok_map.get("MaxUserNum").map(String::as_str),
+                Some(ok_max.to_string().as_str())
+            );
+            assert!(!ok_map.contains_key("VapIsolationEnable"));
+        }
+
+        let none_map: std::collections::HashMap<_, _> = build_wifi_update_fields(
+            &preserve_payload,
+            "DEV.WIFI.AP5.PSK1",
+            "WPA2-PSK-AES",
+            None,
+            None,
+            false,
+            None,
+        )
+        .expect("None optional fields should succeed")
+        .into_iter()
+        .collect();
+        assert!(!none_map.contains_key("VapIsolationEnable"));
+        assert!(!none_map.contains_key("MaxUserNum"));
     }
 
     #[test]

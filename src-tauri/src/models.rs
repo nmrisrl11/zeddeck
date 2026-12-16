@@ -91,6 +91,28 @@ pub struct ConnectedDevice {
     pub signal_strength: Option<i32>,
     pub tx_rate_mbps: Option<u32>,
     pub rx_rate_mbps: Option<u32>,
+    #[serde(default)]
+    pub current_mode: Option<String>,
+    #[serde(default)]
+    pub channel_width: Option<String>,
+    #[serde(default)]
+    pub snr: Option<i32>,
+    #[serde(default)]
+    pub noise: Option<i32>,
+    #[serde(default)]
+    pub mcs: Option<u16>,
+    #[serde(default)]
+    pub connect_time: Option<String>,
+    #[serde(default)]
+    pub link_time_seconds: Option<u64>,
+    #[serde(default)]
+    pub rx_bytes: Option<u64>,
+    #[serde(default)]
+    pub tx_bytes: Option<u64>,
+    #[serde(default)]
+    pub rx_packets: Option<u64>,
+    #[serde(default)]
+    pub tx_packets: Option<u64>,
 }
 
 /// Radio frequency band for a Wi-Fi SSID slot.
@@ -115,6 +137,10 @@ pub struct WifiNetwork {
     pub security_mode: String,
     pub password: Option<String>,
     pub hidden: bool,
+    #[serde(default)]
+    pub vap_isolation_enabled: Option<bool>,
+    #[serde(default)]
+    pub max_clients: Option<u16>,
 }
 
 impl fmt::Debug for WifiNetwork {
@@ -129,6 +155,8 @@ impl fmt::Debug for WifiNetwork {
             .field("security_mode", &self.security_mode)
             .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
             .field("hidden", &self.hidden)
+            .field("vap_isolation_enabled", &self.vap_isolation_enabled)
+            .field("max_clients", &self.max_clients)
             .finish()
     }
 }
@@ -142,6 +170,10 @@ pub struct WifiUpdatePayload {
     pub password: String,
     pub enabled: bool,
     pub hidden: bool,
+    #[serde(default)]
+    pub vap_isolation_enabled: Option<bool>,
+    #[serde(default)]
+    pub max_clients: Option<u16>,
 }
 
 impl fmt::Debug for WifiUpdatePayload {
@@ -152,6 +184,8 @@ impl fmt::Debug for WifiUpdatePayload {
             .field("password", &"[REDACTED]")
             .field("enabled", &self.enabled)
             .field("hidden", &self.hidden)
+            .field("vap_isolation_enabled", &self.vap_isolation_enabled)
+            .field("max_clients", &self.max_clients)
             .finish()
     }
 }
@@ -261,6 +295,27 @@ pub struct WifiRadioState {
     pub enabled: bool,
 }
 
+/// Wi-Fi radio sleep/timer schedule (`OBJ_WLANTIMECFG_ID` + `OBJ_WLANTIME_ID`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiRadioSchedule {
+    pub enabled: bool,
+    /// Schedule window start in 24-hour `HH:MM` format (e.g. `"23:00"`).
+    pub start_time: String,
+    /// Schedule window end in 24-hour `HH:MM` format (e.g. `"06:00"`).
+    pub end_time: String,
+}
+
+/// Band Steering tuning parameters (`OBJ_SPLIT_BANDSTEERING_ID` + `OBJ_MULTIAP_BANDSTEER_ID`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BandSteeringConfig {
+    pub enabled: bool,
+    pub load_balance_enabled: bool,
+    pub rssi_limit_24g: i32,
+    pub rssi_limit_5g: i32,
+}
+
 /// Aggregated Wi-Fi radio and advanced toggle settings (`wlanBasic`, `wifibandsteer`, `isolate`, `wps`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -270,6 +325,10 @@ pub struct WifiAdvancedSettings {
     pub ssid_sync_enabled: Option<bool>,
     pub isolate_all_ssid: Option<bool>,
     pub wps_enabled: Option<bool>,
+    #[serde(default)]
+    pub radio_schedule: Option<WifiRadioSchedule>,
+    #[serde(default)]
+    pub band_steering_config: Option<BandSteeringConfig>,
 }
 
 /// Neighboring Wi-Fi access point discovered by the router's RF survey (`OBJ_WLANGETNEBAP_ID`).
@@ -380,10 +439,14 @@ mod tests {
             security_mode: "WPA2-PSK".into(),
             password: Some("SuperSecretPass123!".into()),
             hidden: false,
+            vap_isolation_enabled: Some(true),
+            max_clients: Some(16),
         };
         let debug_str = format!("{net:?}");
         assert!(!debug_str.contains("SuperSecretPass123!"));
         assert!(debug_str.contains("[REDACTED]"));
+        assert!(debug_str.contains("vap_isolation_enabled: Some(true)"));
+        assert!(debug_str.contains("max_clients: Some(16)"));
 
         let payload = WifiUpdatePayload {
             id: "DEV.WIFI.AP5".into(),
@@ -391,10 +454,13 @@ mod tests {
             password: "AnotherSecret456!".into(),
             enabled: true,
             hidden: false,
+            vap_isolation_enabled: Some(false),
+            max_clients: Some(32),
         };
         let payload_debug = format!("{payload:?}");
         assert!(!payload_debug.contains("AnotherSecret456!"));
         assert!(payload_debug.contains("[REDACTED]"));
+        assert!(payload_debug.contains("max_clients: Some(32)"));
     }
 
     #[test]
@@ -467,6 +533,17 @@ mod tests {
             signal_strength: None,
             tx_rate_mbps: None,
             rx_rate_mbps: None,
+            current_mode: None,
+            channel_width: None,
+            snr: None,
+            noise: None,
+            mcs: None,
+            connect_time: None,
+            link_time_seconds: None,
+            rx_bytes: None,
+            tx_bytes: None,
+            rx_packets: None,
+            tx_packets: None,
         };
         let devices = vec![
             make_dev("AA:BB:CC:DD:EE:01", DeviceInterface::Wifi5g),
@@ -543,12 +620,30 @@ mod tests {
             ssid_sync_enabled: Some(true),
             isolate_all_ssid: Some(false),
             wps_enabled: Some(false),
+            radio_schedule: Some(WifiRadioSchedule {
+                enabled: true,
+                start_time: "23:00".into(),
+                end_time: "06:00".into(),
+            }),
+            band_steering_config: Some(BandSteeringConfig {
+                enabled: true,
+                load_balance_enabled: false,
+                rssi_limit_24g: -60,
+                rssi_limit_5g: -75,
+            }),
         };
         let ajson = serde_json::to_value(&adv).unwrap();
         assert_eq!(ajson["bandSteeringEnabled"], true);
         assert_eq!(ajson["ssidSyncEnabled"], true);
         assert_eq!(ajson["isolateAllSsid"], false);
         assert_eq!(ajson["wpsEnabled"], false);
+        assert_eq!(ajson["radioSchedule"]["enabled"], true);
+        assert_eq!(ajson["radioSchedule"]["startTime"], "23:00");
+        assert_eq!(ajson["radioSchedule"]["endTime"], "06:00");
+        assert_eq!(ajson["bandSteeringConfig"]["enabled"], true);
+        assert_eq!(ajson["bandSteeringConfig"]["loadBalanceEnabled"], false);
+        assert_eq!(ajson["bandSteeringConfig"]["rssiLimit24g"], -60);
+        assert_eq!(ajson["bandSteeringConfig"]["rssiLimit5g"], -75);
 
         let nearby = NearbyWifiNetwork {
             ssid: "NeighborNet".into(),
@@ -593,5 +688,88 @@ mod tests {
         assert_eq!(tjson["lanPorts"][0]["speedMbps"], 1000);
         assert_eq!(tjson["lanPorts"][0]["rxBytes"], 1024);
         assert_eq!(tjson["lanPorts"][0]["txPackets"], 20);
+    }
+
+    #[test]
+    fn extended_models_support_serde_default_and_camel_case() {
+        let legacy_device_json = r#"{
+            "id": "02:00:00:00:02:01",
+            "hostname": "Phone-24G",
+            "ipAddress": "192.168.1.20",
+            "ipv6Address": null,
+            "macAddress": "02:00:00:00:02:01",
+            "interface": "wifi_24g",
+            "ssidIndex": 1,
+            "ssidName": "HomeWiFi",
+            "lanPort": null,
+            "active": true,
+            "signalStrength": -65,
+            "txRateMbps": 150,
+            "rxRateMbps": 81
+        }"#;
+        let legacy_device: ConnectedDevice =
+            serde_json::from_str(legacy_device_json).expect("legacy ConnectedDevice should parse");
+        assert_eq!(legacy_device.current_mode, None);
+        assert_eq!(legacy_device.channel_width, None);
+        assert_eq!(legacy_device.snr, None);
+        assert_eq!(legacy_device.noise, None);
+        assert_eq!(legacy_device.mcs, None);
+        assert_eq!(legacy_device.connect_time, None);
+        assert_eq!(legacy_device.link_time_seconds, None);
+        assert_eq!(legacy_device.rx_bytes, None);
+        assert_eq!(legacy_device.tx_bytes, None);
+        assert_eq!(legacy_device.rx_packets, None);
+        assert_eq!(legacy_device.tx_packets, None);
+
+        let rich_device = ConnectedDevice {
+            current_mode: Some("11ac".into()),
+            channel_width: Some("80MHz".into()),
+            snr: Some(44),
+            noise: Some(-96),
+            mcs: Some(9),
+            connect_time: Some("2026/01/15 Thu 05:32:10".into()),
+            link_time_seconds: Some(9_831),
+            rx_bytes: Some(55_440_307),
+            tx_bytes: Some(198_165_845),
+            rx_packets: Some(134_072),
+            tx_packets: Some(196_832),
+            ..legacy_device
+        };
+        let djson = serde_json::to_value(&rich_device).unwrap();
+        assert_eq!(djson["currentMode"], "11ac");
+        assert_eq!(djson["channelWidth"], "80MHz");
+        assert_eq!(djson["snr"], 44);
+        assert_eq!(djson["noise"], -96);
+        assert_eq!(djson["mcs"], 9);
+        assert_eq!(djson["connectTime"], "2026/01/15 Thu 05:32:10");
+        assert_eq!(djson["linkTimeSeconds"], 9_831);
+        assert_eq!(djson["rxBytes"], 55_440_307);
+        assert_eq!(djson["txBytes"], 198_165_845);
+        assert_eq!(djson["rxPackets"], 134_072);
+        assert_eq!(djson["txPackets"], 196_832);
+
+        let legacy_wifi_update = r#"{
+            "id": "DEV.WIFI.AP1",
+            "ssid": "HomeWiFi",
+            "password": "ValidPassword123",
+            "enabled": true,
+            "hidden": false
+        }"#;
+        let parsed_update: WifiUpdatePayload = serde_json::from_str(legacy_wifi_update)
+            .expect("legacy WifiUpdatePayload should deserialize");
+        assert_eq!(parsed_update.vap_isolation_enabled, None);
+        assert_eq!(parsed_update.max_clients, None);
+
+        let legacy_adv = r#"{
+            "radios": [],
+            "bandSteeringEnabled": true,
+            "ssidSyncEnabled": true,
+            "isolateAllSsid": false,
+            "wpsEnabled": false
+        }"#;
+        let parsed_adv: WifiAdvancedSettings = serde_json::from_str(legacy_adv)
+            .expect("legacy WifiAdvancedSettings should deserialize");
+        assert_eq!(parsed_adv.radio_schedule, None);
+        assert_eq!(parsed_adv.band_steering_config, None);
     }
 }

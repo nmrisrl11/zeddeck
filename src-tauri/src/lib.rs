@@ -1,28 +1,55 @@
 pub mod adapters;
 pub mod commands;
+pub mod diagnostics;
 pub mod error;
 pub mod models;
+pub mod notifications;
 pub mod security;
 pub mod state;
 pub mod tray;
+pub mod updater;
+pub mod wol;
 
 use std::time::Duration;
 
 use tauri::{Manager, RunEvent, WindowEvent};
+use tauri_plugin_autostart::MacosLauncher;
 
+use crate::notifications::NotificationState;
 use crate::state::AppState;
 use crate::tray::TrayState;
 
 const EXIT_LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
+const MINIMIZED_ARG: &str = "--minimized";
+
+fn should_start_minimized<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter().any(|arg| arg.as_ref() == MINIMIZED_ARG)
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let start_minimized = should_start_minimized(std::env::args().skip(1));
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![MINIMIZED_ARG]),
+        ))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new())
         .manage(TrayState::new())
-        .setup(|app| {
+        .manage(NotificationState::new())
+        .setup(move |app| {
             tray::init_tray(app.handle())?;
+            if start_minimized && let Some(window) = app.get_webview_window("main") {
+                let _ = window.hide();
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -37,8 +64,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::connect_router,
             commands::connect_saved_router,
+            commands::connect_saved_profile,
             commands::disconnect_router,
             commands::get_saved_profile,
+            commands::get_saved_profiles,
+            commands::save_router_profile,
+            commands::delete_router_profile,
             commands::clear_saved_profile,
             commands::fetch_dashboard_state,
             commands::get_parental_controls,
@@ -51,7 +82,9 @@ pub fn run() {
             commands::update_wifi_network,
             commands::get_wifi_advanced_settings,
             commands::set_wifi_radio_enabled,
+            commands::set_wifi_radio_schedule,
             commands::set_band_steering_enabled,
+            commands::update_band_steering_config,
             commands::set_isolate_all_ssid,
             commands::set_wps_enabled,
             commands::trigger_channel_refresh,
@@ -60,6 +93,14 @@ pub fn run() {
             commands::change_admin_password,
             commands::set_minimize_to_tray,
             commands::update_tray_status,
+            commands::get_native_notification_status,
+            commands::send_native_notification,
+            commands::get_autostart_enabled,
+            commands::set_autostart_enabled,
+            commands::check_for_app_update,
+            commands::install_app_update,
+            commands::send_wake_on_lan,
+            commands::run_local_diagnostic,
             commands::open_project_link,
             commands::reboot_router,
         ])
@@ -72,4 +113,17 @@ pub fn run() {
             tauri::async_runtime::block_on(state.best_effort_logout(EXIT_LOGOUT_TIMEOUT));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_minimized_startup_flag() {
+        assert!(!should_start_minimized(Vec::<&str>::new()));
+        assert!(!should_start_minimized(["--other", "minimized"]));
+        assert!(should_start_minimized(["--minimized"]));
+        assert!(should_start_minimized(["--foo", "--minimized", "--bar"]));
+    }
 }

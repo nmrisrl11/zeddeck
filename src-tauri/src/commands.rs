@@ -1,27 +1,39 @@
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use tauri::{AppHandle, State};
+use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::adapters::RouterAdapter;
 use crate::adapters::zte_f670l::ZteF670lAdapter;
+use crate::diagnostics::{self, DiagnosticRequest, DiagnosticResult};
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, DashboardState, NearbyWifiNetwork, NetworkTelemetry,
+    AdminPasswordPayload, BandSteeringConfig, DashboardState, NearbyWifiNetwork, NetworkTelemetry,
     ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus, SavedProfile,
-    WifiAdvancedSettings, WifiBand, WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload,
-    WlanMacFilterState,
+    WifiAdvancedSettings, WifiBand, WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode,
+    WlanMacFilterRulePayload, WlanMacFilterState,
 };
+use crate::notifications::{self, NotificationState, NotificationStatus};
 use crate::security;
-use crate::state::{self, AppState};
+use crate::state::{self, AppState, SavedProfilesStore, SavedRouterProfile};
 use crate::tray::TrayState;
+use crate::updater::{self, AppUpdateStatus};
+use crate::wol::{self, WakeOnLanResult};
 
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
 const PROJECT_GITHUB_URL: &str = "https://github.com/nmrisrl11/zeddeck";
 const PROJECT_SUPPORT_URL: &str = "https://buymeacoffee.com/nmrisrl11";
+
+fn current_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 /// Strictly allowlisted external project links that may be opened in the OS browser.
 ///
@@ -53,6 +65,10 @@ pub struct ConnectRouterPayload {
     pub username: String,
     pub password: String,
     pub save: bool,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub profile_name: Option<String>,
 }
 
 impl fmt::Debug for ConnectRouterPayload {
@@ -62,6 +78,39 @@ impl fmt::Debug for ConnectRouterPayload {
             .field("username", &self.username)
             .field("password", &"[REDACTED]")
             .field("save", &self.save)
+            .field("profile_id", &self.profile_id)
+            .field("profile_name", &self.profile_name)
+            .finish()
+    }
+}
+
+/// Payload for creating or updating a saved multi-router profile.
+///
+/// Security invariant: `password` is redacted in `Debug` output, persisted strictly
+/// in the native OS keychain when provided, and never returned back to the WebView.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveRouterProfilePayload {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    pub gateway_url: String,
+    pub username: String,
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub save_password: Option<bool>,
+}
+
+impl fmt::Debug for SaveRouterProfilePayload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SaveRouterProfilePayload")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("gateway_url", &self.gateway_url)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .field("save_password", &self.save_password)
             .finish()
     }
 }
@@ -121,10 +170,40 @@ fn validate_non_empty_id<'a>(
     Ok(trimmed)
 }
 
+fn validate_wifi_radio_schedule_input(
+    schedule: &WifiRadioSchedule,
+) -> Result<WifiRadioSchedule, RouterError> {
+    let start_time = security::validate_time_hhmm(&schedule.start_time)?;
+    let end_time = security::validate_time_hhmm(&schedule.end_time)?;
+    if schedule.enabled && start_time == end_time {
+        return Err(RouterError::ValidationError(
+            "Wi-Fi schedule start and end times must be different when enabled.".into(),
+        ));
+    }
+    Ok(WifiRadioSchedule {
+        enabled: schedule.enabled,
+        start_time,
+        end_time,
+    })
+}
+
+fn validate_band_steering_config_input(
+    config: &BandSteeringConfig,
+) -> Result<BandSteeringConfig, RouterError> {
+    let rssi_limit_24g = security::validate_rssi_limit(config.rssi_limit_24g)?;
+    let rssi_limit_5g = security::validate_rssi_limit(config.rssi_limit_5g)?;
+    Ok(BandSteeringConfig {
+        enabled: config.enabled,
+        load_balance_enabled: config.load_balance_enabled,
+        rssi_limit_24g,
+        rssi_limit_5g,
+    })
+}
+
 /// Connects to a local ZTE F670L router using user-supplied credentials.
 ///
 /// When `payload.save` is `true`, persists the password strictly in the native OS
-/// keychain via `keyring` and writes only non-sensitive metadata to `profile.json`.
+/// keychain via `keyring` and writes only non-sensitive metadata to `profiles.json`.
 #[tauri::command]
 pub async fn connect_router(
     app: AppHandle,
@@ -142,18 +221,52 @@ pub async fn connect_router(
     if payload.save {
         let trimmed_user = payload.username.trim();
         security::save_password(&info.gateway_url, trimmed_user, &payload.password)?;
-        let profile = SavedProfile {
+
+        let existing_store = state::load_saved_profiles(&app).unwrap_or_default();
+        let requested_id = payload
+            .profile_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        let matched = requested_id
+            .and_then(|id| existing_store.find_by_id(id))
+            .or_else(|| {
+                existing_store
+                    .profiles
+                    .iter()
+                    .find(|p| p.gateway_url == info.gateway_url && p.username == trimmed_user)
+            });
+
+        let resolved_name = match payload
+            .profile_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            Some(custom) => security::validate_profile_name(custom)?,
+            None => matched
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| state::default_profile_name(&info.gateway_url)),
+        };
+
+        let profile = SavedRouterProfile {
+            id: requested_id
+                .map(ToString::to_string)
+                .or_else(|| matched.map(|p| p.id.clone()))
+                .unwrap_or_default(),
+            name: resolved_name,
             gateway_url: info.gateway_url.clone(),
             username: trimmed_user.to_string(),
             has_saved_password: true,
+            last_connected_at: Some(current_epoch_ms()),
         };
-        state::save_saved_profile(&app, &profile)?;
+        let _ = state::upsert_saved_profile(&app, profile)?;
     }
 
     Ok(info)
 }
 
-/// Connects using the saved profile metadata and password stored in the native OS keychain.
+/// Connects using the active saved profile metadata and password stored in the native OS keychain.
 ///
 /// Security invariant: The password is read directly inside Rust and never returned to the WebView.
 #[tauri::command]
@@ -161,7 +274,10 @@ pub async fn connect_saved_router(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RouterInfo, RouterError> {
-    let profile = state::load_saved_profile(&app)?
+    let store = state::load_saved_profiles(&app)?;
+    let profile = store
+        .active_profile()
+        .cloned()
         .ok_or_else(|| RouterError::KeychainError("No saved router profile found.".into()))?;
 
     let password =
@@ -171,7 +287,40 @@ pub async fn connect_saved_router(
             )
         })?;
 
-    establish_session(&state, &profile.gateway_url, &profile.username, &password).await
+    let info =
+        establish_session(&state, &profile.gateway_url, &profile.username, &password).await?;
+    let _ = state::touch_profile_last_connected(&app, &profile.id, current_epoch_ms());
+    Ok(info)
+}
+
+/// Connects using a specific saved profile ID from `profiles.json` and its OS keychain password.
+///
+/// Security invariant: The password is read directly inside Rust and never returned to the WebView.
+#[tauri::command]
+pub async fn connect_saved_profile(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<RouterInfo, RouterError> {
+    let trimmed_id =
+        validate_non_empty_id(&profile_id, "Profile identifier cannot be empty.", false)?;
+    let store = state::load_saved_profiles(&app)?;
+    let profile = store
+        .find_by_id(trimmed_id)
+        .cloned()
+        .ok_or_else(|| RouterError::KeychainError("Saved router profile not found.".into()))?;
+
+    let password =
+        security::load_password(&profile.gateway_url, &profile.username)?.ok_or_else(|| {
+            RouterError::KeychainError(
+                "No saved password found in the OS credential manager for this profile.".into(),
+            )
+        })?;
+
+    let info =
+        establish_session(&state, &profile.gateway_url, &profile.username, &password).await?;
+    let _ = state::touch_profile_last_connected(&app, &profile.id, current_epoch_ms());
+    Ok(info)
 }
 
 /// Performs a bounded best-effort logout on the router and clears the active session.
@@ -181,9 +330,9 @@ pub async fn disconnect_router(state: State<'_, AppState>) -> Result<(), RouterE
     Ok(())
 }
 
-/// Returns non-sensitive saved profile metadata with a verified OS keychain password check.
+/// Returns non-sensitive active saved profile metadata with a verified OS keychain password check.
 ///
-/// Security invariant: Never returns the saved password to the WebView.
+/// Backwards-compatible wrapper over `profiles.json`. Never returns the saved password.
 #[tauri::command]
 pub async fn get_saved_profile(app: AppHandle) -> Result<Option<SavedProfile>, RouterError> {
     let Some(profile) = state::load_saved_profile(&app)? else {
@@ -200,13 +349,144 @@ pub async fn get_saved_profile(app: AppHandle) -> Result<Option<SavedProfile>, R
     }))
 }
 
-/// Deletes the saved password from the native OS keychain (best-effort) and removes `profile.json`.
+/// Returns all saved multi-router profiles with live OS keychain password presence flags.
+///
+/// Security invariant: Never returns saved passwords to the WebView.
+#[tauri::command]
+pub async fn get_saved_profiles(app: AppHandle) -> Result<SavedProfilesStore, RouterError> {
+    let mut store = state::load_saved_profiles(&app)?;
+    for profile in &mut store.profiles {
+        profile.has_saved_password = matches!(
+            security::load_password(&profile.gateway_url, &profile.username),
+            Ok(Some(_))
+        );
+    }
+    Ok(store)
+}
+
+/// Creates or updates a saved router profile in `profiles.json` and optionally saves or removes
+/// its password in the native OS credential manager.
+///
+/// Security invariant: Never writes passwords to disk and never returns passwords to the WebView.
+#[tauri::command]
+pub async fn save_router_profile(
+    app: AppHandle,
+    payload: SaveRouterProfilePayload,
+) -> Result<SavedRouterProfile, RouterError> {
+    let validated_name = security::validate_profile_name(&payload.name)?;
+    let validated_gateway =
+        security::normalize_gateway_str(&security::validate_gateway_url(&payload.gateway_url)?);
+    let trimmed_user = payload.username.trim();
+    if trimmed_user.is_empty() || trimmed_user.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Username cannot be empty or contain control characters.".into(),
+        ));
+    }
+
+    let existing_store = state::load_saved_profiles(&app)?;
+    let requested_id = payload
+        .id
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_string();
+
+    let has_saved_password = if payload.save_password == Some(false) {
+        let remaining_pairs: Vec<(&str, &str)> = existing_store
+            .profiles
+            .iter()
+            .filter(|p| {
+                if !requested_id.is_empty() {
+                    p.id != requested_id
+                } else {
+                    !(p.gateway_url == validated_gateway && p.username == trimmed_user)
+                }
+            })
+            .map(|p| (p.gateway_url.as_str(), p.username.as_str()))
+            .collect();
+        let _ = security::delete_profile_credentials_if_unused(
+            &validated_gateway,
+            trimmed_user,
+            remaining_pairs,
+        );
+        false
+    } else if let Some(password) = payload.password.as_deref().filter(|pw| !pw.is_empty()) {
+        security::save_password(&validated_gateway, trimmed_user, password)?;
+        true
+    } else {
+        matches!(
+            security::load_password(&validated_gateway, trimmed_user),
+            Ok(Some(_))
+        )
+    };
+
+    let existing_last_connected = if !requested_id.is_empty() {
+        existing_store
+            .find_by_id(&requested_id)
+            .and_then(|p| p.last_connected_at)
+    } else {
+        existing_store
+            .profiles
+            .iter()
+            .find(|p| p.gateway_url == validated_gateway && p.username == trimmed_user)
+            .and_then(|p| p.last_connected_at)
+    };
+
+    let profile = SavedRouterProfile {
+        id: requested_id,
+        name: validated_name,
+        gateway_url: validated_gateway,
+        username: trimmed_user.to_string(),
+        has_saved_password,
+        last_connected_at: existing_last_connected,
+    };
+
+    state::upsert_saved_profile(&app, profile)
+}
+
+/// Deletes a saved router profile by ID and cleans up its OS keychain password if unused
+/// by any remaining profile.
+#[tauri::command]
+pub async fn delete_router_profile(app: AppHandle, profile_id: String) -> Result<(), RouterError> {
+    let trimmed_id =
+        validate_non_empty_id(&profile_id, "Profile identifier cannot be empty.", false)?;
+    let removed = state::delete_saved_profile_by_id(&app, trimmed_id)?;
+    if let Some(profile) = removed {
+        let remaining_store = state::load_saved_profiles(&app).unwrap_or_default();
+        let remaining_pairs: Vec<(&str, &str)> = remaining_store
+            .profiles
+            .iter()
+            .map(|p| (p.gateway_url.as_str(), p.username.as_str()))
+            .collect();
+        let _ = security::delete_profile_credentials_if_unused(
+            &profile.gateway_url,
+            &profile.username,
+            remaining_pairs,
+        );
+    }
+    Ok(())
+}
+
+/// Deletes the active saved password from the native OS keychain (if unused by other profiles)
+/// and removes the active profile entry.
 #[tauri::command]
 pub async fn clear_saved_profile(app: AppHandle) -> Result<(), RouterError> {
-    if let Ok(Some(profile)) = state::load_saved_profile(&app) {
-        let _ = security::delete_password(&profile.gateway_url, &profile.username);
+    let active = state::load_saved_profile(&app).ok().flatten();
+    state::delete_saved_profile(&app)?;
+    if let Some(profile) = active {
+        let remaining_store = state::load_saved_profiles(&app).unwrap_or_default();
+        let remaining_pairs: Vec<(&str, &str)> = remaining_store
+            .profiles
+            .iter()
+            .map(|p| (p.gateway_url.as_str(), p.username.as_str()))
+            .collect();
+        let _ = security::delete_profile_credentials_if_unused(
+            &profile.gateway_url,
+            &profile.username,
+            remaining_pairs,
+        );
     }
-    state::delete_saved_profile(&app)
+    Ok(())
 }
 
 /// Fetches a batched dashboard snapshot (`info`, `status`, `devices`, `wifi`, `parental_controls`)
@@ -328,7 +608,8 @@ pub async fn delete_wlan_mac_filter_rule(
     adapter.delete_wlan_mac_filter_rule(trimmed_id).await
 }
 
-/// Validates a Wi-Fi SSID/password update and applies it through the active router adapter.
+/// Validates a Wi-Fi SSID/password update (including optional VAP isolation and max clients)
+/// and applies it through the active router adapter.
 #[tauri::command]
 pub async fn update_wifi_network(
     state: State<'_, AppState>,
@@ -339,7 +620,7 @@ pub async fn update_wifi_network(
     adapter.update_wifi_network(validated).await
 }
 
-/// Reads physical Wi-Fi radio states and advanced toggles (Band Steering, Isolation, WPS).
+/// Reads physical Wi-Fi radio states and advanced toggles (Band Steering, Isolation, WPS, Schedule).
 #[tauri::command]
 pub async fn get_wifi_advanced_settings(
     state: State<'_, AppState>,
@@ -363,6 +644,17 @@ pub async fn set_wifi_radio_enabled(
         .await
 }
 
+/// Validates and updates the router's Wi-Fi radio sleep/timer schedule (`HH:MM` 24-hour clock).
+#[tauri::command]
+pub async fn set_wifi_radio_schedule(
+    state: State<'_, AppState>,
+    schedule: WifiRadioSchedule,
+) -> Result<(), RouterError> {
+    let validated = validate_wifi_radio_schedule_input(&schedule)?;
+    let adapter = state.active_adapter().await?;
+    adapter.set_wifi_radio_schedule(validated).await
+}
+
 /// Enables or disables Wi-Fi Band Steering / primary SSID sync.
 #[tauri::command]
 pub async fn set_band_steering_enabled(
@@ -371,6 +663,17 @@ pub async fn set_band_steering_enabled(
 ) -> Result<(), RouterError> {
     let adapter = state.active_adapter().await?;
     adapter.set_band_steering_enabled(enabled).await
+}
+
+/// Validates and updates Band Steering tuning parameters (enablement, load balancing, RSSI limits).
+#[tauri::command]
+pub async fn update_band_steering_config(
+    state: State<'_, AppState>,
+    config: BandSteeringConfig,
+) -> Result<(), RouterError> {
+    let validated = validate_band_steering_config_input(&config)?;
+    let adapter = state.active_adapter().await?;
+    adapter.update_band_steering_config(validated).await
 }
 
 /// Enables or disables client isolation across all SSIDs.
@@ -434,22 +737,25 @@ pub async fn change_admin_password(
     let new_password = payload.new_password.clone();
     adapter.change_admin_password(payload).await?;
 
-    if let Some(meta) = state.active_metadata().await
-        && let Ok(Some(profile)) = state::load_saved_profile(&app)
-        && profile.gateway_url == meta.gateway_url
-        && profile.username == meta.username
-    {
+    if let Some(meta) = state.active_metadata().await {
+        let store = state::load_saved_profiles(&app).unwrap_or_default();
+        let has_matching_profile = store.profiles.iter().any(|profile| {
+            profile.gateway_url == meta.gateway_url
+                && profile.username == meta.username
+                && profile.has_saved_password
+        });
         let has_saved_entry = matches!(
-            security::load_password(&profile.gateway_url, &profile.username),
+            security::load_password(&meta.gateway_url, &meta.username),
             Ok(Some(_))
         );
-        if profile.has_saved_password || has_saved_entry {
-            security::save_password(&profile.gateway_url, &profile.username, &new_password)
-                .map_err(|_| {
+        if has_matching_profile || has_saved_entry {
+            security::save_password(&meta.gateway_url, &meta.username, &new_password).map_err(
+                |_| {
                     RouterError::KeychainError(
                         "Router admin password was updated, but the saved password in the OS credential manager could not be updated. Forget and re-save your credentials.".into(),
                     )
-                })?;
+                },
+            )?;
         }
     }
 
@@ -475,6 +781,85 @@ pub fn update_tray_status(
 ) -> Result<(), RouterError> {
     tray_state.update_status(&app, &label);
     Ok(())
+}
+
+/// Returns native OS desktop notification availability and permission status.
+#[tauri::command]
+pub fn get_native_notification_status(app: AppHandle) -> Result<NotificationStatus, RouterError> {
+    Ok(notifications::get_native_notification_status(&app))
+}
+
+/// Sanitizes, rate-limits, and sends a native OS desktop toast notification.
+///
+/// Returns `true` when dispatched, or `false` when suppressed by the 2-second burst cooldown.
+#[tauri::command]
+pub fn send_native_notification(
+    app: AppHandle,
+    notification_state: State<'_, NotificationState>,
+    title: String,
+    body: String,
+) -> Result<bool, RouterError> {
+    notifications::send_native_notification(&app, &notification_state, &title, &body)
+}
+
+/// Returns whether ZedDeck is registered to launch automatically at OS login.
+#[tauri::command]
+pub fn get_autostart_enabled(app: AppHandle) -> Result<bool, RouterError> {
+    app.autolaunch().is_enabled().map_err(|_| {
+        RouterError::HttpError(
+            "Could not read launch-at-login status from the operating system.".into(),
+        )
+    })
+}
+
+/// Enables or disables automatic launch of ZedDeck (minimized to tray) at OS login.
+#[tauri::command]
+pub fn set_autostart_enabled(app: AppHandle, enabled: bool) -> Result<bool, RouterError> {
+    let manager = app.autolaunch();
+    let result = if enabled {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    result.map_err(|_| {
+        RouterError::HttpError(
+            "Could not update launch-at-login preference in the operating system.".into(),
+        )
+    })?;
+    Ok(manager.is_enabled().unwrap_or(enabled))
+}
+
+/// Checks GitHub Releases for a newer signed ZedDeck release (strictly user-triggered or opt-in).
+#[tauri::command]
+pub async fn check_for_app_update(app: AppHandle) -> Result<AppUpdateStatus, RouterError> {
+    updater::check_for_app_update(&app).await
+}
+
+/// Downloads, cryptographically verifies, installs a signed ZedDeck update, logs out of the
+/// active router cleanly, and restarts the application.
+#[tauri::command]
+pub async fn install_app_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), RouterError> {
+    updater::install_app_update(&app, &state).await
+}
+
+/// Sends a local Wake-on-LAN UDP magic packet (`:9`) to a validated MAC address on the LAN.
+#[tauri::command]
+pub async fn send_wake_on_lan(
+    mac_address: String,
+    broadcast_ip: Option<String>,
+) -> Result<WakeOnLanResult, RouterError> {
+    wol::send_magic_packet(&mac_address, broadcast_ip.as_deref()).await
+}
+
+/// Runs a read-only local host network diagnostic (`ping`, `dnsLookup`, `traceroute`, `gatewayLatency`).
+#[tauri::command]
+pub async fn run_local_diagnostic(
+    request: DiagnosticRequest,
+) -> Result<DiagnosticResult, RouterError> {
+    diagnostics::run_local_diagnostic(request).await
 }
 
 /// Opens one of the strictly allowlisted ZedDeck project links in the host OS default browser.
@@ -509,6 +894,8 @@ mod tests {
             username: "admin".into(),
             password: "SuperSecretRouterPassword!99".into(),
             save: true,
+            profile_id: Some("profile-abc123".into()),
+            profile_name: Some("Home Fiber".into()),
         };
 
         let debug_str = format!("{payload:?}");
@@ -519,13 +906,37 @@ mod tests {
     }
 
     #[test]
-    fn connect_payload_deserializes_camel_case() {
-        let json = r#"{"gateway":"https://192.168.1.1","username":"admin","password":"secret","save":false}"#;
-        let payload: ConnectRouterPayload =
-            serde_json::from_str(json).expect("ConnectRouterPayload should deserialize");
-        assert_eq!(payload.gateway, "https://192.168.1.1");
-        assert_eq!(payload.username, "admin");
-        assert!(!payload.save);
+    fn connect_payload_deserializes_camel_case_with_optional_profile_fields() {
+        let legacy_json = r#"{"gateway":"https://192.168.1.1","username":"admin","password":"secret","save":false}"#;
+        let legacy: ConnectRouterPayload = serde_json::from_str(legacy_json)
+            .expect("legacy ConnectRouterPayload should deserialize");
+        assert_eq!(legacy.gateway, "https://192.168.1.1");
+        assert_eq!(legacy.username, "admin");
+        assert!(!legacy.save);
+        assert_eq!(legacy.profile_id, None);
+        assert_eq!(legacy.profile_name, None);
+
+        let extended_json = r#"{"gateway":"https://192.168.1.1","username":"admin","password":"secret","save":true,"profileId":"profile-1","profileName":"Office"}"#;
+        let extended: ConnectRouterPayload = serde_json::from_str(extended_json)
+            .expect("extended ConnectRouterPayload should deserialize");
+        assert_eq!(extended.profile_id.as_deref(), Some("profile-1"));
+        assert_eq!(extended.profile_name.as_deref(), Some("Office"));
+    }
+
+    #[test]
+    fn save_router_profile_payload_debug_redacts_password() {
+        let payload = SaveRouterProfilePayload {
+            id: Some("profile-1".into()),
+            name: "Home Router".into(),
+            gateway_url: "https://192.168.1.1".into(),
+            username: "admin".into(),
+            password: Some("UltraSecretKeychainPass!42".into()),
+            save_password: Some(true),
+        };
+        let debug_str = format!("{payload:?}");
+        assert!(debug_str.contains("Home Router"));
+        assert!(debug_str.contains("[REDACTED]"));
+        assert!(!debug_str.contains("UltraSecretKeychainPass!42"));
     }
 
     #[tokio::test]
@@ -565,6 +976,69 @@ mod tests {
             validate_non_empty_id("-1", "empty", true),
             Err(RouterError::ValidationError(_))
         ));
+    }
+
+    #[test]
+    fn validate_wifi_radio_schedule_accepts_overnight_and_rejects_equal_when_enabled() {
+        let valid = validate_wifi_radio_schedule_input(&WifiRadioSchedule {
+            enabled: true,
+            start_time: "23:00".into(),
+            end_time: "06:30".into(),
+        })
+        .expect("overnight schedule should pass");
+        assert_eq!(valid.start_time, "23:00");
+        assert_eq!(valid.end_time, "06:30");
+
+        let equal_disabled = validate_wifi_radio_schedule_input(&WifiRadioSchedule {
+            enabled: false,
+            start_time: "00:00".into(),
+            end_time: "00:00".into(),
+        });
+        assert!(equal_disabled.is_ok());
+
+        let equal_enabled = validate_wifi_radio_schedule_input(&WifiRadioSchedule {
+            enabled: true,
+            start_time: "08:00".into(),
+            end_time: "08:00".into(),
+        });
+        assert!(matches!(
+            equal_enabled,
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let bad_clock = validate_wifi_radio_schedule_input(&WifiRadioSchedule {
+            enabled: true,
+            start_time: "25:00".into(),
+            end_time: "06:00".into(),
+        });
+        assert!(matches!(bad_clock, Err(RouterError::ValidationError(_))));
+    }
+
+    #[test]
+    fn validate_band_steering_config_enforces_rssi_bounds() {
+        let valid = validate_band_steering_config_input(&BandSteeringConfig {
+            enabled: true,
+            load_balance_enabled: true,
+            rssi_limit_24g: -70,
+            rssi_limit_5g: -78,
+        });
+        assert!(valid.is_ok());
+
+        let too_low = validate_band_steering_config_input(&BandSteeringConfig {
+            enabled: true,
+            load_balance_enabled: false,
+            rssi_limit_24g: -96,
+            rssi_limit_5g: -75,
+        });
+        assert!(matches!(too_low, Err(RouterError::ValidationError(_))));
+
+        let too_high = validate_band_steering_config_input(&BandSteeringConfig {
+            enabled: true,
+            load_balance_enabled: false,
+            rssi_limit_24g: -75,
+            rssi_limit_5g: -29,
+        });
+        assert!(matches!(too_high, Err(RouterError::ValidationError(_))));
     }
 
     #[test]

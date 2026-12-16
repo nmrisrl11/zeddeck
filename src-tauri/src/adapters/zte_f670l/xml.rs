@@ -6,9 +6,10 @@ use quick_xml::events::Event;
 
 use crate::error::RouterError;
 use crate::models::{
-    ConnectedDevice, DeviceInterface, LanPortStatus, NearbyWifiNetwork, ParentalControlAction,
-    ParentalControlRule, RouterInfo, WanConnectionStatus, WifiBand, WifiNetwork, WifiRadioState,
-    WlanMacFilterMode, WlanMacFilterPolicy, WlanMacFilterRule,
+    BandSteeringConfig, ConnectedDevice, DeviceInterface, LanPortStatus, NearbyWifiNetwork,
+    ParentalControlAction, ParentalControlRule, RouterInfo, WanConnectionStatus, WifiBand,
+    WifiNetwork, WifiRadioSchedule, WifiRadioState, WlanMacFilterMode, WlanMacFilterPolicy,
+    WlanMacFilterRule,
 };
 
 use super::crypto;
@@ -240,6 +241,10 @@ fn non_empty(inst: &InstanceMap, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+fn parse_opt<T: std::str::FromStr>(inst: &InstanceMap, key: &str) -> Option<T> {
+    inst.get(key)?.trim().parse::<T>().ok()
+}
+
 fn parse_ap_index(ap_ref: &str) -> Option<u8> {
     let ap_segment = ap_ref.split('.').find(|seg| seg.starts_with("AP"))?;
     ap_segment.strip_prefix("AP")?.parse::<u8>().ok()
@@ -396,6 +401,17 @@ pub fn parse_lan_devices(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError>
             signal_strength: None,
             tx_rate_mbps: None,
             rx_rate_mbps: None,
+            current_mode: None,
+            channel_width: None,
+            snr: None,
+            noise: None,
+            mcs: None,
+            connect_time: None,
+            link_time_seconds: None,
+            rx_bytes: None,
+            tx_bytes: None,
+            rx_packets: None,
+            tx_packets: None,
         });
     }
 
@@ -469,6 +485,17 @@ pub fn parse_wlan_clients(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError
             signal_strength,
             tx_rate_mbps: parse_rate_mbps(inst.get("TxRate")),
             rx_rate_mbps: parse_rate_mbps(inst.get("RxRate")),
+            current_mode: non_empty(inst, "CurrentMode"),
+            channel_width: non_empty(inst, "BAND"),
+            snr: parse_opt::<i32>(inst, "SNR"),
+            noise: parse_opt::<i32>(inst, "NOISE"),
+            mcs: parse_opt::<u16>(inst, "MCS"),
+            connect_time: non_empty(inst, "ConnectTime"),
+            link_time_seconds: parse_opt::<u64>(inst, "LinkTime"),
+            rx_bytes: parse_opt::<u64>(inst, "RXBytes"),
+            tx_bytes: parse_opt::<u64>(inst, "TXBytes"),
+            rx_packets: parse_opt::<u64>(inst, "RXPackets"),
+            tx_packets: parse_opt::<u64>(inst, "TXPackets"),
         });
     }
 
@@ -553,6 +580,9 @@ pub fn parse_wifi_networks_with_token(
             .map(|(pid, pass)| (Some((*pid).to_string()), pass.clone()))
             .unwrap_or((None, None));
 
+        let vap_isolation_enabled = non_empty(inst, "VapIsolationEnable").map(|v| v == "1");
+        let max_clients = parse_opt::<u16>(inst, "MaxUserNum").filter(|&n| n > 0);
+
         networks.push(WifiNetwork {
             id,
             psk_id,
@@ -563,6 +593,8 @@ pub fn parse_wifi_networks_with_token(
             security_mode: format_security_mode(inst),
             password,
             hidden: inst.get("ESSIDHideEnable").map(String::as_str) == Some("1"),
+            vap_isolation_enabled,
+            max_clients,
         });
     }
 
@@ -844,6 +876,7 @@ pub struct WlanBasicOnOffRaw {
     pub time_start_min: String,
     pub time_end_hour: String,
     pub time_end_min: String,
+    pub radio_schedule: Option<WifiRadioSchedule>,
     pub radios: Vec<WifiRadioState>,
 }
 
@@ -852,9 +885,8 @@ pub fn parse_wlan_basic_onoff(xml: &str) -> Result<WlanBasicOnOffRaw, RouterErro
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
-    let timer_enable = doc
-        .instances("OBJ_WLANTIMECFG_ID")
-        .first()
+    let time_cfg_inst = doc.instances("OBJ_WLANTIMECFG_ID").first();
+    let timer_enable = time_cfg_inst
         .and_then(|inst| non_empty(inst, "TimerEnable"))
         .unwrap_or_else(|| "0".into());
 
@@ -871,6 +903,20 @@ pub fn parse_wlan_basic_onoff(xml: &str) -> Result<WlanBasicOnOffRaw, RouterErro
     let time_end_min = time_inst
         .and_then(|inst| non_empty(inst, "TimeEndMin"))
         .unwrap_or_else(|| "0".into());
+
+    let radio_schedule = if time_cfg_inst.is_some() || time_inst.is_some() {
+        let start_h = parse_bounded_u8(Some(&time_start_hour), 23).unwrap_or(6);
+        let start_m = parse_bounded_u8(Some(&time_start_min), 59).unwrap_or(0);
+        let end_h = parse_bounded_u8(Some(&time_end_hour), 23).unwrap_or(0);
+        let end_m = parse_bounded_u8(Some(&time_end_min), 59).unwrap_or(0);
+        Some(WifiRadioSchedule {
+            enabled: timer_enable.trim() == "1",
+            start_time: format!("{start_h:02}:{start_m:02}"),
+            end_time: format!("{end_h:02}:{end_m:02}"),
+        })
+    } else {
+        None
+    };
 
     let mut radios = Vec::new();
     for inst in doc.instances("OBJ_WLANSETTING_ID") {
@@ -893,6 +939,7 @@ pub fn parse_wlan_basic_onoff(xml: &str) -> Result<WlanBasicOnOffRaw, RouterErro
         time_start_min,
         time_end_hour,
         time_end_min,
+        radio_schedule,
         radios,
     })
 }
@@ -924,6 +971,18 @@ pub struct BandSteeringRaw {
     pub rssi_lmt_24g: String,
     pub rssi_lmt_5g: String,
     pub slots: Vec<BandSteeringSlotRaw>,
+}
+
+impl BandSteeringRaw {
+    /// Converts the parsed XML snapshot into the normalized [`BandSteeringConfig`] model.
+    pub fn to_config(&self) -> BandSteeringConfig {
+        BandSteeringConfig {
+            enabled: (self.ssid_sync & 1) != 0,
+            load_balance_enabled: self.load_enable.trim() == "1",
+            rssi_limit_24g: self.rssi_lmt_24g.trim().parse::<i32>().unwrap_or(-60),
+            rssi_limit_5g: self.rssi_lmt_5g.trim().parse::<i32>().unwrap_or(-75),
+        }
+    }
 }
 
 /// Parses Band Steering / SSIDSync settings from `wlan_BandSteering_lua.lua`.
@@ -1492,6 +1551,20 @@ mod tests {
             clients[0].ipv6_address.as_deref(),
             Some("fe80::200:ff:fe00:201")
         );
+        assert_eq!(clients[0].current_mode.as_deref(), Some("11n"));
+        assert_eq!(clients[0].channel_width.as_deref(), Some("40MHz"));
+        assert_eq!(clients[0].snr, Some(32));
+        assert_eq!(clients[0].noise, Some(-97));
+        assert_eq!(clients[0].mcs, Some(7));
+        assert_eq!(
+            clients[0].connect_time.as_deref(),
+            Some("2026/01/15 Thu 08:16:01")
+        );
+        assert_eq!(clients[0].link_time_seconds, Some(53));
+        assert_eq!(clients[0].rx_bytes, Some(741_226));
+        assert_eq!(clients[0].tx_bytes, Some(8_476_427));
+        assert_eq!(clients[0].rx_packets, Some(2_907));
+        assert_eq!(clients[0].tx_packets, Some(8_858));
 
         // 5 GHz client on AP5
         assert_eq!(clients[1].hostname, "Laptop-5G");
@@ -1501,12 +1574,36 @@ mod tests {
         assert_eq!(clients[1].signal_strength, Some(-52));
         assert_eq!(clients[1].tx_rate_mbps, Some(292));
         assert_eq!(clients[1].rx_rate_mbps, Some(234));
+        assert_eq!(clients[1].current_mode.as_deref(), Some("11ac"));
+        assert_eq!(clients[1].channel_width.as_deref(), Some("80MHz"));
+        assert_eq!(clients[1].snr, Some(44));
+        assert_eq!(clients[1].noise, Some(-96));
+        assert_eq!(clients[1].mcs, Some(9));
+        assert_eq!(
+            clients[1].connect_time.as_deref(),
+            Some("2026/01/15 Thu 05:32:10")
+        );
+        assert_eq!(clients[1].link_time_seconds, Some(9_831));
+        assert_eq!(clients[1].rx_bytes, Some(55_440_307));
+        assert_eq!(clients[1].tx_bytes, Some(198_165_845));
+        assert_eq!(clients[1].rx_packets, Some(134_072));
+        assert_eq!(clients[1].tx_packets, Some(196_832));
 
         // Empty hostname falls back cleanly
         assert_eq!(clients[2].hostname, "Unknown Device");
         assert_eq!(clients[2].interface, DeviceInterface::Wifi5g);
         assert_eq!(clients[2].signal_strength, Some(-78));
         assert_eq!(clients[2].ipv6_address, None);
+        assert_eq!(clients[2].current_mode.as_deref(), Some("11ac"));
+        assert_eq!(clients[2].channel_width.as_deref(), Some("80MHz"));
+        assert_eq!(clients[2].snr, Some(14));
+        assert_eq!(clients[2].noise, Some(-92));
+        assert_eq!(clients[2].mcs, Some(6));
+        assert_eq!(clients[2].link_time_seconds, Some(74));
+        assert_eq!(clients[2].rx_bytes, Some(1_398));
+        assert_eq!(clients[2].tx_bytes, Some(4_120));
+        assert_eq!(clients[2].rx_packets, Some(15));
+        assert_eq!(clients[2].tx_packets, Some(9));
     }
 
     #[test]
@@ -1525,6 +1622,8 @@ mod tests {
         assert!(!networks[0].hidden);
         assert_eq!(networks[0].security_mode, "WPA2-PSK-AES");
         assert_eq!(networks[0].password.as_deref(), Some("ExamplePass24G!"));
+        assert_eq!(networks[0].vap_isolation_enabled, Some(false));
+        assert_eq!(networks[0].max_clients, Some(32));
 
         // AP2 -> 2.4G disabled, WPA/WPA2 mixed
         assert_eq!(networks[1].id, "DEV.WIFI.AP2");
@@ -1532,6 +1631,8 @@ mod tests {
         assert!(!networks[1].enabled);
         assert_eq!(networks[1].security_mode, "WPA/WPA2-PSK-TKIP/AES");
         assert_eq!(networks[1].password.as_deref(), Some("GuestPass1234!"));
+        assert_eq!(networks[1].vap_isolation_enabled, Some(false));
+        assert_eq!(networks[1].max_clients, Some(32));
 
         // AP5 -> 5G enabled, hidden
         assert_eq!(networks[2].id, "DEV.WIFI.AP5");
@@ -1541,6 +1642,8 @@ mod tests {
         assert!(networks[2].enabled);
         assert!(networks[2].hidden);
         assert_eq!(networks[2].password.as_deref(), Some("ExamplePass5G!"));
+        assert_eq!(networks[2].vap_isolation_enabled, Some(false));
+        assert_eq!(networks[2].max_clients, Some(32));
 
         assert!(is_field_encoded(FIXTURE_WLAN_SSID_CONF, "KeyPassphrase"));
         assert!(is_field_encoded(FIXTURE_WLAN_SSID_CONF, "WEPKey"));
@@ -1733,6 +1836,14 @@ mod tests {
             parse_wlan_basic_onoff(FIXTURE_WLAN_BASIC_ONOFF).expect("should parse radio on/off");
         assert_eq!(onoff.timer_enable, "0");
         assert_eq!(onoff.time_start_hour, "6");
+        assert_eq!(
+            onoff.radio_schedule,
+            Some(WifiRadioSchedule {
+                enabled: false,
+                start_time: "06:00".into(),
+                end_time: "00:00".into(),
+            })
+        );
         assert_eq!(onoff.radios.len(), 2);
         assert_eq!(onoff.radios[0].id, "DEV.WIFI.RD1");
         assert_eq!(onoff.radios[0].band, WifiBand::Band24g);
@@ -1748,6 +1859,15 @@ mod tests {
         assert_eq!(bs.load_enable, "0");
         assert_eq!(bs.rssi_lmt_24g, "-60");
         assert_eq!(bs.rssi_lmt_5g, "-75");
+        assert_eq!(
+            bs.to_config(),
+            BandSteeringConfig {
+                enabled: true,
+                load_balance_enabled: false,
+                rssi_limit_24g: -60,
+                rssi_limit_5g: -75,
+            }
+        );
         assert_eq!(bs.slots.len(), 2);
         assert_eq!(bs.slots[0].essid, "HomeWiFi");
         assert_eq!(bs.slots[0].passphrase, "ExamplePass24G!");
@@ -1890,5 +2010,69 @@ mod tests {
         let user_debug = format!("{user:?}");
         assert!(!user_debug.contains("SecretAccountKeyword!"));
         assert!(user_debug.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn parses_radio_schedule_guest_wifi_and_band_steering_edge_cases() {
+        // LAN devices leave wireless telemetry fields as None
+        let lan = parse_lan_devices(FIXTURE_LAN_DEVICES).expect("should parse LAN devices");
+        assert_eq!(lan[0].current_mode, None);
+        assert_eq!(lan[0].channel_width, None);
+        assert_eq!(lan[0].snr, None);
+        assert_eq!(lan[0].noise, None);
+        assert_eq!(lan[0].mcs, None);
+        assert_eq!(lan[0].connect_time, None);
+        assert_eq!(lan[0].link_time_seconds, None);
+        assert_eq!(lan[0].rx_bytes, None);
+        assert_eq!(lan[0].tx_bytes, None);
+        assert_eq!(lan[0].rx_packets, None);
+        assert_eq!(lan[0].tx_packets, None);
+
+        // Active radio sleep schedule with non-zero minutes
+        let active_sched_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>\
+            <OBJ_WLANTIMECFG_ID><Instance><ParaName>TimerEnable</ParaName><ParaValue>1</ParaValue></Instance></OBJ_WLANTIMECFG_ID>\
+            <OBJ_WLANTIME_ID><Instance><ParaName>TimeStartHour</ParaName><ParaValue>23</ParaValue><ParaName>TimeStartMin</ParaName><ParaValue>30</ParaValue><ParaName>TimeEndHour</ParaName><ParaValue>6</ParaValue><ParaName>TimeEndMin</ParaName><ParaValue>15</ParaValue></Instance></OBJ_WLANTIME_ID>\
+            <OBJ_WLANSETTING_ID><Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue><ParaName>Band</ParaName><ParaValue>2.4GHz</ParaValue><ParaName>RadioStatus</ParaName><ParaValue>1</ParaValue></Instance></OBJ_WLANSETTING_ID>\
+            </ajax_response_xml_root>";
+        let active_onoff = parse_wlan_basic_onoff(active_sched_xml).expect("active schedule");
+        assert_eq!(
+            active_onoff.radio_schedule,
+            Some(WifiRadioSchedule {
+                enabled: true,
+                start_time: "23:30".into(),
+                end_time: "06:15".into(),
+            })
+        );
+
+        // Missing schedule objects yield None cleanly
+        let no_sched_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>\
+            <OBJ_WLANSETTING_ID><Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue><ParaName>Band</ParaName><ParaValue>2.4GHz</ParaValue><ParaName>RadioStatus</ParaName><ParaValue>1</ParaValue></Instance></OBJ_WLANSETTING_ID>\
+            </ajax_response_xml_root>";
+        let no_sched = parse_wlan_basic_onoff(no_sched_xml).expect("no schedule xml");
+        assert_eq!(no_sched.radio_schedule, None);
+
+        // Guest Wi-Fi isolation enabled + custom max clients
+        let guest_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>\
+            <OBJ_WLANAP_ID><Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP2</ParaValue><ParaName>WLANViewName</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue><ParaName>Enable</ParaName><ParaValue>1</ParaValue><ParaName>ESSID</ParaName><ParaValue>GuestNet</ParaValue><ParaName>VapIsolationEnable</ParaName><ParaValue>1</ParaValue><ParaName>MaxUserNum</ParaName><ParaValue>12</ParaValue></Instance></OBJ_WLANAP_ID>\
+            </ajax_response_xml_root>";
+        let guest_nets = parse_wifi_networks(guest_xml).expect("guest wifi");
+        assert_eq!(guest_nets[0].vap_isolation_enabled, Some(true));
+        assert_eq!(guest_nets[0].max_clients, Some(12));
+
+        // Band steering config with load balance enabled and custom RSSI bounds
+        let bs_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>\
+            <OBJ_SPLIT_BANDSTEERING_ID><Instance><ParaName>_InstID</ParaName><ParaValue>IGD</ParaValue><ParaName>SSIDSync</ParaName><ParaValue>0</ParaValue></Instance></OBJ_SPLIT_BANDSTEERING_ID>\
+            <OBJ_MULTIAP_BANDSTEER_ID><Instance><ParaName>BsLoadEnable</ParaName><ParaValue>1</ParaValue><ParaName>BsRssiLmt24G</ParaName><ParaValue>-55</ParaValue><ParaName>BsRssiLmt5G</ParaName><ParaValue>-80</ParaValue></Instance></OBJ_MULTIAP_BANDSTEER_ID>\
+            </ajax_response_xml_root>";
+        let bs = parse_band_steering(bs_xml, None).expect("custom band steering");
+        assert_eq!(
+            bs.to_config(),
+            BandSteeringConfig {
+                enabled: false,
+                load_balance_enabled: true,
+                rssi_limit_24g: -55,
+                rssi_limit_5g: -80,
+            }
+        );
     }
 }

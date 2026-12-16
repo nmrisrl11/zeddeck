@@ -168,6 +168,101 @@ pub fn delete_password(gateway: &str, username: &str) -> Result<(), RouterError>
     }
 }
 
+/// Returns `true` if any `(gateway, username)` pair in `remaining_pairs` maps to
+/// the same canonical OS keychain account as `(gateway, username)`.
+pub fn is_keyring_account_shared<'a>(
+    gateway: &str,
+    username: &str,
+    remaining_pairs: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<bool, RouterError> {
+    let target = keyring_account(gateway, username)?;
+    for (other_gateway, other_username) in remaining_pairs {
+        if let Ok(other_account) = keyring_account(other_gateway, other_username)
+            && other_account == target
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Removes the saved OS keychain password for `(gateway, username)` unless another
+/// retained profile still references the same normalized gateway and username pair.
+///
+/// Returns `Ok(true)` if credential deletion was attempted, or `Ok(false)` if the
+/// credential is still shared by another profile and was preserved.
+pub fn delete_profile_credentials_if_unused<'a>(
+    gateway: &str,
+    username: &str,
+    remaining_pairs: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<bool, RouterError> {
+    if is_keyring_account_shared(gateway, username, remaining_pairs)? {
+        return Ok(false);
+    }
+    delete_password(gateway, username)?;
+    Ok(true)
+}
+
+/// Validates a saved router profile name (1..=40 Unicode scalar chars after trimming,
+/// with no control characters).
+pub fn validate_profile_name(name: &str) -> Result<String, RouterError> {
+    if name.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Profile name cannot contain control characters.".into(),
+        ));
+    }
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(RouterError::ValidationError(
+            "Profile name cannot be empty.".into(),
+        ));
+    }
+    if trimmed.chars().count() > 40 {
+        return Err(RouterError::ValidationError(
+            "Profile name must be 40 characters or fewer.".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Validates a 24-hour `HH:MM` clock time string and returns its canonical zero-padded
+/// `HH:MM` representation (e.g. `"00:00"` through `"23:59"`).
+pub fn validate_time_hhmm(value: &str) -> Result<String, RouterError> {
+    let trimmed = value.trim();
+    let Some((_, min_str)) = trimmed.split_once(':') else {
+        return Err(RouterError::ValidationError(
+            "Time must use 24-hour HH:MM format (e.g. 00:00).".into(),
+        ));
+    };
+    if min_str.len() != 2 {
+        return Err(RouterError::ValidationError(
+            "Time must use 24-hour HH:MM format with two-digit minutes (e.g. 08:05).".into(),
+        ));
+    }
+    let (_, _, normalized) = parse_clock_time(trimmed)?;
+    Ok(normalized)
+}
+
+/// Validates the per-SSID maximum connected Wi-Fi clients limit (`1..=64`).
+pub fn validate_max_clients(max_clients: u16) -> Result<u16, RouterError> {
+    if !(1..=64).contains(&max_clients) {
+        return Err(RouterError::ValidationError(
+            "Maximum Wi-Fi clients must be between 1 and 64.".into(),
+        ));
+    }
+    Ok(max_clients)
+}
+
+/// Validates a Band Steering RSSI threshold in dBm (`-95..=-30`).
+pub fn validate_rssi_limit(rssi_dbm: i32) -> Result<i32, RouterError> {
+    if !(-95..=-30).contains(&rssi_dbm) {
+        return Err(RouterError::ValidationError(
+            "RSSI threshold must be between -95 dBm and -30 dBm.".into(),
+        ));
+    }
+    Ok(rssi_dbm)
+}
+
 /// Validates a Wi-Fi SSID (1..=32 UTF-8 bytes after trimming, no control characters).
 pub fn validate_ssid(ssid: &str) -> Result<String, RouterError> {
     let trimmed = ssid.trim();
@@ -214,12 +309,18 @@ pub fn validate_wifi_update(payload: &WifiUpdatePayload) -> Result<WifiUpdatePay
     }
     let ssid = validate_ssid(&payload.ssid)?;
     validate_wpa_passphrase(&payload.password)?;
+    let max_clients = match payload.max_clients {
+        Some(limit) => Some(validate_max_clients(limit)?),
+        None => None,
+    };
     Ok(WifiUpdatePayload {
         id: payload.id.trim().to_string(),
         ssid,
         password: payload.password.clone(),
         enabled: payload.enabled,
         hidden: payload.hidden,
+        vap_isolation_enabled: payload.vap_isolation_enabled,
+        max_clients,
     })
 }
 
@@ -625,10 +726,21 @@ mod tests {
             password: "ValidPassword123".into(),
             enabled: true,
             hidden: false,
+            vap_isolation_enabled: Some(true),
+            max_clients: Some(16),
         };
         let validated = validate_wifi_update(&payload).unwrap();
         assert_eq!(validated.id, "DEV.WIFI.AP5");
         assert_eq!(validated.ssid, "HomeWiFi_5G");
+        assert_eq!(validated.vap_isolation_enabled, Some(true));
+        assert_eq!(validated.max_clients, Some(16));
+
+        let mut bad_max_clients = payload;
+        bad_max_clients.max_clients = Some(65);
+        assert!(matches!(
+            validate_wifi_update(&bad_max_clients),
+            Err(RouterError::ValidationError(_))
+        ));
     }
 
     #[test]
@@ -826,5 +938,105 @@ mod tests {
             validate_admin_password_change(&non_ascii),
             Err(RouterError::ValidationError(_))
         ));
+    }
+
+    #[test]
+    fn validates_profile_name_boundaries() {
+        assert_eq!(
+            validate_profile_name("  Home Fiber Router  ").unwrap(),
+            "Home Fiber Router"
+        );
+        assert_eq!(validate_profile_name("A").unwrap(), "A");
+        assert_eq!(
+            validate_profile_name(&"x".repeat(40))
+                .unwrap()
+                .chars()
+                .count(),
+            40
+        );
+
+        assert!(matches!(
+            validate_profile_name(""),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_profile_name("    "),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_profile_name(&"x".repeat(41)),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_profile_name("Home\nRouter"),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_profile_name("Home\tRouter"),
+            Err(RouterError::ValidationError(_))
+        ));
+    }
+
+    #[test]
+    fn validates_time_hhmm_boundaries() {
+        assert_eq!(validate_time_hhmm("00:00").unwrap(), "00:00");
+        assert_eq!(validate_time_hhmm(" 08:30 ").unwrap(), "08:30");
+        assert_eq!(validate_time_hhmm("9:05").unwrap(), "09:05");
+        assert_eq!(validate_time_hhmm("23:59").unwrap(), "23:59");
+
+        let invalid = [
+            "", "24:00", "23:60", "8:5", "-1:00", "12:34:56", "ab:cd", "1200",
+        ];
+        for bad in invalid {
+            assert!(
+                matches!(
+                    validate_time_hhmm(bad),
+                    Err(RouterError::ValidationError(_))
+                ),
+                "expected ValidationError for time {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_max_clients_and_rssi_limit_bounds() {
+        assert_eq!(validate_max_clients(1).unwrap(), 1);
+        assert_eq!(validate_max_clients(32).unwrap(), 32);
+        assert_eq!(validate_max_clients(64).unwrap(), 64);
+        assert!(matches!(
+            validate_max_clients(0),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_max_clients(65),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        assert_eq!(validate_rssi_limit(-95).unwrap(), -95);
+        assert_eq!(validate_rssi_limit(-70).unwrap(), -70);
+        assert_eq!(validate_rssi_limit(-30).unwrap(), -30);
+        assert!(matches!(
+            validate_rssi_limit(-96),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_rssi_limit(-29),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_rssi_limit(0),
+            Err(RouterError::ValidationError(_))
+        ));
+    }
+
+    #[test]
+    fn detects_shared_keyring_accounts_across_normalized_urls() {
+        let remaining = [
+            ("https://192.168.1.1/", " admin "),
+            ("https://192.168.100.1", "adminpldt"),
+        ];
+        assert!(is_keyring_account_shared("https://192.168.1.1", "admin", remaining).unwrap());
+        assert!(!is_keyring_account_shared("https://192.168.1.1", "adminpldt", remaining).unwrap());
+        assert!(!is_keyring_account_shared("https://10.0.0.1", "admin", remaining).unwrap());
     }
 }

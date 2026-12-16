@@ -5,21 +5,89 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
 use crate::adapters::RouterAdapter;
 use crate::error::RouterError;
 use crate::models::{RouterInfo, SavedProfile};
+use crate::security;
 
 /// Non-sensitive connection profile metadata stored at `<app_config_dir>/profile.json`.
 ///
 /// Security invariant: Never contains the router admin password. Passwords live
-/// strictly in Windows Credential Manager via `crate::security`.
+/// strictly in the native OS credential manager via `crate::security`.
 pub type ProfileMetadata = SavedProfile;
 
-/// Filename for the non-sensitive local connection profile inside the app config directory.
+/// Legacy filename for a single local connection profile inside the app config directory.
 pub const PROFILE_FILE_NAME: &str = "profile.json";
+
+/// Filename for the multi-router profiles store inside the app config directory.
+pub const PROFILES_FILE_NAME: &str = "profiles.json";
+
+/// Maximum number of saved router profiles permitted in `profiles.json`.
+pub const MAX_SAVED_PROFILES: usize = 32;
+
+/// Non-sensitive metadata for a saved router profile stored in `<app_config_dir>/profiles.json`.
+///
+/// Security invariant: Never contains the router admin password. Passwords live
+/// strictly in the native OS credential manager via `crate::security`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedRouterProfile {
+    pub id: String,
+    pub name: String,
+    pub gateway_url: String,
+    pub username: String,
+    pub has_saved_password: bool,
+    #[serde(default)]
+    pub last_connected_at: Option<u64>,
+}
+
+impl SavedRouterProfile {
+    /// Converts this multi-router profile into the legacy single-profile representation.
+    pub fn to_saved_profile(&self) -> SavedProfile {
+        SavedProfile {
+            gateway_url: self.gateway_url.clone(),
+            username: self.username.clone(),
+            has_saved_password: self.has_saved_password,
+        }
+    }
+}
+
+/// Persistent multi-router profile store stored at `<app_config_dir>/profiles.json`.
+///
+/// Security invariant: Contains only non-sensitive profile metadata; never
+/// persists passwords, session tokens, or cookies.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedProfilesStore {
+    #[serde(default)]
+    pub active_profile_id: Option<String>,
+    #[serde(default)]
+    pub profiles: Vec<SavedRouterProfile>,
+}
+
+impl SavedProfilesStore {
+    /// Returns the currently active profile, falling back to the first profile if
+    /// `active_profile_id` is unset or no longer matches an entry.
+    pub fn active_profile(&self) -> Option<&SavedRouterProfile> {
+        if let Some(active_id) = self.active_profile_id.as_deref()
+            && let Some(found) = self.find_by_id(active_id)
+        {
+            return Some(found);
+        }
+        self.profiles.first()
+    }
+
+    /// Looks up a saved profile by its identifier.
+    pub fn find_by_id(&self, id: &str) -> Option<&SavedRouterProfile> {
+        let trimmed = id.trim();
+        self.profiles.iter().find(|p| p.id == trimmed)
+    }
+}
 
 /// Non-sensitive metadata describing the currently authenticated router session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,12 +228,77 @@ impl AppState {
     }
 }
 
-/// Resolves `<app_config_dir>/profile.json` using the Tauri runtime's path resolver.
-pub fn profile_file_path(app: &AppHandle) -> Result<PathBuf, RouterError> {
-    let config_dir = app.path().app_config_dir().map_err(|_| {
+fn app_config_dir(app: &AppHandle) -> Result<PathBuf, RouterError> {
+    app.path().app_config_dir().map_err(|_| {
         RouterError::KeychainError("Could not resolve local app configuration directory.".into())
-    })?;
-    Ok(config_dir.join(PROFILE_FILE_NAME))
+    })
+}
+
+/// Generates a deterministic, URL-safe profile ID from a normalized gateway URL and username.
+pub fn generate_profile_id(gateway_url: &str, username: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(gateway_url.as_bytes());
+    hasher.update(b"|");
+    hasher.update(username.as_bytes());
+    let digest = hex::encode(hasher.finalize());
+    format!("profile-{}", &digest[..12])
+}
+
+/// Derives a friendly default profile name (within 1..=40 chars) from a gateway URL.
+pub fn default_profile_name(gateway_url: &str) -> String {
+    if let Ok(url) = url::Url::parse(gateway_url)
+        && let Some(host) = url.host_str()
+    {
+        let label = format!("Router ({host})");
+        if label.chars().count() <= 40 {
+            return label;
+        }
+    }
+    "Primary Router".into()
+}
+
+fn validate_profile_username(username: &str) -> Result<String, RouterError> {
+    if username.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Username cannot contain control characters.".into(),
+        ));
+    }
+    let trimmed = username.trim();
+    if trimmed.is_empty() {
+        return Err(RouterError::ValidationError(
+            "Username cannot be empty.".into(),
+        ));
+    }
+    if trimmed.chars().count() > 64 {
+        return Err(RouterError::ValidationError(
+            "Username must be 64 characters or fewer.".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_optional_profile_id(id: &str) -> Result<String, RouterError> {
+    let trimmed = id.trim();
+    if trimmed.chars().count() > 64 || trimmed.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Profile identifier is invalid.".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn unique_profile_id(store: &SavedProfilesStore, gateway_url: &str, username: &str) -> String {
+    let base = generate_profile_id(gateway_url, username);
+    if store.find_by_id(&base).is_none() {
+        return base;
+    }
+    for suffix in 2..=MAX_SAVED_PROFILES + 2 {
+        let candidate = format!("{base}-{suffix}");
+        if store.find_by_id(&candidate).is_none() {
+            return candidate;
+        }
+    }
+    base
 }
 
 /// Reads non-sensitive profile metadata from `path`.
@@ -219,22 +352,333 @@ pub fn delete_profile_at(path: &Path) -> Result<(), RouterError> {
     }
 }
 
-/// Convenience wrapper to read the saved profile from `<app_config_dir>/profile.json`.
+/// Writes the multi-router `SavedProfilesStore` to `path`, creating parent directories as needed.
+///
+/// Security invariant: `SavedProfilesStore` contains zero password or token fields.
+pub fn write_profiles_store_to(path: &Path, store: &SavedProfilesStore) -> Result<(), RouterError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|_| {
+            RouterError::KeychainError("Failed to prepare local profile directory.".into())
+        })?;
+    }
+
+    let json = serde_json::to_string_pretty(store).map_err(|_| {
+        RouterError::ParseError("Failed to serialize saved router profiles.".into())
+    })?;
+
+    fs::write(path, json)
+        .map_err(|_| RouterError::KeychainError("Failed to write saved router profiles.".into()))
+}
+
+/// Loads `profiles.json` from `config_dir`, automatically performing a one-way migration
+/// from legacy `profile.json` if `profiles.json` does not exist yet.
+pub fn load_saved_profiles_from_dir(config_dir: &Path) -> Result<SavedProfilesStore, RouterError> {
+    let profiles_path = config_dir.join(PROFILES_FILE_NAME);
+    match fs::read_to_string(&profiles_path) {
+        Ok(contents) => {
+            let mut store: SavedProfilesStore = serde_json::from_str(&contents).map_err(|_| {
+                RouterError::ParseError("Saved router profiles file is malformed.".into())
+            })?;
+            if let Some(active_id) = store.active_profile_id.as_deref()
+                && store.find_by_id(active_id).is_none()
+            {
+                store.active_profile_id = store.profiles.first().map(|p| p.id.clone());
+            } else if store.active_profile_id.is_none() && !store.profiles.is_empty() {
+                store.active_profile_id = store.profiles.first().map(|p| p.id.clone());
+            }
+            return Ok(store);
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(_) => {
+            return Err(RouterError::KeychainError(
+                "Failed to read saved router profiles.".into(),
+            ));
+        }
+    }
+
+    // One-way migration from legacy `profile.json` when `profiles.json` does not exist yet.
+    let legacy_path = config_dir.join(PROFILE_FILE_NAME);
+    let Some(legacy) = read_profile_from(&legacy_path)? else {
+        return Ok(SavedProfilesStore::default());
+    };
+
+    let normalized_gateway = security::validate_gateway_url(&legacy.gateway_url)
+        .map(|url| security::normalize_gateway_str(&url))
+        .unwrap_or_else(|_| legacy.gateway_url.trim().trim_end_matches('/').to_string());
+    let username = legacy.username.trim().to_string();
+    let id = generate_profile_id(&normalized_gateway, &username);
+    let name = default_profile_name(&normalized_gateway);
+
+    let migrated = SavedRouterProfile {
+        id: id.clone(),
+        name,
+        gateway_url: normalized_gateway,
+        username,
+        has_saved_password: legacy.has_saved_password,
+        last_connected_at: None,
+    };
+
+    let store = SavedProfilesStore {
+        active_profile_id: Some(id),
+        profiles: vec![migrated],
+    };
+    write_profiles_store_to(&profiles_path, &store)?;
+    Ok(store)
+}
+
+/// Inserts or updates a saved router profile in `config_dir/profiles.json` and marks it active.
+pub fn upsert_saved_profile_in_dir(
+    config_dir: &Path,
+    profile: SavedRouterProfile,
+) -> Result<SavedRouterProfile, RouterError> {
+    let validated_id = validate_optional_profile_id(&profile.id)?;
+    let validated_name = security::validate_profile_name(&profile.name)?;
+    let validated_gateway =
+        security::normalize_gateway_str(&security::validate_gateway_url(&profile.gateway_url)?);
+    let validated_username = validate_profile_username(&profile.username)?;
+
+    let mut store = load_saved_profiles_from_dir(config_dir)?;
+
+    let existing_index = if !validated_id.is_empty() {
+        store.profiles.iter().position(|p| p.id == validated_id)
+    } else {
+        None
+    }
+    .or_else(|| {
+        store
+            .profiles
+            .iter()
+            .position(|p| p.gateway_url == validated_gateway && p.username == validated_username)
+    });
+
+    let saved = if let Some(idx) = existing_index {
+        let resolved_id = if !validated_id.is_empty() {
+            validated_id
+        } else {
+            store.profiles[idx].id.clone()
+        };
+        let last_connected_at = profile
+            .last_connected_at
+            .or(store.profiles[idx].last_connected_at);
+        let updated = SavedRouterProfile {
+            id: resolved_id,
+            name: validated_name,
+            gateway_url: validated_gateway,
+            username: validated_username,
+            has_saved_password: profile.has_saved_password,
+            last_connected_at,
+        };
+        store.profiles[idx] = updated.clone();
+        updated
+    } else {
+        if store.profiles.len() >= MAX_SAVED_PROFILES {
+            return Err(RouterError::ValidationError(format!(
+                "You can save up to {MAX_SAVED_PROFILES} router profiles."
+            )));
+        }
+        let resolved_id = if !validated_id.is_empty() {
+            validated_id
+        } else {
+            unique_profile_id(&store, &validated_gateway, &validated_username)
+        };
+        let created = SavedRouterProfile {
+            id: resolved_id,
+            name: validated_name,
+            gateway_url: validated_gateway,
+            username: validated_username,
+            has_saved_password: profile.has_saved_password,
+            last_connected_at: profile.last_connected_at,
+        };
+        store.profiles.push(created.clone());
+        created
+    };
+
+    store.active_profile_id = Some(saved.id.clone());
+    let profiles_path = config_dir.join(PROFILES_FILE_NAME);
+    write_profiles_store_to(&profiles_path, &store)?;
+    Ok(saved)
+}
+
+/// Deletes a saved profile by `profile_id` from `config_dir/profiles.json`.
+///
+/// Returns `Ok(Some(removed))` when found and removed, or `Ok(None)` if not present.
+/// Always persists `profiles.json` on removal so legacy `profile.json` cannot re-migrate.
+pub fn delete_saved_profile_by_id_in_dir(
+    config_dir: &Path,
+    profile_id: &str,
+) -> Result<Option<SavedRouterProfile>, RouterError> {
+    let trimmed_id = profile_id.trim();
+    if trimmed_id.is_empty() || trimmed_id.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Profile identifier cannot be empty.".into(),
+        ));
+    }
+
+    let mut store = load_saved_profiles_from_dir(config_dir)?;
+    let Some(idx) = store.profiles.iter().position(|p| p.id == trimmed_id) else {
+        return Ok(None);
+    };
+
+    let removed = store.profiles.remove(idx);
+    if store.active_profile_id.as_deref() == Some(removed.id.as_str()) {
+        store.active_profile_id = store.profiles.first().map(|p| p.id.clone());
+    }
+
+    let profiles_path = config_dir.join(PROFILES_FILE_NAME);
+    write_profiles_store_to(&profiles_path, &store)?;
+    Ok(Some(removed))
+}
+
+/// Sets the active profile in `config_dir/profiles.json` and returns it.
+pub fn set_active_profile_in_dir(
+    config_dir: &Path,
+    profile_id: &str,
+) -> Result<SavedRouterProfile, RouterError> {
+    let trimmed_id = profile_id.trim();
+    if trimmed_id.is_empty() || trimmed_id.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Profile identifier cannot be empty.".into(),
+        ));
+    }
+
+    let mut store = load_saved_profiles_from_dir(config_dir)?;
+    let found = store
+        .find_by_id(trimmed_id)
+        .cloned()
+        .ok_or_else(|| RouterError::KeychainError("Saved router profile not found.".into()))?;
+
+    store.active_profile_id = Some(found.id.clone());
+    let profiles_path = config_dir.join(PROFILES_FILE_NAME);
+    write_profiles_store_to(&profiles_path, &store)?;
+    Ok(found)
+}
+
+/// Updates `last_connected_at` (Unix epoch milliseconds) and marks `profile_id` active.
+pub fn touch_profile_last_connected_in_dir(
+    config_dir: &Path,
+    profile_id: &str,
+    timestamp_ms: u64,
+) -> Result<Option<SavedRouterProfile>, RouterError> {
+    let trimmed_id = profile_id.trim();
+    if trimmed_id.is_empty() || trimmed_id.chars().any(char::is_control) {
+        return Ok(None);
+    }
+
+    let mut store = load_saved_profiles_from_dir(config_dir)?;
+    let Some(profile) = store.profiles.iter_mut().find(|p| p.id == trimmed_id) else {
+        return Ok(None);
+    };
+    profile.last_connected_at = Some(timestamp_ms);
+    let updated = profile.clone();
+    store.active_profile_id = Some(updated.id.clone());
+
+    let profiles_path = config_dir.join(PROFILES_FILE_NAME);
+    write_profiles_store_to(&profiles_path, &store)?;
+    Ok(Some(updated))
+}
+
+/// Reads the active profile from the multi-router store in `config_dir` (migrating legacy
+/// `profile.json` automatically if needed).
+pub fn load_active_saved_profile_in_dir(
+    config_dir: &Path,
+) -> Result<Option<ProfileMetadata>, RouterError> {
+    let store = load_saved_profiles_from_dir(config_dir)?;
+    Ok(store
+        .active_profile()
+        .map(SavedRouterProfile::to_saved_profile))
+}
+
+/// Upserts a legacy `SavedProfile` into the multi-router store in `config_dir`, preserving
+/// any custom profile name if an entry for the same `(gateway_url, username)` already exists.
+pub fn save_active_saved_profile_in_dir(
+    config_dir: &Path,
+    profile: &SavedProfile,
+) -> Result<SavedRouterProfile, RouterError> {
+    let normalized_gateway =
+        security::normalize_gateway_str(&security::validate_gateway_url(&profile.gateway_url)?);
+    let username = validate_profile_username(&profile.username)?;
+    let existing = load_saved_profiles_from_dir(config_dir)?;
+    let matched = existing
+        .profiles
+        .iter()
+        .find(|p| p.gateway_url == normalized_gateway && p.username == username);
+
+    let to_save = SavedRouterProfile {
+        id: matched.map(|p| p.id.clone()).unwrap_or_default(),
+        name: matched
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| default_profile_name(&normalized_gateway)),
+        gateway_url: normalized_gateway,
+        username,
+        has_saved_password: profile.has_saved_password,
+        last_connected_at: matched.and_then(|p| p.last_connected_at),
+    };
+
+    upsert_saved_profile_in_dir(config_dir, to_save)
+}
+
+/// Deletes the active profile from the multi-router store in `config_dir` and removes any
+/// legacy `profile.json` once no profiles remain.
+pub fn delete_active_saved_profile_in_dir(config_dir: &Path) -> Result<(), RouterError> {
+    let store = load_saved_profiles_from_dir(config_dir)?;
+    if let Some(active) = store.active_profile() {
+        let _ = delete_saved_profile_by_id_in_dir(config_dir, &active.id)?;
+    }
+    let updated = load_saved_profiles_from_dir(config_dir)?;
+    if updated.profiles.is_empty() {
+        let _ = delete_profile_at(&config_dir.join(PROFILE_FILE_NAME));
+    }
+    Ok(())
+}
+
+/// Loads all saved router profiles from `<app_config_dir>/profiles.json`, migrating from
+/// legacy `profile.json` automatically when `profiles.json` does not exist yet.
+pub fn load_saved_profiles(app: &AppHandle) -> Result<SavedProfilesStore, RouterError> {
+    let dir = app_config_dir(app)?;
+    load_saved_profiles_from_dir(&dir)
+}
+
+/// Inserts or updates a saved router profile in `<app_config_dir>/profiles.json` and marks it active.
+pub fn upsert_saved_profile(
+    app: &AppHandle,
+    profile: SavedRouterProfile,
+) -> Result<SavedRouterProfile, RouterError> {
+    let dir = app_config_dir(app)?;
+    upsert_saved_profile_in_dir(&dir, profile)
+}
+
+/// Deletes a saved router profile by ID from `<app_config_dir>/profiles.json`.
+pub fn delete_saved_profile_by_id(
+    app: &AppHandle,
+    profile_id: &str,
+) -> Result<Option<SavedRouterProfile>, RouterError> {
+    let dir = app_config_dir(app)?;
+    delete_saved_profile_by_id_in_dir(&dir, profile_id)
+}
+
+/// Updates a profile's `last_connected_at` timestamp (Unix epoch ms) and marks it active.
+pub fn touch_profile_last_connected(
+    app: &AppHandle,
+    profile_id: &str,
+    timestamp_ms: u64,
+) -> Result<Option<SavedRouterProfile>, RouterError> {
+    let dir = app_config_dir(app)?;
+    touch_profile_last_connected_in_dir(&dir, profile_id, timestamp_ms)
+}
+
+/// Backwards-compatible wrapper returning the active saved profile from `<app_config_dir>/profiles.json`
+/// (with automatic migration from legacy `profile.json`).
 pub fn load_saved_profile(app: &AppHandle) -> Result<Option<ProfileMetadata>, RouterError> {
-    let path = profile_file_path(app)?;
-    read_profile_from(&path)
+    let dir = app_config_dir(app)?;
+    load_active_saved_profile_in_dir(&dir)
 }
 
-/// Convenience wrapper to write the saved profile to `<app_config_dir>/profile.json`.
-pub fn save_saved_profile(app: &AppHandle, profile: &SavedProfile) -> Result<(), RouterError> {
-    let path = profile_file_path(app)?;
-    write_profile_to(&path, profile)
-}
-
-/// Convenience wrapper to delete `<app_config_dir>/profile.json`.
+/// Backwards-compatible wrapper deleting the active saved profile from `<app_config_dir>/profiles.json`.
 pub fn delete_saved_profile(app: &AppHandle) -> Result<(), RouterError> {
-    let path = profile_file_path(app)?;
-    delete_profile_at(&path)
+    let dir = app_config_dir(app)?;
+    delete_active_saved_profile_in_dir(&dir)
 }
 
 #[cfg(test)]
@@ -537,5 +981,190 @@ mod tests {
             state.active_adapter().await,
             Err(RouterError::SessionExpired)
         ));
+    }
+
+    #[test]
+    fn migrates_legacy_profile_json_to_profiles_json_once() {
+        let temp = TempDirGuard::new("migrate-legacy");
+        let legacy_path = temp.profile_path();
+        let profiles_path = temp.path.join(PROFILES_FILE_NAME);
+
+        let legacy = SavedProfile {
+            gateway_url: "https://192.168.1.1/".into(),
+            username: " admin ".into(),
+            has_saved_password: true,
+        };
+        write_profile_to(&legacy_path, &legacy).expect("legacy profile write should succeed");
+        assert!(!profiles_path.exists());
+
+        let store =
+            load_saved_profiles_from_dir(&temp.path).expect("migration should succeed cleanly");
+        assert!(profiles_path.exists());
+        assert_eq!(store.profiles.len(), 1);
+        let migrated = &store.profiles[0];
+        assert_eq!(
+            store.active_profile_id.as_deref(),
+            Some(migrated.id.as_str())
+        );
+        assert_eq!(migrated.gateway_url, "https://192.168.1.1");
+        assert_eq!(migrated.username, "admin");
+        assert_eq!(migrated.name, "Router (192.168.1.1)");
+        assert!(migrated.has_saved_password);
+        assert_eq!(migrated.last_connected_at, None);
+
+        // Verify zero-secret camelCase JSON schema on disk.
+        let raw = fs::read_to_string(&profiles_path).expect("profiles.json should exist");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&raw).expect("profiles.json should be valid JSON");
+        assert!(parsed.get("activeProfileId").is_some());
+        let first = parsed["profiles"][0]
+            .as_object()
+            .expect("profile entry should be an object");
+        assert_eq!(first.len(), 6);
+        assert!(first.contains_key("id"));
+        assert!(first.contains_key("name"));
+        assert!(first.contains_key("gatewayUrl"));
+        assert!(first.contains_key("username"));
+        assert!(first.contains_key("hasSavedPassword"));
+        assert!(first.contains_key("lastConnectedAt"));
+        assert!(!first.contains_key("password"));
+        assert!(!first.contains_key("secret"));
+        assert!(!first.contains_key("token"));
+
+        // Deleting the migrated profile leaves an empty profiles.json so legacy profile.json
+        // is NOT re-migrated on subsequent loads.
+        let removed = delete_saved_profile_by_id_in_dir(&temp.path, &migrated.id)
+            .expect("delete should succeed");
+        assert_eq!(removed, Some(migrated.clone()));
+
+        let reloaded =
+            load_saved_profiles_from_dir(&temp.path).expect("reload after delete should succeed");
+        assert!(reloaded.profiles.is_empty());
+        assert_eq!(reloaded.active_profile_id, None);
+    }
+
+    #[test]
+    fn multi_profile_crud_and_active_profile_switching() {
+        let temp = TempDirGuard::new("multi-crud");
+
+        let home = upsert_saved_profile_in_dir(
+            &temp.path,
+            SavedRouterProfile {
+                id: String::new(),
+                name: "  Home Main  ".into(),
+                gateway_url: "https://192.168.1.1/".into(),
+                username: " admin ".into(),
+                has_saved_password: true,
+                last_connected_at: Some(1_700_000_000_000),
+            },
+        )
+        .expect("creating home profile should succeed");
+        assert!(!home.id.is_empty());
+        assert_eq!(home.name, "Home Main");
+        assert_eq!(home.gateway_url, "https://192.168.1.1");
+        assert_eq!(home.username, "admin");
+
+        let office = upsert_saved_profile_in_dir(
+            &temp.path,
+            SavedRouterProfile {
+                id: String::new(),
+                name: "Office Mesh".into(),
+                gateway_url: "https://192.168.100.1".into(),
+                username: "adminpldt".into(),
+                has_saved_password: false,
+                last_connected_at: None,
+            },
+        )
+        .expect("creating office profile should succeed");
+        assert_ne!(home.id, office.id);
+
+        let store = load_saved_profiles_from_dir(&temp.path).unwrap();
+        assert_eq!(store.profiles.len(), 2);
+        assert_eq!(store.active_profile_id.as_deref(), Some(office.id.as_str()));
+
+        // Switch active profile back to home.
+        let switched = set_active_profile_in_dir(&temp.path, &home.id).unwrap();
+        assert_eq!(switched.id, home.id);
+
+        // Legacy active helper returns home.
+        let active_legacy = load_active_saved_profile_in_dir(&temp.path)
+            .unwrap()
+            .expect("active profile should exist");
+        assert_eq!(active_legacy.gateway_url, "https://192.168.1.1");
+        assert_eq!(active_legacy.username, "admin");
+
+        // Touching last_connected_at updates office and sets it active.
+        let touched =
+            touch_profile_last_connected_in_dir(&temp.path, &office.id, 1_750_000_000_000)
+                .unwrap()
+                .expect("office profile should be updated");
+        assert_eq!(touched.last_connected_at, Some(1_750_000_000_000));
+
+        // Updating via legacy save_active_saved_profile_in_dir preserves custom profile name.
+        let legacy_updated = save_active_saved_profile_in_dir(
+            &temp.path,
+            &SavedProfile {
+                gateway_url: "https://192.168.1.1".into(),
+                username: "admin".into(),
+                has_saved_password: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(legacy_updated.id, home.id);
+        assert_eq!(legacy_updated.name, "Home Main");
+
+        // Deleting active profile promotes remaining profile.
+        delete_active_saved_profile_in_dir(&temp.path).unwrap();
+        let after_delete = load_saved_profiles_from_dir(&temp.path).unwrap();
+        assert_eq!(after_delete.profiles.len(), 1);
+        assert_eq!(after_delete.profiles[0].id, office.id);
+        assert_eq!(
+            after_delete.active_profile_id.as_deref(),
+            Some(office.id.as_str())
+        );
+    }
+
+    #[test]
+    fn upsert_rejects_invalid_gateway_name_or_username() {
+        let temp = TempDirGuard::new("invalid-upsert");
+
+        let bad_gw = upsert_saved_profile_in_dir(
+            &temp.path,
+            SavedRouterProfile {
+                id: String::new(),
+                name: "Public".into(),
+                gateway_url: "https://8.8.8.8".into(),
+                username: "admin".into(),
+                has_saved_password: false,
+                last_connected_at: None,
+            },
+        );
+        assert!(matches!(bad_gw, Err(RouterError::InvalidGateway(_))));
+
+        let bad_name = upsert_saved_profile_in_dir(
+            &temp.path,
+            SavedRouterProfile {
+                id: String::new(),
+                name: "   ".into(),
+                gateway_url: "https://192.168.1.1".into(),
+                username: "admin".into(),
+                has_saved_password: false,
+                last_connected_at: None,
+            },
+        );
+        assert!(matches!(bad_name, Err(RouterError::ValidationError(_))));
+
+        let bad_user = upsert_saved_profile_in_dir(
+            &temp.path,
+            SavedRouterProfile {
+                id: String::new(),
+                name: "Home".into(),
+                gateway_url: "https://192.168.1.1".into(),
+                username: "admin\n".into(),
+                has_saved_password: false,
+                last_connected_at: None,
+            },
+        );
+        assert!(matches!(bad_user, Err(RouterError::ValidationError(_))));
     }
 }

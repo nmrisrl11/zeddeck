@@ -3,10 +3,10 @@ use std::pin::Pin;
 
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, ConnectedDevice, NearbyWifiNetwork, NetworkTelemetry,
+    AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, NearbyWifiNetwork, NetworkTelemetry,
     ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus, WifiAdvancedSettings,
-    WifiBand, WifiNetwork, WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload,
-    WlanMacFilterState,
+    WifiBand, WifiNetwork, WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode,
+    WlanMacFilterRulePayload, WlanMacFilterState,
 };
 
 pub mod zte_f670l;
@@ -149,11 +149,35 @@ pub trait RouterAdapter: Send + Sync {
         })
     }
 
+    /// Updates the Wi-Fi radio sleep/timer schedule (`TimerEnable`, start/end times).
+    fn set_wifi_radio_schedule<'a>(
+        &'a self,
+        _schedule: WifiRadioSchedule,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Wi-Fi radio scheduling is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
     /// Enables or disables Wi-Fi Band Steering / primary SSID sync.
     fn set_band_steering_enabled(&self, _enabled: bool) -> BoxFuture<'_, Result<(), RouterError>> {
         Box::pin(async {
             Err(RouterError::UnsupportedPrivilege(
                 "Band steering is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Updates Band Steering enablement, load balancing, and 2.4G/5G RSSI steering thresholds.
+    fn update_band_steering_config<'a>(
+        &'a self,
+        _config: BandSteeringConfig,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Band steering configuration is not supported by this router adapter.".into(),
             ))
         })
     }

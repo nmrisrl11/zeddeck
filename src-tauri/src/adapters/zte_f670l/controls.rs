@@ -2,8 +2,9 @@ use std::time::Duration;
 
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, NearbyWifiNetwork, NetworkTelemetry, WifiAdvancedSettings, WifiBand,
-    WlanMacFilterMode, WlanMacFilterPolicy, WlanMacFilterRulePayload, WlanMacFilterState,
+    AdminPasswordPayload, BandSteeringConfig, NearbyWifiNetwork, NetworkTelemetry,
+    WifiAdvancedSettings, WifiBand, WifiRadioSchedule, WifiRadioState, WlanMacFilterMode,
+    WlanMacFilterPolicy, WlanMacFilterRulePayload, WlanMacFilterState,
 };
 use crate::security;
 
@@ -104,10 +105,76 @@ pub(super) fn build_wlan_mac_filter_rule_delete_fields(id: &str) -> Vec<(String,
     ]
 }
 
+const BAND_STEERING_RSSI_MIN: i32 = -95;
+const BAND_STEERING_RSSI_MAX: i32 = -30;
+
+fn validate_wifi_radio_schedule(
+    schedule: &WifiRadioSchedule,
+) -> Result<(u8, u8, u8, u8), RouterError> {
+    let (start_h, start_m, _) = security::parse_clock_time(&schedule.start_time)?;
+    let (end_h, end_m, _) = security::parse_clock_time(&schedule.end_time)?;
+    if schedule.enabled && (start_h, start_m) == (end_h, end_m) {
+        return Err(RouterError::ValidationError(
+            "Wi-Fi schedule start and end times must be different.".into(),
+        ));
+    }
+    Ok((start_h, start_m, end_h, end_m))
+}
+
+fn validate_band_steering_config(config: &BandSteeringConfig) -> Result<(), RouterError> {
+    if !(BAND_STEERING_RSSI_MIN..=BAND_STEERING_RSSI_MAX).contains(&config.rssi_limit_24g) {
+        return Err(RouterError::ValidationError(format!(
+            "2.4 GHz RSSI threshold must be between {BAND_STEERING_RSSI_MIN} and {BAND_STEERING_RSSI_MAX} dBm."
+        )));
+    }
+    if !(BAND_STEERING_RSSI_MIN..=BAND_STEERING_RSSI_MAX).contains(&config.rssi_limit_5g) {
+        return Err(RouterError::ValidationError(format!(
+            "5 GHz RSSI threshold must be between {BAND_STEERING_RSSI_MIN} and {BAND_STEERING_RSSI_MAX} dBm."
+        )));
+    }
+    Ok(())
+}
+
+/// Shared DRY builder for `wlan_wlanbasiconoff_lua.lua` (`IF_ACTION=Apply`).
+fn build_wlan_basic_onoff_fields(
+    radios: &[WifiRadioState],
+    timer_enable: &str,
+    time_start_hour: &str,
+    time_start_min: &str,
+    time_end_hour: &str,
+    time_end_min: &str,
+) -> Vec<(String, String)> {
+    let mut fields = vec![
+        ("IF_ACTION".into(), "Apply".into()),
+        ("RadioStatus".into(), String::new()),
+        ("TimerEnable".into(), timer_enable.to_string()),
+    ];
+
+    for (idx, radio) in radios.iter().enumerate() {
+        let band_label = match radio.band {
+            WifiBand::Band24g => "2.4GHz",
+            WifiBand::Band5g => "5GHz",
+        };
+        fields.push((format!("_InstID_{idx}"), radio.id.clone()));
+        fields.push((format!("Band_{idx}"), band_label.into()));
+        fields.push((
+            format!("RadioStatus_{idx}"),
+            if radio.enabled { "1" } else { "0" }.into(),
+        ));
+    }
+
+    fields.push(("TimeStartHour".into(), time_start_hour.to_string()));
+    fields.push(("TimeStartMin".into(), time_start_min.to_string()));
+    fields.push(("TimeEndHour".into(), time_end_hour.to_string()));
+    fields.push(("TimeEndMin".into(), time_end_min.to_string()));
+
+    fields
+}
+
 /// Builds the exact multi-radio form fields for `wlan_wlanbasiconoff_lua.lua` (`IF_ACTION=Apply`).
 ///
-/// Switches to manual mode (`TimerEnable=0`) and updates `target_radio_id` while preserving
-/// the other radio's power state and configured schedule fields.
+/// Updates `target_radio_id` while preserving the other radio's power state and all configured
+/// schedule fields (`TimerEnable`, `TimeStartHour`/`Min`, `TimeEndHour`/`Min`).
 pub(super) fn build_wifi_radio_fields(
     onoff: &WlanBasicOnOffRaw,
     target_radio_id: &str,
@@ -120,45 +187,62 @@ pub(super) fn build_wifi_radio_fields(
         ));
     }
 
-    let mut fields = vec![
-        ("IF_ACTION".into(), "Apply".into()),
-        ("RadioStatus".into(), String::new()),
-        ("TimerEnable".into(), "0".into()),
-    ];
+    let updated_radios: Vec<WifiRadioState> = onoff
+        .radios
+        .iter()
+        .map(|radio| WifiRadioState {
+            id: radio.id.clone(),
+            band: radio.band,
+            enabled: if radio.id == trimmed_target {
+                enabled
+            } else {
+                radio.enabled
+            },
+        })
+        .collect();
 
-    for (idx, radio) in onoff.radios.iter().enumerate() {
-        let state = if radio.id == trimmed_target {
-            enabled
-        } else {
-            radio.enabled
-        };
-        let band_label = match radio.band {
-            WifiBand::Band24g => "2.4GHz",
-            WifiBand::Band5g => "5GHz",
-        };
-        fields.push((format!("_InstID_{idx}"), radio.id.clone()));
-        fields.push((format!("Band_{idx}"), band_label.into()));
-        fields.push((
-            format!("RadioStatus_{idx}"),
-            if state { "1" } else { "0" }.into(),
-        ));
-    }
+    let timer_enable = if onoff.timer_enable.trim() == "1" {
+        "1"
+    } else {
+        "0"
+    };
 
-    fields.push(("TimeStartHour".into(), onoff.time_start_hour.clone()));
-    fields.push(("TimeStartMin".into(), onoff.time_start_min.clone()));
-    fields.push(("TimeEndHour".into(), onoff.time_end_hour.clone()));
-    fields.push(("TimeEndMin".into(), onoff.time_end_min.clone()));
-
-    Ok(fields)
+    Ok(build_wlan_basic_onoff_fields(
+        &updated_radios,
+        timer_enable,
+        &onoff.time_start_hour,
+        &onoff.time_start_min,
+        &onoff.time_end_hour,
+        &onoff.time_end_min,
+    ))
 }
 
-/// Builds the exact form fields for `wlan_BandSteering_lua.lua` (`IF_ACTION=Apply`).
-///
-/// Toggles primary Band Steering (bit 0 of `SSIDSync`, `BsSSIDEnable15`) while preserving
-/// existing SSID sync slots and RSSI threshold parameters.
-pub(super) fn build_band_steering_fields(
+/// Builds the exact form fields for updating the Wi-Fi radio sleep schedule on
+/// `wlan_wlanbasiconoff_lua.lua` (`IF_ACTION=Apply`), preserving existing radio power states.
+pub(super) fn build_wifi_radio_schedule_fields(
+    onoff: &WlanBasicOnOffRaw,
+    schedule: &WifiRadioSchedule,
+) -> Result<Vec<(String, String)>, RouterError> {
+    let (start_h, start_m, end_h, end_m) = validate_wifi_radio_schedule(schedule)?;
+    let timer_enable = if schedule.enabled { "1" } else { "0" };
+
+    Ok(build_wlan_basic_onoff_fields(
+        &onoff.radios,
+        timer_enable,
+        &start_h.to_string(),
+        &start_m.to_string(),
+        &end_h.to_string(),
+        &end_m.to_string(),
+    ))
+}
+
+/// Shared DRY builder for `wlan_BandSteering_lua.lua` (`IF_ACTION=Apply`).
+fn build_band_steering_fields_inner(
     raw: &BandSteeringRaw,
     enabled: bool,
+    load_enable: &str,
+    rssi_lmt_24g: &str,
+    rssi_lmt_5g: &str,
 ) -> Vec<(String, String)> {
     const PAIR_NAMES: [&str; 4] = [
         "BsSSIDEnable15",
@@ -199,11 +283,49 @@ pub(super) fn build_band_steering_fields(
         }
     }
 
-    fields.push(("BsLoadEnable".into(), raw.load_enable.clone()));
-    fields.push(("BsRssiLmt24G".into(), raw.rssi_lmt_24g.clone()));
-    fields.push(("BsRssiLmt5G".into(), raw.rssi_lmt_5g.clone()));
+    fields.push(("BsLoadEnable".into(), load_enable.to_string()));
+    fields.push(("BsRssiLmt24G".into(), rssi_lmt_24g.to_string()));
+    fields.push(("BsRssiLmt5G".into(), rssi_lmt_5g.to_string()));
 
     fields
+}
+
+/// Builds the exact form fields for `wlan_BandSteering_lua.lua` (`IF_ACTION=Apply`).
+///
+/// Toggles primary Band Steering (bit 0 of `SSIDSync`, `BsSSIDEnable15`) while preserving
+/// existing SSID sync slots and RSSI threshold parameters.
+pub(super) fn build_band_steering_fields(
+    raw: &BandSteeringRaw,
+    enabled: bool,
+) -> Vec<(String, String)> {
+    build_band_steering_fields_inner(
+        raw,
+        enabled,
+        &raw.load_enable,
+        &raw.rssi_lmt_24g,
+        &raw.rssi_lmt_5g,
+    )
+}
+
+/// Builds the exact form fields for updating Band Steering enablement, load balancing, and
+/// 2.4G/5G RSSI thresholds while preserving synced SSID slot fields.
+pub(super) fn build_band_steering_config_fields(
+    raw: &BandSteeringRaw,
+    config: &BandSteeringConfig,
+) -> Result<Vec<(String, String)>, RouterError> {
+    validate_band_steering_config(config)?;
+    let load_enable = if config.load_balance_enabled {
+        "1"
+    } else {
+        "0"
+    };
+    Ok(build_band_steering_fields_inner(
+        raw,
+        config.enabled,
+        load_enable,
+        &config.rssi_limit_24g.to_string(),
+        &config.rssi_limit_5g.to_string(),
+    ))
 }
 
 /// Builds the exact form fields for `isolation_model.lua` (`IF_ACTION=Apply`).
@@ -399,21 +521,25 @@ impl ZteF670lAdapter {
             .await?;
         let onoff = xml::parse_wlan_basic_onoff(&onoff_xml)?;
 
-        let (band_steering_enabled, ssid_sync_enabled) = match self
+        let (band_steering_enabled, ssid_sync_enabled, band_steering_config) = match self
             .get_primed_menu_data(VIEW_WIFI_BAND_STEER, DATA_WIFI_BAND_STEER)
             .await
         {
             Ok(bs_xml) => {
                 let token = self.current_session_token().await;
                 match xml::parse_band_steering(&bs_xml, token.as_deref()) {
-                    Ok(bs) => (Some((bs.ssid_sync & 1) != 0), Some(bs.ssid_sync != 0)),
+                    Ok(bs) => (
+                        Some((bs.ssid_sync & 1) != 0),
+                        Some(bs.ssid_sync != 0),
+                        Some(bs.to_config()),
+                    ),
                     Err(RouterError::SessionExpired) => return Err(RouterError::SessionExpired),
-                    Err(_) => (None, None),
+                    Err(_) => (None, None, None),
                 }
             }
             Err(RouterError::SessionExpired) => return Err(RouterError::SessionExpired),
-            Err(RouterError::UnsupportedPrivilege(_)) => (None, None),
-            Err(_) => (None, None),
+            Err(RouterError::UnsupportedPrivilege(_)) => (None, None, None),
+            Err(_) => (None, None, None),
         };
 
         let isolate_all_ssid = match self.get_primed_menu_data(VIEW_ISOLATE, DATA_ISOLATE).await {
@@ -443,6 +569,8 @@ impl ZteF670lAdapter {
             ssid_sync_enabled,
             isolate_all_ssid,
             wps_enabled,
+            radio_schedule: onoff.radio_schedule,
+            band_steering_config,
         })
     }
 
@@ -466,6 +594,27 @@ impl ZteF670lAdapter {
         Ok(())
     }
 
+    pub(super) async fn apply_wifi_radio_schedule(
+        &self,
+        schedule: WifiRadioSchedule,
+    ) -> Result<(), RouterError> {
+        validate_wifi_radio_schedule(&schedule)?;
+
+        let onoff_xml = self
+            .get_primed_menu_data(VIEW_WLAN_BASIC, DATA_WLAN_BASIC_ONOFF)
+            .await?;
+        let onoff = xml::parse_wlan_basic_onoff(&onoff_xml)?;
+        let fields = build_wifi_radio_schedule_fields(&onoff, &schedule)?;
+
+        let maybe_body = self
+            .post_primed_menu_data(VIEW_WLAN_BASIC, DATA_WLAN_BASIC_ONOFF, &fields, true)
+            .await?;
+        if let Some(body) = maybe_body {
+            xml::check_xml_error(&body)?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn apply_band_steering_enabled(
         &self,
         enabled: bool,
@@ -476,6 +625,28 @@ impl ZteF670lAdapter {
         let token = self.current_session_token().await;
         let raw = xml::parse_band_steering(&bs_xml, token.as_deref())?;
         let fields = build_band_steering_fields(&raw, enabled);
+
+        let maybe_body = self
+            .post_primed_menu_data(VIEW_WIFI_BAND_STEER, DATA_WIFI_BAND_STEER, &fields, true)
+            .await?;
+        if let Some(body) = maybe_body {
+            xml::check_xml_error(&body)?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn apply_band_steering_config(
+        &self,
+        config: BandSteeringConfig,
+    ) -> Result<(), RouterError> {
+        validate_band_steering_config(&config)?;
+
+        let bs_xml = self
+            .get_primed_menu_data(VIEW_WIFI_BAND_STEER, DATA_WIFI_BAND_STEER)
+            .await?;
+        let token = self.current_session_token().await;
+        let raw = xml::parse_band_steering(&bs_xml, token.as_deref())?;
+        let fields = build_band_steering_config_fields(&raw, &config)?;
 
         let maybe_body = self
             .post_primed_menu_data(VIEW_WIFI_BAND_STEER, DATA_WIFI_BAND_STEER, &fields, true)
@@ -733,6 +904,11 @@ mod tests {
             time_start_min: "0".into(),
             time_end_hour: "0".into(),
             time_end_min: "0".into(),
+            radio_schedule: Some(WifiRadioSchedule {
+                enabled: false,
+                start_time: "06:00".into(),
+                end_time: "00:00".into(),
+            }),
             radios: vec![
                 WifiRadioState {
                     id: "DEV.WIFI.RD1".into(),
@@ -861,5 +1037,212 @@ mod tests {
             Some("NewPassword2@")
         );
         assert!(!plain.contains_key("encode"));
+    }
+
+    #[test]
+    fn build_wifi_radio_schedule_and_radio_toggle_preserve_fields() {
+        let onoff_with_active_timer = WlanBasicOnOffRaw {
+            timer_enable: "1".into(),
+            time_start_hour: "23".into(),
+            time_start_min: "15".into(),
+            time_end_hour: "6".into(),
+            time_end_min: "30".into(),
+            radio_schedule: Some(WifiRadioSchedule {
+                enabled: true,
+                start_time: "23:15".into(),
+                end_time: "06:30".into(),
+            }),
+            radios: vec![
+                WifiRadioState {
+                    id: "DEV.WIFI.RD1".into(),
+                    band: WifiBand::Band24g,
+                    enabled: true,
+                },
+                WifiRadioState {
+                    id: "DEV.WIFI.RD2".into(),
+                    band: WifiBand::Band5g,
+                    enabled: false,
+                },
+            ],
+        };
+
+        // Toggling radio power preserves TimerEnable=1 and all schedule time fields
+        let radio_map: HashMap<_, _> =
+            build_wifi_radio_fields(&onoff_with_active_timer, "DEV.WIFI.RD2", true)
+                .expect("should preserve schedule on radio toggle")
+                .into_iter()
+                .collect();
+        assert_eq!(radio_map.get("TimerEnable").map(String::as_str), Some("1"));
+        assert_eq!(
+            radio_map.get("RadioStatus_0").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            radio_map.get("RadioStatus_1").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            radio_map.get("TimeStartHour").map(String::as_str),
+            Some("23")
+        );
+        assert_eq!(
+            radio_map.get("TimeStartMin").map(String::as_str),
+            Some("15")
+        );
+        assert_eq!(radio_map.get("TimeEndHour").map(String::as_str), Some("6"));
+        assert_eq!(radio_map.get("TimeEndMin").map(String::as_str), Some("30"));
+
+        // Updating schedule preserves existing radio power states (RD1=1, RD2=0)
+        let schedule = WifiRadioSchedule {
+            enabled: true,
+            start_time: "22:45".into(),
+            end_time: "07:05".into(),
+        };
+        let sched_map: HashMap<_, _> =
+            build_wifi_radio_schedule_fields(&onoff_with_active_timer, &schedule)
+                .expect("should build schedule fields")
+                .into_iter()
+                .collect();
+        assert_eq!(
+            sched_map.get("IF_ACTION").map(String::as_str),
+            Some("Apply")
+        );
+        assert_eq!(sched_map.get("TimerEnable").map(String::as_str), Some("1"));
+        assert_eq!(
+            sched_map.get("RadioStatus_0").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            sched_map.get("RadioStatus_1").map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            sched_map.get("TimeStartHour").map(String::as_str),
+            Some("22")
+        );
+        assert_eq!(
+            sched_map.get("TimeStartMin").map(String::as_str),
+            Some("45")
+        );
+        assert_eq!(sched_map.get("TimeEndHour").map(String::as_str), Some("7"));
+        assert_eq!(sched_map.get("TimeEndMin").map(String::as_str), Some("5"));
+
+        // Disabling schedule sets TimerEnable=0
+        let disabled_schedule = WifiRadioSchedule {
+            enabled: false,
+            start_time: "06:00".into(),
+            end_time: "00:00".into(),
+        };
+        let disabled_map: HashMap<_, _> =
+            build_wifi_radio_schedule_fields(&onoff_with_active_timer, &disabled_schedule)
+                .expect("should build disabled schedule fields")
+                .into_iter()
+                .collect();
+        assert_eq!(
+            disabled_map.get("TimerEnable").map(String::as_str),
+            Some("0")
+        );
+
+        // Rejects invalid time format and equal start/end when enabled
+        let bad_time = WifiRadioSchedule {
+            enabled: true,
+            start_time: "25:00".into(),
+            end_time: "06:00".into(),
+        };
+        assert!(matches!(
+            build_wifi_radio_schedule_fields(&onoff_with_active_timer, &bad_time),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let same_time = WifiRadioSchedule {
+            enabled: true,
+            start_time: "23:00".into(),
+            end_time: "23:00".into(),
+        };
+        assert!(matches!(
+            build_wifi_radio_schedule_fields(&onoff_with_active_timer, &same_time),
+            Err(RouterError::ValidationError(_))
+        ));
+    }
+
+    #[test]
+    fn build_band_steering_config_fields_validates_rssi_and_preserves_slots() {
+        let bs_raw = BandSteeringRaw {
+            inst_id: "IGD".into(),
+            ssid_sync: 0b0010, // slot 2 (bit 1) already synced, slot 1 (bit 0) off
+            load_enable: "0".into(),
+            rssi_lmt_24g: "-60".into(),
+            rssi_lmt_5g: "-75".into(),
+            slots: vec![
+                xml::BandSteeringSlotRaw {
+                    ssid_id: "DEV.WIFI.AP1".into(),
+                    essid: "HomeWiFi".into(),
+                    passphrase: "ExamplePass24G!".into(),
+                },
+                xml::BandSteeringSlotRaw {
+                    ssid_id: "DEV.WIFI.AP2".into(),
+                    essid: "GuestWiFi".into(),
+                    passphrase: "GuestPass123!".into(),
+                },
+            ],
+        };
+
+        let cfg = BandSteeringConfig {
+            enabled: true,
+            load_balance_enabled: true,
+            rssi_limit_24g: -55,
+            rssi_limit_5g: -80,
+        };
+        let fields: HashMap<_, _> = build_band_steering_config_fields(&bs_raw, &cfg)
+            .expect("valid band steering config should build")
+            .into_iter()
+            .collect();
+        assert_eq!(fields.get("IF_ACTION").map(String::as_str), Some("Apply"));
+        assert_eq!(fields.get("_InstID").map(String::as_str), Some("IGD"));
+        // Bit 0 turned on while preserving bit 1 => 0b0011 = 3
+        assert_eq!(fields.get("SSIDSync").map(String::as_str), Some("3"));
+        assert_eq!(fields.get("BsSSIDEnable15").map(String::as_str), Some("1"));
+        assert_eq!(fields.get("BsSSIDEnable26").map(String::as_str), Some("1"));
+        assert_eq!(
+            fields.get("BsSSIDName0").map(String::as_str),
+            Some("HomeWiFi")
+        );
+        assert_eq!(
+            fields.get("BsSSIDName1").map(String::as_str),
+            Some("GuestWiFi")
+        );
+        assert_eq!(fields.get("BsLoadEnable").map(String::as_str), Some("1"));
+        assert_eq!(fields.get("BsRssiLmt24G").map(String::as_str), Some("-55"));
+        assert_eq!(fields.get("BsRssiLmt5G").map(String::as_str), Some("-80"));
+
+        // Boundary values (-95 and -30) are accepted
+        let boundary_cfg = BandSteeringConfig {
+            enabled: false,
+            load_balance_enabled: false,
+            rssi_limit_24g: -30,
+            rssi_limit_5g: -95,
+        };
+        let bfields: HashMap<_, _> = build_band_steering_config_fields(&bs_raw, &boundary_cfg)
+            .expect("boundary RSSI values should be accepted")
+            .into_iter()
+            .collect();
+        assert_eq!(bfields.get("SSIDSync").map(String::as_str), Some("2"));
+        assert_eq!(bfields.get("BsLoadEnable").map(String::as_str), Some("0"));
+        assert_eq!(bfields.get("BsRssiLmt24G").map(String::as_str), Some("-30"));
+        assert_eq!(bfields.get("BsRssiLmt5G").map(String::as_str), Some("-95"));
+
+        // Out-of-bounds RSSI values are rejected
+        for (r24, r5) in [(-96, -75), (-29, -75), (-60, -96), (-60, -29)] {
+            let bad = BandSteeringConfig {
+                enabled: true,
+                load_balance_enabled: false,
+                rssi_limit_24g: r24,
+                rssi_limit_5g: r5,
+            };
+            assert!(matches!(
+                build_band_steering_config_fields(&bs_raw, &bad),
+                Err(RouterError::ValidationError(_))
+            ));
+        }
     }
 }
