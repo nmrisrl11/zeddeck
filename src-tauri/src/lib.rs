@@ -60,6 +60,7 @@ pub fn run() {
             commands::change_admin_password,
             commands::set_minimize_to_tray,
             commands::update_tray_status,
+            commands::open_project_link,
             commands::reboot_router,
         ])
         .build(tauri::generate_context!())

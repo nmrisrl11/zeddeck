@@ -9,6 +9,7 @@ import {
 	type NetworkTelemetry,
 	type ParentalControlPayload,
 	type ParentalControlRule,
+	type ProjectLinkTarget,
 	type RouterErrorCode,
 	type RouterErrorPayload,
 	type RouterInfo,
@@ -197,6 +198,10 @@ export function setMinimizeToTray(enabled: boolean): Promise<void> {
 
 export function updateTrayStatus(label: string): Promise<void> {
 	return invokeRouter<void>("update_tray_status", { label });
+}
+
+export function openProjectLink(target: ProjectLinkTarget): Promise<void> {
+	return invokeRouter<void>("open_project_link", { target });
 }
 
 export function rebootRouter(): Promise<void> {

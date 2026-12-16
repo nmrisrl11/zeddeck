@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::adapters::RouterAdapter;
 use crate::adapters::zte_f670l::ZteF670lAdapter;
@@ -19,6 +20,28 @@ use crate::state::{self, AppState};
 use crate::tray::TrayState;
 
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
+const PROJECT_GITHUB_URL: &str = "https://github.com/nmrisrl11/zeddeck";
+const PROJECT_SUPPORT_URL: &str = "https://buymeacoffee.com/nmrisrl11";
+
+/// Strictly allowlisted external project links that may be opened in the OS browser.
+///
+/// Security invariant: No arbitrary URLs are accepted from the WebView; every variant
+/// maps exclusively to a hardcoded HTTPS destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectLink {
+    GitHub,
+    Support,
+}
+
+impl ProjectLink {
+    pub const fn url(self) -> &'static str {
+        match self {
+            Self::GitHub => PROJECT_GITHUB_URL,
+            Self::Support => PROJECT_SUPPORT_URL,
+        }
+    }
+}
 
 /// Credentials and persistence options submitted by the Connect screen.
 ///
@@ -454,6 +477,18 @@ pub fn update_tray_status(
     Ok(())
 }
 
+/// Opens one of the strictly allowlisted ZedDeck project links in the host OS default browser.
+#[tauri::command]
+pub fn open_project_link(app: AppHandle, target: ProjectLink) -> Result<(), RouterError> {
+    app.opener()
+        .open_url(target.url(), None::<&str>)
+        .map_err(|_| {
+            RouterError::HttpError(
+                "Could not open the external link in your default browser.".into(),
+            )
+        })
+}
+
 /// Sends a reboot command to the router and clears the in-memory session on success.
 #[tauri::command]
 pub async fn reboot_router(state: State<'_, AppState>) -> Result<(), RouterError> {
@@ -530,5 +565,32 @@ mod tests {
             validate_non_empty_id("-1", "empty", true),
             Err(RouterError::ValidationError(_))
         ));
+    }
+
+    #[test]
+    fn project_link_maps_only_to_allowlisted_https_urls() {
+        assert_eq!(
+            ProjectLink::GitHub.url(),
+            "https://github.com/nmrisrl11/zeddeck"
+        );
+        assert_eq!(
+            ProjectLink::Support.url(),
+            "https://buymeacoffee.com/nmrisrl11"
+        );
+    }
+
+    #[test]
+    fn project_link_deserializes_allowlisted_variants_and_rejects_arbitrary_urls() {
+        let github: ProjectLink =
+            serde_json::from_str(r#""github""#).expect("github variant should deserialize");
+        assert_eq!(github, ProjectLink::GitHub);
+
+        let support: ProjectLink =
+            serde_json::from_str(r#""support""#).expect("support variant should deserialize");
+        assert_eq!(support, ProjectLink::Support);
+
+        assert!(serde_json::from_str::<ProjectLink>(r#""https://example.com""#).is_err());
+        assert!(serde_json::from_str::<ProjectLink>(r#""git-hub""#).is_err());
+        assert!(serde_json::from_str::<ProjectLink>(r#""""#).is_err());
     }
 }

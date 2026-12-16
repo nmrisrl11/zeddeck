@@ -233,6 +233,8 @@ export interface SavedProfile {
 	hasSavedPassword: boolean;
 }
 
+export type ProjectLinkTarget = "github" | "support";
+
 export interface ConnectRouterPayload {
 	gateway: string;
 	username: string;
