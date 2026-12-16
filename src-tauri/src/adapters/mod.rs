@@ -3,7 +3,8 @@ use std::pin::Pin;
 
 use crate::error::RouterError;
 use crate::models::{
-    ConnectedDevice, RouterInfo, RouterStatus, WifiNetwork, WifiUpdatePayload,
+    ConnectedDevice, ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus,
+    WifiNetwork, WifiUpdatePayload,
 };
 
 pub mod zte_f670l;
@@ -40,4 +41,37 @@ pub trait RouterAdapter: Send + Sync {
     ) -> BoxFuture<'a, Result<(), RouterError>>;
 
     fn reboot(&self) -> BoxFuture<'_, Result<(), RouterError>>;
+
+    /// Lists MAC-based parental control / internet access rules configured on the router.
+    fn get_parental_controls(&self) -> BoxFuture<'_, Result<Vec<ParentalControlRule>, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Parental controls are not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Creates (`payload.id == None`) or updates (`payload.id == Some(...)`) a parental control rule.
+    fn save_parental_control<'a>(
+        &'a self,
+        _payload: ParentalControlPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Parental controls are not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Deletes a parental control rule by router instance identifier (`_InstID`).
+    fn delete_parental_control<'a>(
+        &'a self,
+        _id: &'a str,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Parental controls are not supported by this router adapter.".into(),
+            ))
+        })
+    }
 }

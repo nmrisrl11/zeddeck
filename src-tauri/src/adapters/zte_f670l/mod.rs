@@ -1,15 +1,20 @@
 pub mod auth;
+pub mod crypto;
 pub mod xml;
 
 use std::collections::HashSet;
 use std::fmt;
 
+use reqwest::header::CONTENT_TYPE;
 use tokio::sync::Mutex;
 use url::Url;
 
 use crate::adapters::{BoxFuture, RouterAdapter};
 use crate::error::RouterError;
-use crate::models::{ConnectedDevice, RouterInfo, RouterStatus, WifiNetwork, WifiUpdatePayload};
+use crate::models::{
+    ConnectedDevice, ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus,
+    WifiNetwork, WifiUpdatePayload,
+};
 use crate::security;
 
 const VIEW_STATUS_MGR: &str = "statusMgr";
@@ -22,8 +27,13 @@ const DATA_WLAN_CLIENTS: &str = "wlan_client_stat_lua.lua";
 const VIEW_WLAN_BASIC: &str = "wlanBasic";
 const DATA_WLAN_SSID_CONF: &str = "wlan_wlansssidconf_lua.lua";
 
+const VIEW_PARENT_CTRL: &str = "parentCtrl";
+const DATA_PARENT_CTRL: &str = "firewall_parentctrl_lua.lua";
+
 const VIEW_DEVICE_REBOOT: &str = "devMgr";
 const DATA_DEVICE_REBOOT: &str = "devmgr_restartmgr_lua.lua";
+
+const FORM_URLENCODED_UTF8: &str = "application/x-www-form-urlencoded; charset=UTF-8";
 
 /// In-memory session state for an active ZTE F670L connection.
 ///
@@ -34,6 +44,8 @@ struct SessionInner {
     username: Option<String>,
     password: Option<String>,
     session_token: Option<String>,
+    comm_conf: crypto::CommConfFlags,
+    rsa_pubkey_pem: Option<String>,
     authenticated: bool,
 }
 
@@ -46,6 +58,8 @@ impl fmt::Debug for SessionInner {
                 "session_token",
                 &self.session_token.as_ref().map(|_| "[REDACTED]"),
             )
+            .field("comm_conf", &self.comm_conf)
+            .field("has_custom_rsa_pubkey", &self.rsa_pubkey_pem.is_some())
             .field("authenticated", &self.authenticated)
             .finish()
     }
@@ -114,8 +128,48 @@ impl ZteF670lAdapter {
         guard.password = Some(password.to_string());
         guard.session_token = latest_token;
         guard.authenticated = true;
+        drop(guard);
+
+        // Best-effort shell fetch to capture firmware-specific commConf flags and RSA public key.
+        self.refresh_shell_crypto_config().await;
 
         Ok(())
+    }
+
+    /// Best-effort fetch of `/` after login to pick up firmware-specific `commConf` flags,
+    /// RSA public key (`asyEncode`), and refreshed `_sessionTmpToken`.
+    async fn refresh_shell_crypto_config(&self) {
+        let Ok(resp) = self.client.get(self.gateway_url.clone()).send().await else {
+            return;
+        };
+        if !resp.status().is_success() {
+            return;
+        }
+        let Ok(html) = resp.text().await else {
+            return;
+        };
+
+        let comm_conf = crypto::extract_comm_conf_flags(&html);
+        let pubkey = crypto::extract_rsa_pubkey_pem(&html);
+        let token = auth::extract_session_token(&html);
+
+        let mut guard = self.session.lock().await;
+        if let Some(flags) = comm_conf {
+            guard.comm_conf = flags;
+        }
+        if let Some(pem) = pubkey {
+            guard.rsa_pubkey_pem = Some(pem);
+        }
+        if let Some(tok) = token
+            && !tok.trim().is_empty()
+        {
+            guard.session_token = Some(tok);
+        }
+    }
+
+    async fn crypto_context(&self) -> (crypto::CommConfFlags, Option<String>) {
+        let guard = self.session.lock().await;
+        (guard.comm_conf, guard.rsa_pubkey_pem.clone())
     }
 
     /// Re-authenticates once using the active in-memory session credentials.
@@ -255,63 +309,191 @@ impl ZteF670lAdapter {
         Ok(retry_body)
     }
 
-    /// Submits a single Wi-Fi update POST using the latest `_sessionTOKEN`.
-    async fn post_wifi_update_once(
+    /// Submits a `menuData` POST request with fresh `_sessionTOKEN` and ZTE `Check` integrity header.
+    ///
+    /// When `allow_mid_flight_reset` is `true`, treats connection drops while the router restarts
+    /// its Wi-Fi radio or reboots as `Ok(None)`.
+    async fn post_menu_data_once(
         &self,
-        payload: &WifiUpdatePayload,
-        psk_id: &str,
-        beacon_type: &str,
+        menu_data_tag: &str,
+        fields: &[(String, String)],
+        allow_mid_flight_reset: bool,
     ) -> Result<Option<String>, RouterError> {
         let session_token = self
             .current_session_token()
             .await
             .ok_or(RouterError::SessionExpired)?;
+        let (comm_conf, rsa_pubkey_pem) = self.crypto_context().await;
 
         let url = auth::build_query_url(
             &self.gateway_url,
-            &[("_type", "menuData"), ("_tag", DATA_WLAN_SSID_CONF)],
+            &[("_type", "menuData"), ("_tag", menu_data_tag)],
         )?;
 
-        let enable_str = if payload.enabled { "1" } else { "0" };
-        let hidden_str = if payload.hidden { "1" } else { "0" };
+        let mut pairs: Vec<(&str, &str)> = fields
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        pairs.push(("_sessionTOKEN", session_token.as_str()));
 
-        let form = [
-            ("IF_ACTION", "Apply"),
-            ("_InstID", payload.id.as_str()),
-            ("_InstID_PSK", psk_id),
-            ("_PSKCONIG", "1"),
-            ("Enable", enable_str),
-            ("ESSID", payload.ssid.as_str()),
-            ("ESSIDHideEnable", hidden_str),
-            ("BeaconType", beacon_type),
-            ("WPAEncryptType", "AESEncryption"),
-            ("11iEncryptType", "AESEncryption"),
-            ("KeyPassphrase", payload.password.as_str()),
-            ("_sessionTOKEN", session_token.as_str()),
-        ];
+        let body = crypto::encode_zte_form_body(&pairs);
+        let mut req = self
+            .client
+            .post(url)
+            .header(CONTENT_TYPE, FORM_URLENCODED_UTF8);
 
-        match self.client.post(url).form(&form).send().await {
+        if comm_conf.integ_check {
+            let check =
+                crypto::compute_integrity_check_header(&body, rsa_pubkey_pem.as_deref())?;
+            req = req.header("Check", check);
+        }
+
+        match req.body(body).send().await {
             Ok(resp) => {
-                if !resp.status().is_success() {
+                let status = resp.status();
+                if status.as_u16() == 401 || status.as_u16() == 403 || status.as_u16() == 404 {
+                    return Err(RouterError::UnsupportedPrivilege(format!(
+                        "Router denied access to endpoint '{menu_data_tag}' (HTTP {}).",
+                        status.as_u16()
+                    )));
+                }
+                if !status.is_success() {
                     return Err(RouterError::HttpError(format!(
-                        "Router rejected Wi-Fi update with HTTP status {}.",
-                        resp.status().as_u16()
+                        "Router rejected request to '{menu_data_tag}' with HTTP status {}.",
+                        status.as_u16()
                     )));
                 }
                 match resp.text().await {
-                    Ok(body) => {
-                        self.update_session_token(auth::extract_session_token(&body))
+                    Ok(resp_body) => {
+                        self.update_session_token(auth::extract_session_token(&resp_body))
                             .await;
-                        Ok(Some(body))
+                        Ok(Some(resp_body))
                     }
-                    Err(err) if is_mid_flight_reset(&err) => Ok(None),
+                    Err(err) if allow_mid_flight_reset && is_mid_flight_reset(&err) => Ok(None),
                     Err(err) => Err(err.into()),
                 }
             }
-            Err(err) if is_mid_flight_reset(&err) => Ok(None),
+            Err(err) if allow_mid_flight_reset && is_mid_flight_reset(&err) => Ok(None),
             Err(err) => Err(err.into()),
         }
     }
+
+    /// Primes `menu_view_tag` and submits a `menuData` POST, transparently re-authenticating ONCE
+    /// on `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
+    async fn post_primed_menu_data(
+        &self,
+        menu_view_tag: &str,
+        menu_data_tag: &str,
+        fields: &[(String, String)],
+        allow_mid_flight_reset: bool,
+    ) -> Result<Option<String>, RouterError> {
+        let maybe_body = self
+            .post_menu_data_once(menu_data_tag, fields, allow_mid_flight_reset)
+            .await?;
+
+        let Some(body) = maybe_body else {
+            return Ok(None);
+        };
+
+        if xml::is_session_timeout(&body) {
+            self.reauthenticate().await?;
+            self.prime_menu_view(menu_view_tag).await?;
+
+            let retry_body = self
+                .post_menu_data_once(menu_data_tag, fields, allow_mid_flight_reset)
+                .await?;
+            if let Some(ref xml_resp) = retry_body
+                && xml::is_session_timeout(xml_resp)
+            {
+                return Err(RouterError::SessionExpired);
+            }
+            return Ok(retry_body);
+        }
+
+        Ok(Some(body))
+    }
+}
+
+/// Builds the exact form fields for `wlan_wlansssidconf_lua.lua` (`IF_ACTION=Apply`),
+/// encrypting `KeyPassphrase` with AES-256-CBC + RSA-wrapped `encode` parameter when
+/// `encode_passphrase` is `true` (matching ZTE's `commConf.setEncode` + `<encode>KeyPassphrase</encode>`).
+fn build_wifi_update_fields(
+    payload: &WifiUpdatePayload,
+    psk_id: &str,
+    security_mode: &str,
+    encode_passphrase: bool,
+    rsa_pubkey_pem: Option<&str>,
+) -> Result<Vec<(String, String)>, RouterError> {
+    let (beacon_type, wpa_enc, i11_enc) = encryption_params_from_security_mode(security_mode);
+    let enable_str = if payload.enabled { "1" } else { "0" };
+    let hidden_str = if payload.hidden { "1" } else { "0" };
+
+    let (passphrase_value, encode_key_value) = if encode_passphrase {
+        let crypto_key = crypto::generate_random_digits(16);
+        let crypto_iv = crypto::generate_random_digits(16);
+        let encrypted_pass =
+            crypto::encode_para_value(&payload.password, &crypto_key, &crypto_iv)?;
+        let encoded_key = crypto::encode_key(&crypto_key, &crypto_iv, rsa_pubkey_pem)?;
+        (encrypted_pass, Some(encoded_key))
+    } else {
+        (payload.password.clone(), None)
+    };
+
+    let mut fields = vec![
+        ("IF_ACTION".into(), "Apply".into()),
+        ("_InstID".into(), payload.id.clone()),
+        ("_InstID_PSK".into(), psk_id.to_string()),
+        ("_PSKCONIG".into(), "Y".into()),
+        ("_WEPCONIG".into(), "N".into()),
+        ("Enable".into(), enable_str.into()),
+        ("ESSID".into(), payload.ssid.clone()),
+        ("ESSIDHideEnable".into(), hidden_str.into()),
+        ("BeaconType".into(), beacon_type.into()),
+        ("WPAAuthMode".into(), "PSKAuthentication".into()),
+        ("11iAuthMode".into(), "PSKAuthentication".into()),
+        ("WPAEncryptType".into(), wpa_enc.into()),
+        ("11iEncryptType".into(), i11_enc.into()),
+        ("KeyPassphrase".into(), passphrase_value),
+    ];
+
+    if let Some(encoded_kv) = encode_key_value {
+        fields.push(("encode".into(), encoded_kv));
+    }
+
+    Ok(fields)
+}
+
+/// Builds the exact form fields for `firewall_parentctrl_lua.lua` (`IF_ACTION=Apply`).
+fn build_parental_control_save_fields(
+    payload: &ParentalControlPayload,
+) -> Result<Vec<(String, String)>, RouterError> {
+    let (start_h, start_m, _) = security::parse_clock_time(&payload.start_time)?;
+    let (end_h, end_m, _) = security::parse_clock_time(&payload.end_time)?;
+
+    let inst_id = payload.id.as_deref().unwrap_or("-1");
+    let enable_str = if payload.enabled { "1" } else { "0" };
+
+    Ok(vec![
+        ("IF_ACTION".into(), "Apply".into()),
+        ("_InstID".into(), inst_id.to_string()),
+        ("Enable".into(), enable_str.into()),
+        ("Name".into(), payload.name.clone()),
+        ("ChildId".into(), payload.mac_address.clone()),
+        ("Week".into(), payload.days_mask.to_string()),
+        ("StartHour".into(), start_h.to_string()),
+        ("StartMin".into(), start_m.to_string()),
+        ("EndHour".into(), end_h.to_string()),
+        ("EndMin".into(), end_m.to_string()),
+        ("FilterMode".into(), "NotAllowed".into()),
+    ])
+}
+
+/// Builds the exact form fields for `firewall_parentctrl_lua.lua` (`IF_ACTION=Delete`).
+fn build_parental_control_delete_fields(id: &str) -> Vec<(String, String)> {
+    vec![
+        ("IF_ACTION".into(), "Delete".into()),
+        ("_InstID".into(), id.to_string()),
+    ]
 }
 
 /// Returns `true` when an HTTP error indicates the router dropped the connection
@@ -320,15 +502,24 @@ fn is_mid_flight_reset(err: &reqwest::Error) -> bool {
     !err.is_connect() && (err.is_body() || err.is_request() || err.is_timeout())
 }
 
-/// Maps a normalized `security_mode` back to the ZTE `BeaconType` form value.
-fn beacon_type_from_security_mode(security_mode: &str) -> &'static str {
+/// Maps a normalized `security_mode` back to ZTE `(BeaconType, WPAEncryptType, 11iEncryptType)` form values.
+fn encryption_params_from_security_mode(
+    security_mode: &str,
+) -> (&'static str, &'static str, &'static str) {
     let upper = security_mode.to_ascii_uppercase();
     if upper.contains("WPA/WPA2") || upper.contains("WPAAND11I") {
-        "WPAand11i"
+        let enc = if upper.contains("TKIP/AES") {
+            "TKIPandAESEncryption"
+        } else if upper.contains("TKIP") {
+            "TKIPEncryption"
+        } else {
+            "AESEncryption"
+        };
+        ("WPAand11i", enc, enc)
     } else if upper.contains("WPA3") {
-        "WPA3"
+        ("WPA3", "AESEncryption", "AESEncryption")
     } else {
-        "11i"
+        ("11i", "AESEncryption", "AESEncryption")
     }
 }
 
@@ -459,7 +650,8 @@ impl RouterAdapter for ZteF670lAdapter {
             let wifi_xml = self
                 .get_primed_menu_data(VIEW_WLAN_BASIC, DATA_WLAN_SSID_CONF)
                 .await?;
-            xml::parse_wifi_networks(&wifi_xml)
+            let token = self.current_session_token().await;
+            xml::parse_wifi_networks_with_token(&wifi_xml, token.as_deref())
         })
     }
 
@@ -470,11 +662,12 @@ impl RouterAdapter for ZteF670lAdapter {
         Box::pin(async move {
             let validated = security::validate_wifi_update(&payload)?;
 
-            // Prime wlanBasic and read current config to get a fresh _sessionTOKEN & PSK instance ID.
+            // Prime wlanBasic and read current config to get a fresh _sessionTOKEN, PSK ID, and <encode> flags.
             let current_xml = self
                 .get_primed_menu_data(VIEW_WLAN_BASIC, DATA_WLAN_SSID_CONF)
                 .await?;
-            let networks = xml::parse_wifi_networks(&current_xml)?;
+            let token = self.current_session_token().await;
+            let networks = xml::parse_wifi_networks_with_token(&current_xml, token.as_deref())?;
 
             let target = networks
                 .into_iter()
@@ -488,34 +681,28 @@ impl RouterAdapter for ZteF670lAdapter {
             let psk_id = target
                 .psk_id
                 .unwrap_or_else(|| format!("{}.PSK1", validated.id));
-            let beacon_type = beacon_type_from_security_mode(&target.security_mode);
+
+            let (comm_conf, rsa_pubkey_pem) = self.crypto_context().await;
+            let encode_passphrase =
+                comm_conf.set_encode && xml::is_field_encoded(&current_xml, "KeyPassphrase");
+
+            let fields = build_wifi_update_fields(
+                &validated,
+                &psk_id,
+                &target.security_mode,
+                encode_passphrase,
+                rsa_pubkey_pem.as_deref(),
+            )?;
 
             let maybe_body = self
-                .post_wifi_update_once(&validated, &psk_id, beacon_type)
+                .post_primed_menu_data(VIEW_WLAN_BASIC, DATA_WLAN_SSID_CONF, &fields, true)
                 .await?;
 
-            let Some(body) = maybe_body else {
-                // Mid-flight connection reset while router applies Wi-Fi settings & restarts radio.
-                return Ok(());
-            };
-
-            if xml::is_session_timeout(&body) {
-                self.reauthenticate().await?;
-                self.prime_menu_view(VIEW_WLAN_BASIC).await?;
-
-                let retry_body = self
-                    .post_wifi_update_once(&validated, &psk_id, beacon_type)
-                    .await?;
-                if let Some(xml_resp) = retry_body {
-                    if xml::is_session_timeout(&xml_resp) {
-                        return Err(RouterError::SessionExpired);
-                    }
-                    xml::check_xml_error(&xml_resp)?;
-                }
-                return Ok(());
+            if let Some(body) = maybe_body {
+                xml::check_xml_error(&body)?;
             }
 
-            xml::check_xml_error(&body)
+            Ok(())
         })
     }
 
@@ -533,62 +720,92 @@ impl RouterAdapter for ZteF670lAdapter {
                 Err(err) => return Err(err),
             }
 
-            let session_token = self
-                .current_session_token()
+            let fields = vec![("IF_ACTION".into(), "Restart".into())];
+            match self
+                .post_menu_data_once(DATA_DEVICE_REBOOT, &fields, true)
                 .await
-                .ok_or(RouterError::SessionExpired)?;
-
-            let url = auth::build_query_url(
-                &self.gateway_url,
-                &[("_type", "menuData"), ("_tag", DATA_DEVICE_REBOOT)],
-            )?;
-            let form = [
-                ("IF_ACTION", "Restart"),
-                ("_sessionTOKEN", session_token.as_str()),
-            ];
-
-            match self.client.post(url).form(&form).send().await {
-                Ok(resp) => {
-                    let status = resp.status();
-                    if status.as_u16() == 401 || status.as_u16() == 403 || status.as_u16() == 404 {
-                        return Err(RouterError::UnsupportedPrivilege(
-                            "Router reboot requires elevated privileges on this ZTE F670L firmware."
-                                .into(),
-                        ));
+            {
+                Ok(Some(body)) => {
+                    if xml::is_session_timeout(&body) {
+                        return Err(RouterError::SessionExpired);
                     }
-                    if !status.is_success() {
-                        return Err(RouterError::HttpError(format!(
-                            "Router rejected reboot request with HTTP status {}.",
-                            status.as_u16()
+                    if let Err(err) = xml::check_xml_error(&body) {
+                        return Err(RouterError::UnsupportedPrivilege(format!(
+                            "Router rejected reboot request ({err})."
                         )));
                     }
-
-                    match resp.text().await {
-                        Ok(body) => {
-                            if xml::is_session_timeout(&body) {
-                                return Err(RouterError::SessionExpired);
-                            }
-                            if let Err(err) = xml::check_xml_error(&body) {
-                                return Err(RouterError::UnsupportedPrivilege(format!(
-                                    "Router rejected reboot request ({err})."
-                                )));
-                            }
-                            let _ = self.clear_session().await;
-                            Ok(())
-                        }
-                        Err(err) if is_mid_flight_reset(&err) => {
-                            let _ = self.clear_session().await;
-                            Ok(())
-                        }
-                        Err(err) => Err(err.into()),
-                    }
-                }
-                Err(err) if is_mid_flight_reset(&err) => {
                     let _ = self.clear_session().await;
                     Ok(())
                 }
-                Err(err) => Err(err.into()),
+                Ok(None) => {
+                    let _ = self.clear_session().await;
+                    Ok(())
+                }
+                Err(RouterError::UnsupportedPrivilege(_)) => Err(
+                    RouterError::UnsupportedPrivilege(
+                        "Router reboot requires elevated privileges on this ZTE F670L firmware."
+                            .into(),
+                    ),
+                ),
+                Err(err) => Err(err),
             }
+        })
+    }
+
+    fn get_parental_controls(&self) -> BoxFuture<'_, Result<Vec<ParentalControlRule>, RouterError>> {
+        Box::pin(async move {
+            let xml_body = self
+                .get_primed_menu_data(VIEW_PARENT_CTRL, DATA_PARENT_CTRL)
+                .await?;
+            xml::parse_parental_controls(&xml_body)
+        })
+    }
+
+    fn save_parental_control<'a>(
+        &'a self,
+        payload: ParentalControlPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move {
+            let validated = security::validate_parental_control_payload(&payload)?;
+            self.prime_menu_view(VIEW_PARENT_CTRL).await?;
+
+            let fields = build_parental_control_save_fields(&validated)?;
+            let maybe_body = self
+                .post_primed_menu_data(VIEW_PARENT_CTRL, DATA_PARENT_CTRL, &fields, false)
+                .await?;
+
+            if let Some(body) = maybe_body {
+                xml::check_xml_error(&body)?;
+            }
+
+            Ok(())
+        })
+    }
+
+    fn delete_parental_control<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move {
+            let trimmed_id = id.trim();
+            if trimmed_id.is_empty() || trimmed_id == "-1" {
+                return Err(RouterError::ValidationError(
+                    "Parental control rule identifier is required.".into(),
+                ));
+            }
+
+            self.prime_menu_view(VIEW_PARENT_CTRL).await?;
+
+            let fields = build_parental_control_delete_fields(trimmed_id);
+            let maybe_body = self
+                .post_primed_menu_data(VIEW_PARENT_CTRL, DATA_PARENT_CTRL, &fields, false)
+                .await?;
+
+            if let Some(body) = maybe_body {
+                xml::check_xml_error(&body)?;
+            }
+
+            Ok(())
         })
     }
 }
@@ -604,6 +821,8 @@ mod tests {
             username: Some("admin".into()),
             password: Some("SuperSecretAdminPass!".into()),
             session_token: Some("tok_super_secret_999".into()),
+            comm_conf: crypto::CommConfFlags::default(),
+            rsa_pubkey_pem: None,
             authenticated: true,
         };
         let debug_str = format!("{session:?}");
@@ -683,5 +902,95 @@ mod tests {
         assert_eq!(merged[0].signal_strength, Some(-52));
         assert_eq!(merged[1].interface, DeviceInterface::Lan);
         assert_eq!(merged[1].lan_port.as_deref(), Some("LAN2"));
+    }
+
+    #[test]
+    fn build_wifi_update_fields_encodes_passphrase_and_adds_rsa_key_when_enabled() {
+        let payload = WifiUpdatePayload {
+            id: "DEV.WIFI.AP5".into(),
+            ssid: "HomeWiFi_5G".into(),
+            password: "ExamplePass5G!".into(),
+            enabled: true,
+            hidden: false,
+        };
+
+        let encoded_fields =
+            build_wifi_update_fields(&payload, "DEV.WIFI.AP5.PSK1", "WPA2-PSK-AES", true, None)
+                .expect("encoded Wi-Fi fields should build");
+        let map: std::collections::HashMap<_, _> = encoded_fields.into_iter().collect();
+        assert_eq!(map.get("IF_ACTION").map(String::as_str), Some("Apply"));
+        assert_eq!(map.get("_PSKCONIG").map(String::as_str), Some("Y"));
+        assert_eq!(map.get("_WEPCONIG").map(String::as_str), Some("N"));
+        assert_eq!(map.get("BeaconType").map(String::as_str), Some("11i"));
+        assert_ne!(
+            map.get("KeyPassphrase").map(String::as_str),
+            Some("ExamplePass5G!")
+        );
+        assert!(map.contains_key("encode"));
+
+        let plain_fields = build_wifi_update_fields(
+            &payload,
+            "DEV.WIFI.AP5.PSK1",
+            "WPA/WPA2-PSK-TKIP/AES",
+            false,
+            None,
+        )
+        .expect("plaintext Wi-Fi fields should build");
+        let plain_map: std::collections::HashMap<_, _> = plain_fields.into_iter().collect();
+        assert_eq!(
+            plain_map.get("BeaconType").map(String::as_str),
+            Some("WPAand11i")
+        );
+        assert_eq!(
+            plain_map.get("11iEncryptType").map(String::as_str),
+            Some("TKIPandAESEncryption")
+        );
+        assert_eq!(
+            plain_map.get("KeyPassphrase").map(String::as_str),
+            Some("ExamplePass5G!")
+        );
+        assert!(!plain_map.contains_key("encode"));
+    }
+
+    #[test]
+    fn build_parental_control_fields_match_zte_schema() {
+        let create_payload = ParentalControlPayload {
+            id: None,
+            name: "Kids Tablet".into(),
+            mac_address: "02:00:00:00:03:01".into(),
+            enabled: true,
+            days_mask: 127,
+            start_time: "00:00".into(),
+            end_time: "23:59".into(),
+        };
+        let create_map: std::collections::HashMap<_, _> =
+            build_parental_control_save_fields(&create_payload)
+                .expect("create fields should build")
+                .into_iter()
+                .collect();
+        assert_eq!(create_map.get("IF_ACTION").map(String::as_str), Some("Apply"));
+        assert_eq!(create_map.get("_InstID").map(String::as_str), Some("-1"));
+        assert_eq!(create_map.get("Enable").map(String::as_str), Some("1"));
+        assert_eq!(create_map.get("Name").map(String::as_str), Some("Kids Tablet"));
+        assert_eq!(
+            create_map.get("ChildId").map(String::as_str),
+            Some("02:00:00:00:03:01")
+        );
+        assert_eq!(create_map.get("Week").map(String::as_str), Some("127"));
+        assert_eq!(create_map.get("StartHour").map(String::as_str), Some("0"));
+        assert_eq!(create_map.get("StartMin").map(String::as_str), Some("0"));
+        assert_eq!(create_map.get("EndHour").map(String::as_str), Some("23"));
+        assert_eq!(create_map.get("EndMin").map(String::as_str), Some("59"));
+        assert_eq!(
+            create_map.get("FilterMode").map(String::as_str),
+            Some("NotAllowed")
+        );
+
+        let del_map: std::collections::HashMap<_, _> =
+            build_parental_control_delete_fields("IGD.PCTRL1")
+                .into_iter()
+                .collect();
+        assert_eq!(del_map.get("IF_ACTION").map(String::as_str), Some("Delete"));
+        assert_eq!(del_map.get("_InstID").map(String::as_str), Some("IGD.PCTRL1"));
     }
 }

@@ -4,7 +4,12 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::error::RouterError;
-use crate::models::{ConnectedDevice, DeviceInterface, RouterInfo, WifiBand, WifiNetwork};
+use crate::models::{
+    ConnectedDevice, DeviceInterface, ParentalControlAction, ParentalControlRule, RouterInfo,
+    WifiBand, WifiNetwork,
+};
+
+use super::crypto;
 
 type InstanceMap = HashMap<String, String>;
 
@@ -147,9 +152,11 @@ fn parse_zte_xml(xml: &str) -> Result<ZteXmlDocument, RouterError> {
                                     text_buf.clear();
                                 }
                                 LeafKind::Encode => {
-                                    let field = text_buf.trim().to_string();
-                                    if !field.is_empty() {
-                                        doc.encoded_fields.insert(field);
+                                    for part in text_buf.split(',') {
+                                        let field = part.trim();
+                                        if !field.is_empty() {
+                                            doc.encoded_fields.insert(field.to_string());
+                                        }
                                     }
                                     text_buf.clear();
                                 }
@@ -424,9 +431,26 @@ pub fn parse_wlan_clients(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError
 /// (`OBJ_WLANAP_ID` + `OBJ_WLANSETTING_ID` + `OBJ_WLANPSK_ID`).
 ///
 /// Maps `DEV.WIFI.RD1` -> `WifiBand::Band24g` and `DEV.WIFI.RD2` -> `WifiBand::Band5g`.
+/// When `<encode>KeyPassphrase</encode>` is present without a session token, falls back
+/// cleanly to Base64 ASCII decoding or raw plaintext.
 pub fn parse_wifi_networks(xml: &str) -> Result<Vec<WifiNetwork>, RouterError> {
+    parse_wifi_networks_with_token(xml, None)
+}
+
+/// Parses Wi-Fi SSID slots from `wlan_wlansssidconf_lua.lua` using the active `_sessionTmpToken`
+/// to decode `<encode>KeyPassphrase</encode>` fields via ZTE's exact `getDecodeValue` algorithm
+/// (AES-256-CBC ZeroPadding with `SHA256(token)` and `SHA256(reverse(token))[..16]`).
+///
+/// Gracefully falls back to standard Base64 UTF-8 ASCII decoding (for older firmware variants)
+/// and finally to raw plaintext if the passphrase is already unencoded.
+pub fn parse_wifi_networks_with_token(
+    xml: &str,
+    session_token: Option<&str>,
+) -> Result<Vec<WifiNetwork>, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
+
+    let passphrase_encoded = doc.encoded_fields.contains("KeyPassphrase");
 
     let radio_bands: HashMap<&str, WifiBand> = doc
         .instances("OBJ_WLANSETTING_ID")
@@ -446,7 +470,7 @@ pub fn parse_wifi_networks(xml: &str) -> Result<Vec<WifiNetwork>, RouterError> {
         })
         .collect();
 
-    let psk_by_ap: HashMap<&str, (&str, Option<&str>)> = doc
+    let psk_by_ap: HashMap<&str, (&str, Option<String>)> = doc
         .instances("OBJ_WLANPSK_ID")
         .iter()
         .filter_map(|inst| {
@@ -455,7 +479,8 @@ pub fn parse_wifi_networks(xml: &str) -> Result<Vec<WifiNetwork>, RouterError> {
             let passphrase = inst
                 .get("KeyPassphrase")
                 .map(String::as_str)
-                .filter(|p| !p.is_empty());
+                .filter(|p| !p.is_empty())
+                .map(|raw| decode_passphrase_field(raw, passphrase_encoded, session_token));
             Some((ap_id, (psk_id, passphrase)))
         })
         .collect();
@@ -480,7 +505,7 @@ pub fn parse_wifi_networks(xml: &str) -> Result<Vec<WifiNetwork>, RouterError> {
 
         let (psk_id, password) = psk_by_ap
             .get(id.as_str())
-            .map(|(pid, pass)| (Some((*pid).to_string()), pass.map(str::to_string)))
+            .map(|(pid, pass)| (Some((*pid).to_string()), pass.clone()))
             .unwrap_or((None, None));
 
         networks.push(WifiNetwork {
@@ -497,6 +522,83 @@ pub fn parse_wifi_networks(xml: &str) -> Result<Vec<WifiNetwork>, RouterError> {
     }
 
     Ok(networks)
+}
+
+fn decode_passphrase_field(raw: &str, encoded: bool, session_token: Option<&str>) -> String {
+    if !encoded {
+        return raw.to_string();
+    }
+
+    if let Some(token) = session_token
+        && let Some(decoded) = crypto::decode_get_value(raw, token)
+    {
+        return decoded;
+    }
+
+    if let Some(decoded) = crypto::try_decode_base64_ascii(raw) {
+        return decoded;
+    }
+
+    raw.to_string()
+}
+
+/// Parses MAC-based parental control rules from `firewall_parentctrl_lua.lua`
+/// (`<OBJ_PARENT_CONTROL_ID>`).
+pub fn parse_parental_controls(xml: &str) -> Result<Vec<ParentalControlRule>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let mut rules = Vec::new();
+    for inst in doc.instances("OBJ_PARENT_CONTROL_ID") {
+        let Some(id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+
+        let mac_address = non_empty(inst, "ChildId")
+            .or_else(|| non_empty(inst, "MACAddress"))
+            .map(|m| m.to_ascii_uppercase())
+            .unwrap_or_default();
+        if mac_address.is_empty() {
+            continue;
+        }
+
+        let name = non_empty(inst, "Name").unwrap_or_else(|| "Unnamed Rule".into());
+        let enabled = inst.get("Enable").map(|s| s.trim()) == Some("1");
+        let days_mask = inst
+            .get("Week")
+            .and_then(|v| v.trim().parse::<u8>().ok())
+            .map(|v| v & 0b0111_1111)
+            .filter(|&v| v > 0)
+            .unwrap_or(127);
+
+        let start_h = parse_bounded_u8(inst.get("StartHour"), 23).unwrap_or(0);
+        let start_m = parse_bounded_u8(inst.get("StartMin"), 59).unwrap_or(0);
+        let end_h = parse_bounded_u8(inst.get("EndHour"), 23).unwrap_or(23);
+        let end_m = parse_bounded_u8(inst.get("EndMin"), 59).unwrap_or(59);
+
+        let action = match inst.get("FilterMode").map(|s| s.trim()) {
+            Some("BlackList") => ParentalControlAction::UrlBlacklist,
+            Some("WhiteList") => ParentalControlAction::UrlWhitelist,
+            _ => ParentalControlAction::BlockInternet,
+        };
+
+        rules.push(ParentalControlRule {
+            id,
+            name,
+            mac_address,
+            enabled,
+            days_mask,
+            start_time: format!("{start_h:02}:{start_m:02}"),
+            end_time: format!("{end_h:02}:{end_m:02}"),
+            action,
+        });
+    }
+
+    Ok(rules)
+}
+
+fn parse_bounded_u8(raw: Option<&String>, max: u8) -> Option<u8> {
+    raw?.trim().parse::<u8>().ok().filter(|&v| v <= max)
 }
 
 /// Parses router hardware/firmware metadata and uptime seconds from `devmgr_statusmgr_lua.lua`.
@@ -590,6 +692,7 @@ mod tests {
     const FIXTURE_WLAN_CLIENTS: &str = include_str!("fixtures/wlan_clients.xml");
     const FIXTURE_WLAN_SSID_CONF: &str = include_str!("fixtures/wlan_ssid_conf.xml");
     const FIXTURE_ROUTER_STATUS: &str = include_str!("fixtures/router_status.xml");
+    const FIXTURE_PARENT_CONTROL: &str = include_str!("fixtures/parent_control.xml");
 
     #[test]
     fn parses_login_token_fixture() {
@@ -712,6 +815,79 @@ mod tests {
     }
 
     #[test]
+    fn decodes_aes_session_encoded_and_plaintext_wifi_passphrases() {
+        let session_token = "st9876543210abcdef";
+        let reversed_iv: String = session_token.chars().rev().collect();
+        let enc_24g = crypto::encode_para_value("ExamplePass24G!", session_token, &reversed_iv)
+            .expect("AES encode 2.4G pass");
+        let enc_5g = crypto::encode_para_value("ExamplePass5G!", session_token, &reversed_iv)
+            .expect("AES encode 5G pass");
+
+        let aes_xml = format!(
+            "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>\
+            <OBJ_WLANAP_ID>\
+                <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1</ParaValue><ParaName>WLANViewName</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue><ParaName>Enable</ParaName><ParaValue>1</ParaValue><ParaName>ESSID</ParaName><ParaValue>HomeWiFi</ParaValue><ParaName>BeaconType</ParaName><ParaValue>11i</ParaValue><ParaName>11iEncryptType</ParaName><ParaValue>AESEncryption</ParaValue></Instance>\
+                <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP5</ParaValue><ParaName>WLANViewName</ParaName><ParaValue>DEV.WIFI.RD2</ParaValue><ParaName>Enable</ParaName><ParaValue>1</ParaValue><ParaName>ESSID</ParaName><ParaValue>HomeWiFi_5G</ParaValue><ParaName>BeaconType</ParaName><ParaValue>11i</ParaValue><ParaName>11iEncryptType</ParaName><ParaValue>AESEncryption</ParaValue></Instance>\
+            </OBJ_WLANAP_ID>\
+            <OBJ_WLANPSK_ID>\
+                <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1.PSK1</ParaValue><ParaName>KeyPassphrase</ParaName><ParaValue>{enc_24g}</ParaValue></Instance>\
+                <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP5.PSK1</ParaValue><ParaName>KeyPassphrase</ParaName><ParaValue>{enc_5g}</ParaValue></Instance>\
+            </OBJ_WLANPSK_ID>\
+            <encode>WEPKey,KeyPassphrase</encode>\
+            </ajax_response_xml_root>"
+        );
+
+        assert!(is_field_encoded(&aes_xml, "KeyPassphrase"));
+        assert!(is_field_encoded(&aes_xml, "WEPKey"));
+
+        let decoded_nets = parse_wifi_networks_with_token(&aes_xml, Some(session_token))
+            .expect("should decrypt AES-encoded passphrases");
+        assert_eq!(decoded_nets[0].password.as_deref(), Some("ExamplePass24G!"));
+        assert_eq!(decoded_nets[1].password.as_deref(), Some("ExamplePass5G!"));
+
+        // Plaintext passphrase when <encode> is absent (or plaintext fallback when present)
+        let plain_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>\
+            <OBJ_WLANAP_ID><Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1</ParaValue><ParaName>WLANViewName</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue><ParaName>Enable</ParaName><ParaValue>1</ParaValue><ParaName>ESSID</ParaName><ParaValue>HomeWiFi</ParaValue></Instance></OBJ_WLANAP_ID>\
+            <OBJ_WLANPSK_ID><Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1.PSK1</ParaValue><ParaName>KeyPassphrase</ParaName><ParaValue>PlainPass!123</ParaValue></Instance></OBJ_WLANPSK_ID>\
+            </ajax_response_xml_root>";
+        let plain_nets = parse_wifi_networks_with_token(plain_xml, Some(session_token))
+            .expect("should parse plaintext passphrases");
+        assert_eq!(plain_nets[0].password.as_deref(), Some("PlainPass!123"));
+    }
+
+    #[test]
+    fn parses_parental_controls_fixture_and_empty_list() {
+        let rules = parse_parental_controls(FIXTURE_PARENT_CONTROL)
+            .expect("should parse parental control rules");
+        assert_eq!(rules.len(), 3);
+
+        assert_eq!(rules[0].id, "IGD.PCTRL1");
+        assert_eq!(rules[0].name, "Kids Tablet");
+        assert_eq!(rules[0].mac_address, "02:00:00:00:03:01");
+        assert!(rules[0].enabled);
+        assert_eq!(rules[0].days_mask, 127);
+        assert_eq!(rules[0].start_time, "00:00");
+        assert_eq!(rules[0].end_time, "23:59");
+        assert_eq!(rules[0].action, ParentalControlAction::BlockInternet);
+
+        assert_eq!(rules[1].id, "IGD.PCTRL2");
+        assert_eq!(rules[1].name, "Game Console");
+        assert!(!rules[1].enabled);
+        assert_eq!(rules[1].days_mask, 62);
+        assert_eq!(rules[1].start_time, "21:30");
+        assert_eq!(rules[1].end_time, "23:59");
+
+        assert_eq!(rules[2].id, "IGD.PCTRL3");
+        assert_eq!(rules[2].days_mask, 65);
+        assert_eq!(rules[2].start_time, "08:00");
+        assert_eq!(rules[2].end_time, "17:00");
+        assert_eq!(rules[2].action, ParentalControlAction::UrlBlacklist);
+
+        let empty_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR><OBJ_PARENT_CONTROL_ID></OBJ_PARENT_CONTROL_ID></ajax_response_xml_root>";
+        assert!(parse_parental_controls(empty_xml).unwrap().is_empty());
+    }
+
+    #[test]
     fn parses_router_status_and_metrics_fixture() {
         let (info, uptime) = parse_router_status(FIXTURE_ROUTER_STATUS, "https://192.168.1.1")
             .expect("should parse router status");
@@ -745,6 +921,10 @@ mod tests {
         );
         assert_eq!(
             parse_router_status(FIXTURE_SESSION_TIMEOUT, "https://192.168.1.1"),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_parental_controls(FIXTURE_SESSION_TIMEOUT),
             Err(RouterError::SessionExpired)
         );
     }

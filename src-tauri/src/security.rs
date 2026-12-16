@@ -5,9 +5,9 @@ use reqwest::redirect;
 use url::{Host, Url};
 
 use crate::error::RouterError;
-use crate::models::WifiUpdatePayload;
+use crate::models::{ParentalControlPayload, WifiUpdatePayload};
 
-/// OS credential service identifier for Windows Credential Manager (`keyring`).
+/// OS credential service identifier for the native OS keychain (`keyring`).
 pub const KEYRING_SERVICE: &str = "com.zeddeck.app";
 
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -127,7 +127,7 @@ fn open_keyring_entry(gateway: &str, username: &str) -> Result<keyring::Entry, R
     })
 }
 
-/// Saves the router admin password in Windows Credential Manager.
+/// Saves the router admin password in the OS credential manager.
 /// Never logs or exposes the password in errors.
 pub fn save_password(gateway: &str, username: &str, password: &str) -> Result<(), RouterError> {
     let entry = open_keyring_entry(gateway, username)?;
@@ -136,7 +136,7 @@ pub fn save_password(gateway: &str, username: &str, password: &str) -> Result<()
     })
 }
 
-/// Loads the saved router admin password from Windows Credential Manager.
+/// Loads the saved router admin password from the OS credential manager.
 /// Returns `Ok(None)` when no entry exists.
 pub fn load_password(gateway: &str, username: &str) -> Result<Option<String>, RouterError> {
     let entry = open_keyring_entry(gateway, username)?;
@@ -149,7 +149,7 @@ pub fn load_password(gateway: &str, username: &str) -> Result<Option<String>, Ro
     }
 }
 
-/// Deletes the saved router admin password from Windows Credential Manager.
+/// Deletes the saved router admin password from the OS credential manager.
 /// Succeeds cleanly if no entry is currently stored.
 pub fn delete_password(gateway: &str, username: &str) -> Result<(), RouterError> {
     let entry = open_keyring_entry(gateway, username)?;
@@ -215,6 +215,148 @@ pub fn validate_wifi_update(
         password: payload.password.clone(),
         enabled: payload.enabled,
         hidden: payload.hidden,
+    })
+}
+
+/// Validates and normalizes an Ethernet/Wi-Fi MAC address to uppercase colon-separated form
+/// (`AA:BB:CC:DD:EE:FF`). Accepts `:` or `-` separators and rejects zero/broadcast addresses.
+pub fn validate_mac_address(mac: &str) -> Result<String, RouterError> {
+    let trimmed = mac.trim();
+    if trimmed.is_empty() {
+        return Err(RouterError::ValidationError(
+            "MAC address cannot be empty.".into(),
+        ));
+    }
+
+    let separator = if trimmed.contains(':') && !trimmed.contains('-') {
+        ':'
+    } else if trimmed.contains('-') && !trimmed.contains(':') {
+        '-'
+    } else {
+        return Err(RouterError::ValidationError(
+            "Enter a valid MAC address (e.g. AA:BB:CC:DD:EE:FF).".into(),
+        ));
+    };
+
+    let parts: Vec<&str> = trimmed.split(separator).collect();
+    if parts.len() != 6
+        || !parts
+            .iter()
+            .all(|part| part.len() == 2 && part.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err(RouterError::ValidationError(
+            "Enter a valid MAC address (e.g. AA:BB:CC:DD:EE:FF).".into(),
+        ));
+    }
+
+    let normalized = parts
+        .iter()
+        .map(|part| part.to_ascii_uppercase())
+        .collect::<Vec<_>>()
+        .join(":");
+
+    if normalized == "00:00:00:00:00:00" || normalized == "FF:FF:FF:FF:FF:FF" {
+        return Err(RouterError::ValidationError(
+            "All-zero and broadcast MAC addresses cannot be used in access control rules.".into(),
+        ));
+    }
+
+    Ok(normalized)
+}
+
+/// Parses a 24-hour `HH:MM` clock string into `(hour, minute)` and returns its canonical `HH:MM` form.
+pub fn parse_clock_time(value: &str) -> Result<(u8, u8, String), RouterError> {
+    let trimmed = value.trim();
+    let Some((hour_str, min_str)) = trimmed.split_once(':') else {
+        return Err(RouterError::ValidationError(
+            "Time must use 24-hour HH:MM format (e.g. 00:00).".into(),
+        ));
+    };
+
+    if !(1..=2).contains(&hour_str.len())
+        || !(1..=2).contains(&min_str.len())
+        || !hour_str.bytes().all(|b| b.is_ascii_digit())
+        || !min_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(RouterError::ValidationError(
+            "Time must use 24-hour HH:MM format (e.g. 00:00).".into(),
+        ));
+    }
+
+    let hour: u8 = hour_str.parse().map_err(|_| {
+        RouterError::ValidationError("Hour must be between 00 and 23.".into())
+    })?;
+    let minute: u8 = min_str.parse().map_err(|_| {
+        RouterError::ValidationError("Minute must be between 00 and 59.".into())
+    })?;
+
+    if hour > 23 || minute > 59 {
+        return Err(RouterError::ValidationError(
+            "Time must be between 00:00 and 23:59.".into(),
+        ));
+    }
+
+    Ok((hour, minute, format!("{hour:02}:{minute:02}")))
+}
+
+/// Validates and normalizes a [`ParentalControlPayload`] before sending it to the router.
+pub fn validate_parental_control_payload(
+    payload: &ParentalControlPayload,
+) -> Result<ParentalControlPayload, RouterError> {
+    let id = match payload.id.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(RouterError::ValidationError(
+                    "Rule identifier cannot be empty when updating an existing rule.".into(),
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+        None => None,
+    };
+
+    let name = payload.name.trim();
+    if name.is_empty() {
+        return Err(RouterError::ValidationError(
+            "Rule name cannot be empty.".into(),
+        ));
+    }
+    if name.len() > 32 {
+        return Err(RouterError::ValidationError(
+            "Rule name must be 32 bytes or fewer.".into(),
+        ));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Rule name cannot contain control characters.".into(),
+        ));
+    }
+
+    let mac_address = validate_mac_address(&payload.mac_address)?;
+
+    if payload.days_mask == 0 || payload.days_mask > 0b0111_1111 {
+        return Err(RouterError::ValidationError(
+            "Select at least one day of the week for the rule schedule.".into(),
+        ));
+    }
+
+    let (start_h, start_m, start_time) = parse_clock_time(&payload.start_time)?;
+    let (end_h, end_m, end_time) = parse_clock_time(&payload.end_time)?;
+    if (start_h, start_m) >= (end_h, end_m) {
+        return Err(RouterError::ValidationError(
+            "End time must be later than start time.".into(),
+        ));
+    }
+
+    Ok(ParentalControlPayload {
+        id,
+        name: name.to_string(),
+        mac_address,
+        enabled: payload.enabled,
+        days_mask: payload.days_mask,
+        start_time,
+        end_time,
     })
 }
 
@@ -375,5 +517,92 @@ mod tests {
         let validated = validate_wifi_update(&payload).unwrap();
         assert_eq!(validated.id, "DEV.WIFI.AP5");
         assert_eq!(validated.ssid, "HomeWiFi_5G");
+    }
+
+    #[test]
+    fn validates_and_normalizes_mac_addresses() {
+        assert_eq!(
+            validate_mac_address(" aa:bb:cc:dd:ee:01 ").unwrap(),
+            "AA:BB:CC:DD:EE:01"
+        );
+        assert_eq!(
+            validate_mac_address("02-1a-2b-3c-4d-5e").unwrap(),
+            "02:1A:2B:3C:4D:5E"
+        );
+
+        let invalid_macs = [
+            "",
+            "   ",
+            "AA:BB:CC:DD:EE",
+            "AA:BB:CC:DD:EE:FF:00",
+            "AA:BB-CC:DD:EE:01",
+            "GG:BB:CC:DD:EE:01",
+            "A:BB:CC:DD:EE:01",
+            "00:00:00:00:00:00",
+            "ff:ff:ff:ff:ff:ff",
+            "AABBCCDDEEFF",
+        ];
+        for bad in invalid_macs {
+            assert!(
+                matches!(validate_mac_address(bad), Err(RouterError::ValidationError(_))),
+                "expected ValidationError for MAC {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_parental_control_payload_rules() {
+        let payload = ParentalControlPayload {
+            id: Some(" IGD.PCTRL1 ".into()),
+            name: "  Kids Tablet  ".into(),
+            mac_address: "02-00-00-00-03-01".into(),
+            enabled: true,
+            days_mask: 127,
+            start_time: "0:00".into(),
+            end_time: "23:59".into(),
+        };
+        let validated = validate_parental_control_payload(&payload).unwrap();
+        assert_eq!(validated.id.as_deref(), Some("IGD.PCTRL1"));
+        assert_eq!(validated.name, "Kids Tablet");
+        assert_eq!(validated.mac_address, "02:00:00:00:03:01");
+        assert_eq!(validated.start_time, "00:00");
+        assert_eq!(validated.end_time, "23:59");
+
+        // Reject invalid name, days_mask, and time ordering
+        let mut bad_days = validated.clone();
+        bad_days.days_mask = 0;
+        assert!(matches!(
+            validate_parental_control_payload(&bad_days),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut bad_days_high = validated.clone();
+        bad_days_high.days_mask = 128;
+        assert!(matches!(
+            validate_parental_control_payload(&bad_days_high),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut bad_time_order = validated.clone();
+        bad_time_order.start_time = "22:00".into();
+        bad_time_order.end_time = "08:00".into();
+        assert!(matches!(
+            validate_parental_control_payload(&bad_time_order),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut bad_name = validated.clone();
+        bad_name.name = "x".repeat(33);
+        assert!(matches!(
+            validate_parental_control_payload(&bad_name),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut empty_id = validated;
+        empty_id.id = Some("   ".into());
+        assert!(matches!(
+            validate_parental_control_payload(&empty_id),
+            Err(RouterError::ValidationError(_))
+        ));
     }
 }

@@ -159,6 +159,51 @@ impl fmt::Debug for WifiUpdatePayload {
     }
 }
 
+/// Enforcement action applied by a parental control / MAC blocking rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum ParentalControlAction {
+    #[default]
+    #[serde(rename = "block_internet")]
+    BlockInternet,
+    #[serde(rename = "url_blacklist")]
+    UrlBlacklist,
+    #[serde(rename = "url_whitelist")]
+    UrlWhitelist,
+}
+
+/// Normalized MAC-based parental control / internet access rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParentalControlRule {
+    pub id: String,
+    pub name: String,
+    pub mac_address: String,
+    pub enabled: bool,
+    /// 7-bit day-of-week bitmask (`Sun=64, Mon=32, Tue=16, Wed=8, Thu=4, Fri=2, Sat=1`; `127` = Everyday).
+    pub days_mask: u8,
+    /// Block window start in 24-hour `HH:MM` format (e.g. `"00:00"`).
+    pub start_time: String,
+    /// Block window end in 24-hour `HH:MM` format (e.g. `"23:59"`).
+    pub end_time: String,
+    pub action: ParentalControlAction,
+}
+
+/// Payload sent from the frontend to create (`id: None`) or update (`id: Some(...)`) a parental control rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParentalControlPayload {
+    pub id: Option<String>,
+    pub name: String,
+    pub mac_address: String,
+    pub enabled: bool,
+    /// 7-bit day-of-week bitmask (`1..=127`; `127` = Everyday).
+    pub days_mask: u8,
+    /// Block window start in 24-hour `HH:MM` format (e.g. `"00:00"`).
+    pub start_time: String,
+    /// Block window end in 24-hour `HH:MM` format (e.g. `"23:59"`).
+    pub end_time: String,
+}
+
 /// Batched dashboard snapshot returned by a single Tauri IPC refresh command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -167,6 +212,8 @@ pub struct DashboardState {
     pub status: RouterStatus,
     pub devices: Vec<ConnectedDevice>,
     pub wifi: Vec<WifiNetwork>,
+    #[serde(default)]
+    pub parental_controls: Vec<ParentalControlRule>,
 }
 
 /// Non-sensitive connection profile metadata returned to the Connect screen.
@@ -235,6 +282,39 @@ mod tests {
             serde_json::to_string(&WifiBand::Band5g).unwrap(),
             "\"5G\""
         );
+        assert_eq!(
+            serde_json::to_string(&ParentalControlAction::BlockInternet).unwrap(),
+            "\"block_internet\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ParentalControlAction::UrlBlacklist).unwrap(),
+            "\"url_blacklist\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ParentalControlAction::UrlWhitelist).unwrap(),
+            "\"url_whitelist\""
+        );
+    }
+
+    #[test]
+    fn parental_control_structs_serialize_camel_case() {
+        let rule = ParentalControlRule {
+            id: "IGD.PCTRL1".into(),
+            name: "Kids Tablet".into(),
+            mac_address: "02:00:00:00:03:01".into(),
+            enabled: true,
+            days_mask: 127,
+            start_time: "00:00".into(),
+            end_time: "23:59".into(),
+            action: ParentalControlAction::BlockInternet,
+        };
+        let json = serde_json::to_value(&rule).unwrap();
+        assert_eq!(json["id"], "IGD.PCTRL1");
+        assert_eq!(json["macAddress"], "02:00:00:00:03:01");
+        assert_eq!(json["daysMask"], 127);
+        assert_eq!(json["startTime"], "00:00");
+        assert_eq!(json["endTime"], "23:59");
+        assert_eq!(json["action"], "block_internet");
     }
 
     #[test]
