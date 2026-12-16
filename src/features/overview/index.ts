@@ -8,3 +8,7 @@ export {
 	RouterSummaryCard,
 	type RouterSummaryCardProps,
 } from "@/features/overview/router-summary-card";
+export {
+	WanLanTelemetryCard,
+	type WanLanTelemetryCardProps,
+} from "@/features/overview/wan-lan-telemetry-card";

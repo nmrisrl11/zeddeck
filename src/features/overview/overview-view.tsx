@@ -5,12 +5,14 @@ import { Button } from "@/components/ui/button";
 import { MetricCards } from "@/features/overview/metric-cards";
 import { RebootConfirmDialog } from "@/features/overview/reboot-confirm-dialog";
 import { RouterSummaryCard } from "@/features/overview/router-summary-card";
+import { WanLanTelemetryCard } from "@/features/overview/wan-lan-telemetry-card";
 import { formatGatewayHost } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 
 export function OverviewView() {
 	const dashboard = useRouterStore((state) => state.dashboard);
+	const networkTelemetry = useRouterStore((state) => state.networkTelemetry);
 	const isRefreshing = useRouterStore((state) => state.isRefreshing);
 	const refreshDashboard = useRouterStore((state) => state.refreshDashboard);
 	const openDevicesWithBand = useRouterStore((state) => state.openDevicesWithBand);
@@ -25,6 +27,8 @@ export function OverviewView() {
 			<MetricCards status={dashboard?.status ?? null} onSelectBand={openDevicesWithBand} />
 
 			<RouterSummaryCard dashboard={dashboard} onOpenWifi={() => setActiveView("wifi")} />
+
+			<WanLanTelemetryCard telemetry={networkTelemetry} />
 
 			<section
 				aria-label="Quick actions"
