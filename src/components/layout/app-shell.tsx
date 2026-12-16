@@ -58,7 +58,10 @@ export function AppShell() {
 														className="inline-flex min-w-0 items-center gap-1.5"
 													>
 														{host ? (
-															<span className="max-w-44 truncate font-medium text-foreground">
+															<span
+																title={host}
+																className="max-w-44 truncate font-medium text-foreground"
+															>
 																{host}
 															</span>
 														) : null}

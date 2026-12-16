@@ -83,7 +83,9 @@ export function WlanMacPolicySection({
 						className="shrink-0 text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground"
 					>
 						<span>
-							{showSecondary ? "Hide secondary SSIDs" : `Show ${secondary.length} secondary SSIDs`}
+							{showSecondary
+								? `Hide secondary ${secondary.length === 1 ? "SSID" : "SSIDs"}`
+								: `Show ${secondary.length} secondary ${secondary.length === 1 ? "SSID" : "SSIDs"}`}
 						</span>
 						{showSecondary ? (
 							<ChevronUpIcon className="size-3.5" aria-hidden="true" />

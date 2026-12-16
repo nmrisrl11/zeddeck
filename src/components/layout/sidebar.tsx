@@ -12,6 +12,7 @@ import { ZedDeckLogo } from "@/components/brand/zeddeck-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { formatCount } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { type NavView, useRouterStore } from "@/stores/router-store";
 
@@ -82,7 +83,9 @@ export function Sidebar() {
 				<ZedDeckLogo size="sm" />
 				<div className="min-w-0">
 					<p className="truncate text-sm font-semibold tracking-tight text-foreground">ZedDeck</p>
-					<p className="truncate font-mono text-xs text-muted-foreground">{model}</p>
+					<p title={model} className="truncate font-mono text-xs text-muted-foreground">
+						{model}
+					</p>
 				</div>
 			</div>
 
@@ -104,7 +107,7 @@ export function Sidebar() {
 							aria-current={isActive ? "page" : undefined}
 							onClick={() => setActiveView(item.id)}
 							className={cn(
-								"flex w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+								"flex w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-sm font-medium transition-[color,background-color,border-color,transform] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.98] motion-reduce:active:scale-100",
 								isActive
 									? "border-white/10 bg-muted text-foreground"
 									: "border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground",
@@ -119,7 +122,7 @@ export function Sidebar() {
 									variant="secondary"
 									className="h-5 shrink-0 rounded-md border border-border bg-background/60 px-1.5 font-mono text-xs text-foreground tabular-nums"
 								>
-									{badgeCount}
+									{formatCount(badgeCount)}
 								</Badge>
 							) : null}
 						</button>

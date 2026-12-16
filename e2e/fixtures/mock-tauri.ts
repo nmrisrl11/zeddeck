@@ -347,11 +347,21 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 				...r,
 			})),
 			bandSteeringEnabled:
-				options.wifiAdvanced?.bandSteeringEnabled ?? DEFAULT_WIFI_ADVANCED.bandSteeringEnabled,
+				options.wifiAdvanced && "bandSteeringEnabled" in options.wifiAdvanced
+					? options.wifiAdvanced.bandSteeringEnabled
+					: DEFAULT_WIFI_ADVANCED.bandSteeringEnabled,
 			ssidSyncEnabled:
-				options.wifiAdvanced?.ssidSyncEnabled ?? DEFAULT_WIFI_ADVANCED.ssidSyncEnabled,
-			isolateAllSsid: options.wifiAdvanced?.isolateAllSsid ?? DEFAULT_WIFI_ADVANCED.isolateAllSsid,
-			wpsEnabled: options.wifiAdvanced?.wpsEnabled ?? DEFAULT_WIFI_ADVANCED.wpsEnabled,
+				options.wifiAdvanced && "ssidSyncEnabled" in options.wifiAdvanced
+					? options.wifiAdvanced.ssidSyncEnabled
+					: DEFAULT_WIFI_ADVANCED.ssidSyncEnabled,
+			isolateAllSsid:
+				options.wifiAdvanced && "isolateAllSsid" in options.wifiAdvanced
+					? options.wifiAdvanced.isolateAllSsid
+					: DEFAULT_WIFI_ADVANCED.isolateAllSsid,
+			wpsEnabled:
+				options.wifiAdvanced && "wpsEnabled" in options.wifiAdvanced
+					? options.wifiAdvanced.wpsEnabled
+					: DEFAULT_WIFI_ADVANCED.wpsEnabled,
 		},
 		nearby24g: (options.nearby24g ?? DEFAULT_NEARBY_24G).map((n) => ({ ...n })),
 		nearby5g: (options.nearby5g ?? DEFAULT_NEARBY_5G).map((n) => ({ ...n })),

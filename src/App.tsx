@@ -46,7 +46,7 @@ export default function App() {
 	useUnknownDeviceAlerts();
 
 	return (
-		<TooltipProvider delayDuration={300}>
+		<TooltipProvider delayDuration={300} skipDelayDuration={300}>
 			{isConnected ? <AppShell /> : <ConnectScreen />}
 		</TooltipProvider>
 	);

@@ -42,11 +42,16 @@ function CopyableAddress(props: {
 }) {
 	const { value, copyKey, label, isCopied, toneClass, onCopy } = props;
 	if (!value) {
-		return <span className={cn("font-mono text-xs tabular-nums sm:text-sm", toneClass)}>—</span>;
+		return <span className={cn("font-mono text-xs tabular-nums", toneClass)}>—</span>;
 	}
 	return (
-		<div className="flex items-center gap-1.5">
-			<span className={cn("font-mono text-xs tabular-nums sm:text-sm", toneClass)}>{value}</span>
+		<div className="flex min-w-0 items-center gap-1">
+			<span
+				title={value}
+				className={cn("max-w-40 truncate font-mono text-xs tabular-nums", toneClass)}
+			>
+				{value}
+			</span>
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<Button
@@ -114,7 +119,7 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 
 	return (
 		<TableRow className="border-border hover:bg-muted/40">
-			<TableCell className="max-w-72 min-w-52 px-4 py-3 whitespace-normal">
+			<TableCell className="max-w-52 min-w-40 px-3 py-2.5 whitespace-normal">
 				<DeviceNicknameEditor
 					macAddress={device.macAddress}
 					hostname={device.hostname}
@@ -122,36 +127,46 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 					onSave={onSaveNickname}
 				/>
 			</TableCell>
-			<TableCell className="px-4 py-3">
-				<div className="flex min-w-0 items-center gap-2">
-					<Badge
-						variant="outline"
-						className={cn(
-							"shrink-0 rounded-md font-mono text-[11px] font-medium",
-							interfaceMeta.badgeClass,
-						)}
-					>
-						{interfaceMeta.label}
-					</Badge>
-					{subInterface ? (
-						<span
-							className="max-w-36 truncate font-mono text-xs text-muted-foreground"
+			<TableCell className="px-3 py-2.5">
+				<div className="min-w-0 space-y-0.5">
+					<div className="flex min-w-0 items-center gap-1.5">
+						<Badge
+							variant="outline"
+							className={cn(
+								"shrink-0 rounded-md font-mono text-[11px] font-medium",
+								interfaceMeta.badgeClass,
+							)}
+						>
+							{interfaceMeta.label}
+						</Badge>
+						{device.interface === "lan" && subInterface ? (
+							<span
+								className="max-w-24 truncate font-mono text-xs text-muted-foreground"
+								title={subInterface}
+							>
+								{subInterface}
+							</span>
+						) : null}
+						{signal ? (
+							<span
+								className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
+								title={`${signal.label} signal (${signal.text})`}
+							>
+								{signal.text}
+							</span>
+						) : null}
+					</div>
+					{device.interface !== "lan" && subInterface ? (
+						<p
+							className="max-w-32 truncate font-mono text-xs text-muted-foreground"
 							title={subInterface}
 						>
 							{subInterface}
-						</span>
-					) : null}
-					{signal ? (
-						<span
-							className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
-							title={`${signal.label} signal (${signal.text})`}
-						>
-							{signal.text}
-						</span>
+						</p>
 					) : null}
 				</div>
 			</TableCell>
-			<TableCell className="px-4 py-3">
+			<TableCell className="px-3 py-2.5">
 				<CopyableAddress
 					value={device.ipAddress}
 					copyKey={`ip:${device.id}`}
@@ -161,7 +176,7 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 					onCopy={onCopy}
 				/>
 			</TableCell>
-			<TableCell className="px-4 py-3">
+			<TableCell className="px-3 py-2.5">
 				<CopyableAddress
 					value={device.macAddress}
 					copyKey={`mac:${device.id}`}
@@ -171,7 +186,7 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 					onCopy={onCopy}
 				/>
 			</TableCell>
-			<TableCell className="px-4 py-3 text-right">
+			<TableCell className="px-3 py-2.5 text-right">
 				<div className="flex items-center justify-end gap-1.5">
 					{isBlocked ? (
 						<Badge

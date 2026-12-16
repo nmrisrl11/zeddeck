@@ -133,9 +133,14 @@ export function WifiAdvancedControls() {
 
 				<Card className="gap-0 rounded-xl border-border bg-card py-0 shadow-none">
 					<CardHeader className="border-b border-border px-5 py-4">
-						<CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
-							<SlidersHorizontalIcon className="size-4 shrink-0 text-band-5g" aria-hidden="true" />
-							<span>Wireless Features</span>
+						<CardTitle>
+							<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
+								<SlidersHorizontalIcon
+									className="size-4 shrink-0 text-band-5g"
+									aria-hidden="true"
+								/>
+								<span>Wireless Features</span>
+							</h2>
 						</CardTitle>
 						<CardDescription className="text-xs text-muted-foreground">
 							Roaming, client isolation, and pairing options reported by your router.

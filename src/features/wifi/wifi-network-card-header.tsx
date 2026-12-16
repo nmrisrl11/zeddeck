@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { CardHeader } from "@/components/ui/card";
 import { IconTooltipButton } from "@/features/wifi/wifi-card-controls";
 import { getWifiBandMeta } from "@/lib/device-display";
+import { formatCount } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import type { WifiNetwork } from "@/types/router";
 
@@ -64,7 +65,7 @@ export function WifiNetworkCardHeader({
 						{showClients ? <LaptopIcon className="size-3" aria-hidden="true" /> : null}
 						<span>
 							{showClients
-								? `${clientCount} ${clientCount === 1 ? "client" : "clients"}`
+								? `${formatCount(clientCount)} ${clientCount === 1 ? "client" : "clients"}`
 								: "Disabled"}
 						</span>
 					</Badge>

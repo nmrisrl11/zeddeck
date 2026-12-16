@@ -34,9 +34,11 @@ export function WifiRadioCard({
 		<Card className="gap-0 rounded-xl border-border bg-card py-0 shadow-none">
 			<CardHeader className="flex flex-row items-start justify-between gap-3 border-b border-border px-5 py-4">
 				<div className="min-w-0 space-y-1">
-					<CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
-						<RadioIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
-						<span>Master Radio Power</span>
+					<CardTitle>
+						<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
+							<RadioIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+							<span>Master Radio Power</span>
+						</h2>
 					</CardTitle>
 					<CardDescription className="text-xs text-muted-foreground">
 						Control physical 2.4 GHz and 5 GHz wireless transmitters on your router.

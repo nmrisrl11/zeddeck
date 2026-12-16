@@ -4,6 +4,7 @@ import { SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DEVICE_INTERFACE_META } from "@/lib/device-display";
+import { formatCount } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import type { DeviceBandFilter } from "@/stores/router-store";
 
@@ -50,8 +51,8 @@ export function DevicesToolbar({
 	}
 
 	return (
-		<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<div className="relative min-w-0 flex-1 sm:max-w-sm">
+		<div className="flex flex-wrap items-center justify-between gap-3">
+			<div className="relative min-w-52 flex-1 sm:max-w-sm">
 				<SearchIcon
 					className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
 					aria-hidden="true"
@@ -101,7 +102,7 @@ export function DevicesToolbar({
 							aria-pressed={isActive}
 							onClick={() => onBandChange(option.value)}
 							className={cn(
-								"inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.98]",
+								"inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.98] motion-reduce:active:scale-100",
 								isActive
 									? "border-white/10 bg-muted text-foreground"
 									: "border-transparent text-muted-foreground hover:text-foreground",
@@ -120,7 +121,7 @@ export function DevicesToolbar({
 									isActive ? "text-foreground" : "text-muted-foreground",
 								)}
 							>
-								{count}
+								{formatCount(count)}
 							</span>
 						</button>
 					);

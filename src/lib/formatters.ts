@@ -58,6 +58,19 @@ export function formatLastSynced(epochSeconds: number, nowMs: number = Date.now(
 	return formatClockTime(new Date(epochSeconds * 1000));
 }
 
+const COUNT_FORMATTER = new Intl.NumberFormat("en-US");
+
+/**
+ * Formats an integer count with locale thousands separators (e.g. `1284` -> `"1,284"`),
+ * or `"0"` if non-finite.
+ */
+export function formatCount(value: number): string {
+	if (!Number.isFinite(value)) {
+		return "0";
+	}
+	return COUNT_FORMATTER.format(Math.trunc(value));
+}
+
 /**
  * Formats router uptime in seconds as a compact duration (`"3d 4h 12m"`),
  * or `"—"` when unavailable.

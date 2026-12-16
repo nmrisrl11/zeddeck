@@ -57,7 +57,7 @@ export function WifiScannerTable({ networks }: WifiScannerTableProps) {
 									{ssid.length > 0 ? (
 										<span
 											title={ssid}
-											className="block truncate font-mono text-xs font-medium text-foreground"
+											className="block max-w-52 truncate font-mono text-xs leading-snug font-medium text-foreground"
 										>
 											{ssid}
 										</span>
@@ -96,8 +96,13 @@ export function WifiScannerTable({ networks }: WifiScannerTableProps) {
 										<span className="font-mono text-xs text-muted-foreground">—</span>
 									)}
 								</TableCell>
-								<TableCell className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
-									{ap.securityMode.trim() || "Open"}
+								<TableCell className="max-w-44 px-4 py-2.5 font-mono text-xs text-muted-foreground">
+									<span
+										title={ap.securityMode.trim() || "Open"}
+										className="block max-w-40 truncate"
+									>
+										{ap.securityMode.trim() || "Open"}
+									</span>
 								</TableCell>
 							</TableRow>
 						);

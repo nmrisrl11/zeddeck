@@ -40,9 +40,11 @@ export function WifiScannerPanel() {
 			<Card className="gap-0 rounded-xl border-border bg-card py-0 shadow-none">
 				<CardHeader className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
 					<div className="min-w-0 space-y-1">
-						<CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
-							<RadarIcon className="size-4 shrink-0 text-band-5g" aria-hidden="true" />
-							<span>Surrounding Wi-Fi Analyzer</span>
+						<CardTitle>
+							<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
+								<RadarIcon className="size-4 shrink-0 text-band-5g" aria-hidden="true" />
+								<span>Surrounding Wi-Fi Analyzer</span>
+							</h2>
 						</CardTitle>
 						<CardDescription className="text-xs text-muted-foreground">
 							Survey neighboring access points directly from your router to inspect channel usage

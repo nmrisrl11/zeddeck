@@ -17,6 +17,7 @@ import {
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { getDeviceLabel, normalizeMac, useDeviceLabels } from "@/lib/device-labels";
+import { formatCount } from "@/lib/formatters";
 import { useRouterStore } from "@/stores/router-store";
 import type {
 	ConnectedDevice,
@@ -33,7 +34,8 @@ const EMPTY_POLICIES: readonly WlanMacFilterPolicy[] = [];
 const EMPTY_WLAN_RULES: readonly WlanMacFilterRule[] = [];
 const TABLE_COLUMNS = ["Device", "Interface", "IP Address", "MAC Address"] as const;
 
-const formatDeviceCount = (count: number) => (count === 1 ? "1 device" : `${count} devices`);
+const formatDeviceCount = (count: number) =>
+	count === 1 ? "1 device" : `${formatCount(count)} devices`;
 
 export function DevicesView() {
 	const devices = useRouterStore((s) => s.dashboard?.devices ?? EMPTY_DEVICES);
@@ -151,11 +153,11 @@ export function DevicesView() {
 						<TableHeader>
 							<TableRow className="border-border hover:bg-transparent">
 								{TABLE_COLUMNS.map((col) => (
-									<TableHead key={col} className="px-4 text-xs font-medium text-muted-foreground">
+									<TableHead key={col} className="px-3 text-xs font-medium text-muted-foreground">
 										{col}
 									</TableHead>
 								))}
-								<TableHead className="px-4 text-right text-xs font-medium text-muted-foreground">
+								<TableHead className="px-3 text-right text-xs font-medium text-muted-foreground">
 									Access
 								</TableHead>
 							</TableRow>
@@ -188,7 +190,7 @@ export function DevicesView() {
 						<span className="font-mono tabular-nums">
 							{filteredDevices.length === devices.length
 								? `Showing ${formatDeviceCount(devices.length)}`
-								: `Showing ${filteredDevices.length} of ${formatDeviceCount(devices.length)}`}
+								: `Showing ${formatCount(filteredDevices.length)} of ${formatDeviceCount(devices.length)}`}
 						</span>
 						<span>Nicknames are stored locally by MAC address.</span>
 					</div>

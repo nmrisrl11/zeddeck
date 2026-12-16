@@ -44,7 +44,7 @@ export function OverviewView() {
 						className="transition-colors duration-150"
 					>
 						<RefreshCwIcon
-							className={cn("size-3.5", isRefreshing && "animate-spin")}
+							className={cn("size-3.5", isRefreshing && "motion-safe:animate-spin")}
 							aria-hidden="true"
 						/>
 						<span>{isRefreshing ? "Refreshing…" : "Refresh Now"}</span>

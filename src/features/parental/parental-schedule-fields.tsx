@@ -68,7 +68,7 @@ export function ParentalScheduleFields({
 						aria-pressed={mode === "always"}
 						onClick={() => onModeChange("always")}
 						className={cn(
-							"flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50",
+							"flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100",
 							mode === "always"
 								? "border-white/10 bg-card text-foreground"
 								: "border-transparent text-muted-foreground hover:text-foreground",
@@ -83,7 +83,7 @@ export function ParentalScheduleFields({
 						aria-pressed={mode === "custom"}
 						onClick={() => onModeChange("custom")}
 						className={cn(
-							"flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50",
+							"flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100",
 							mode === "custom"
 								? "border-white/10 bg-card text-foreground"
 								: "border-transparent text-muted-foreground hover:text-foreground",
@@ -133,7 +133,7 @@ export function ParentalScheduleFields({
 										aria-pressed={selected}
 										onClick={() => handleToggleDay(day.bit)}
 										className={cn(
-											"rounded-md border py-1.5 text-center font-mono text-xs font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50",
+											"rounded-md border py-1.5 text-center font-mono text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.96] disabled:opacity-50 motion-reduce:active:scale-100",
 											selected
 												? "border-primary/40 bg-primary/15 text-foreground"
 												: "border-border bg-card text-muted-foreground hover:text-foreground",

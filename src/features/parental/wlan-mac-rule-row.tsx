@@ -58,11 +58,11 @@ export const WlanMacRuleRow = memo(function WlanMacRuleRow({
 	return (
 		<TableRow className="border-border hover:bg-muted/40">
 			<TableCell className="max-w-64 min-w-44 px-4 py-3 whitespace-normal">
-				<div className="min-w-0 space-y-0.5">
+				<div className="max-w-60 min-w-0 space-y-0.5">
 					<p
 						title={displayName}
 						className={cn(
-							"min-w-0 truncate text-sm font-medium",
+							"min-w-0 truncate text-sm leading-snug font-medium",
 							policyMode === "disabled" ? "text-muted-foreground" : "text-foreground",
 						)}
 					>

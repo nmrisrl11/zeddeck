@@ -1,6 +1,7 @@
 import { Loader2Icon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { formatRuleCount } from "@/features/parental/parental-schedule";
 import { WLAN_MAC_MODE_OPTIONS } from "@/features/parental/wlan-mac-helpers";
 import { getWifiBandMeta } from "@/lib/device-display";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,28 @@ export function WlanMacPolicyRow({
 }: WlanMacPolicyRowProps) {
 	const bandMeta = getWifiBandMeta(policy.band);
 
+	function handleRadioKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+		if (isUpdating) return;
+		const delta =
+			event.key === "ArrowRight" || event.key === "ArrowDown"
+				? 1
+				: event.key === "ArrowLeft" || event.key === "ArrowUp"
+					? -1
+					: 0;
+		if (delta === 0) return;
+
+		event.preventDefault();
+		const nextIndex =
+			(currentIndex + delta + WLAN_MAC_MODE_OPTIONS.length) % WLAN_MAC_MODE_OPTIONS.length;
+		const nextOption = WLAN_MAC_MODE_OPTIONS[nextIndex];
+		if (!nextOption) return;
+
+		onSelectMode(policy, nextOption.value);
+		const group = event.currentTarget.closest('[role="radiogroup"]');
+		const radios = group?.querySelectorAll<HTMLButtonElement>('button[role="radio"]');
+		radios?.[nextIndex]?.focus();
+	}
+
 	return (
 		<div className="flex flex-col justify-between gap-2.5 rounded-lg border border-border bg-muted/25 p-3 sm:flex-row sm:items-center">
 			<div className="flex min-w-0 items-center gap-2">
@@ -44,7 +67,10 @@ export function WlanMacPolicyRow({
 				</Badge>
 				<div className="min-w-0">
 					<div className="flex min-w-0 items-center gap-1.5">
-						<span className="shrink-0 font-mono text-xs font-medium text-foreground">
+						<span
+							title={policy.alias}
+							className="max-w-28 shrink-0 truncate font-mono text-xs font-medium text-foreground"
+						>
 							{policy.alias}
 						</span>
 						{essid ? (
@@ -54,7 +80,7 @@ export function WlanMacPolicyRow({
 						) : null}
 					</div>
 					<p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-						{ruleCount === 1 ? "1 rule" : `${ruleCount} rules`}
+						{formatRuleCount(ruleCount)}
 					</p>
 				</div>
 			</div>
@@ -71,7 +97,7 @@ export function WlanMacPolicyRow({
 					aria-label={`MAC filter mode for ${policy.alias}`}
 					className="inline-flex rounded-lg border border-border bg-muted/60 p-0.5"
 				>
-					{WLAN_MAC_MODE_OPTIONS.map((option) => {
+					{WLAN_MAC_MODE_OPTIONS.map((option, index) => {
 						const active = policy.mode === option.value;
 						return (
 							<button
@@ -81,8 +107,9 @@ export function WlanMacPolicyRow({
 								aria-checked={active}
 								disabled={isUpdating}
 								onClick={() => onSelectMode(policy, option.value)}
+								onKeyDown={(event) => handleRadioKeyDown(event, index)}
 								className={cn(
-									"rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50",
+									"rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.97] disabled:opacity-50 motion-reduce:active:scale-100",
 									getModeButtonClass(option.value, active),
 								)}
 							>

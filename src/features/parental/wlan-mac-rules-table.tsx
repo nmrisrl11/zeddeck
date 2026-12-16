@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { PlusIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { formatRuleCount } from "@/features/parental/parental-schedule";
 import { inferRuleBand } from "@/features/parental/wlan-mac-helpers";
 import { WlanMacRuleRow } from "@/features/parental/wlan-mac-rule-row";
 import { getDeviceLabel } from "@/lib/device-labels";
+import { formatCount } from "@/lib/formatters";
 import type { WlanMacFilterPolicy, WlanMacFilterRule } from "@/types/router";
 
 export interface WlanMacRulesTableProps {
@@ -39,11 +41,18 @@ export function WlanMacRulesTable({
 	onEdit,
 	onRequestDelete,
 }: WlanMacRulesTableProps) {
+	const searchInputRef = useRef<HTMLInputElement>(null);
+
+	function handleClearSearch() {
+		onSearchChange("");
+		searchInputRef.current?.focus();
+	}
+
 	return (
 		<div className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
 				<div className="flex min-w-0 flex-wrap items-center gap-2">
-					<h3 className="text-sm font-semibold text-foreground">MAC Filter Rules</h3>
+					<h2 className="text-sm font-semibold text-foreground">MAC Filter Rules</h2>
 					<span className="rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground tabular-nums">
 						{formatRuleCount(totalCount)}
 					</span>
@@ -55,7 +64,11 @@ export function WlanMacRulesTable({
 							aria-hidden="true"
 						/>
 						<Input
-							type="search"
+							ref={searchInputRef}
+							type="text"
+							role="searchbox"
+							autoComplete="off"
+							spellCheck={false}
 							value={searchQuery}
 							onChange={(event) => onSearchChange(event.target.value)}
 							placeholder="Filter by name, MAC, SSID…"
@@ -68,7 +81,7 @@ export function WlanMacRulesTable({
 								variant="ghost"
 								size="icon-xs"
 								aria-label="Clear search"
-								onClick={() => onSearchChange("")}
+								onClick={handleClearSearch}
 								className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
 							>
 								<XIcon className="size-3" aria-hidden="true" />
@@ -158,7 +171,7 @@ export function WlanMacRulesTable({
 						<span className="font-mono tabular-nums">
 							{rules.length === totalCount
 								? `Showing ${formatRuleCount(totalCount)}`
-								: `Showing ${rules.length} of ${formatRuleCount(totalCount)}`}
+								: `Showing ${formatCount(rules.length)} of ${formatRuleCount(totalCount)}`}
 						</span>
 						<span>Matched device nicknames are resolved locally by MAC address.</span>
 					</div>

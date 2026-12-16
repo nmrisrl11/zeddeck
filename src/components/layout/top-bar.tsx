@@ -41,7 +41,10 @@ const LastSyncedText = memo(function LastSyncedText({
 		lastSyncedAt === null ? "Syncing…" : `Updated ${formatLastSynced(lastSyncedAt, nowMs)}`;
 
 	return (
-		<span className="font-mono text-xs text-muted-foreground tabular-nums" aria-live="off">
+		<span
+			className="font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+			aria-live="off"
+		>
 			{label}
 		</span>
 	);
@@ -67,9 +70,9 @@ export function TopBar() {
 	});
 
 	return (
-		<header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border bg-background/95 px-6">
+		<header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-6">
 			<div className="flex min-w-0 items-center gap-3">
-				<h1 className="truncate text-base font-semibold tracking-tight text-foreground">
+				<h1 className="shrink-0 truncate text-base font-semibold tracking-tight text-foreground">
 					{VIEW_TITLES[activeView]}
 				</h1>
 				<StatusPill
@@ -79,7 +82,7 @@ export function TopBar() {
 				/>
 			</div>
 
-			<div className="flex shrink-0 items-center gap-3">
+			<div className="flex shrink-0 items-center gap-2.5">
 				<LastSyncedText lastSyncedAt={lastSyncedAt} />
 
 				<Tooltip>

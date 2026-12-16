@@ -81,6 +81,7 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 							onChange={(event) => updateField("ssid", event.target.value)}
 							autoComplete="off"
 							spellCheck={false}
+							aria-required="true"
 							aria-invalid={state.ssidError !== null}
 							aria-describedby={state.ssidError ? `${id}-ssid-err` : undefined}
 							className="font-mono"

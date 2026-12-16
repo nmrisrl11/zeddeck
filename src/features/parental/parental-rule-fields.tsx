@@ -118,6 +118,7 @@ export function ParentalIdentityFields({
 					maxLength={MAX_RULE_NAME_BYTES}
 					disabled={disabled}
 					placeholder="e.g. Kids Tablet"
+					aria-required="true"
 					aria-invalid={Boolean(nameError)}
 					aria-describedby={nameError ? nameErrorId : undefined}
 					onChange={(event) => onNameChange(event.target.value)}
@@ -142,6 +143,7 @@ export function ParentalIdentityFields({
 					placeholder="AA:BB:CC:DD:EE:FF"
 					spellCheck={false}
 					autoComplete="off"
+					aria-required="true"
 					aria-invalid={Boolean(macError)}
 					aria-describedby={macError ? macErrorId : undefined}
 					onChange={(event) => onMacAddressChange(event.target.value)}

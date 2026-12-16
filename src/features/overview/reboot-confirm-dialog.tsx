@@ -104,7 +104,7 @@ export function RebootConfirmDialog({ open, onOpenChange, gatewayHost }: RebootC
 					>
 						{isRebooting ? (
 							<>
-								<Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+								<Loader2Icon className="size-4 motion-safe:animate-spin" aria-hidden="true" />
 								<span>Rebooting…</span>
 							</>
 						) : (

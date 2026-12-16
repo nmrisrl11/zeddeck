@@ -129,6 +129,7 @@ export function AdminPasswordCard({ hasSavedPassword }: AdminPasswordCardProps) 
 										value={values[key]}
 										disabled={busy}
 										autoComplete={autoComplete}
+										aria-required="true"
 										aria-describedby={describedBy}
 										aria-invalid={invalid}
 										onChange={(e) => {

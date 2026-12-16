@@ -38,10 +38,13 @@ export function SavedProfileBanner({
 					</div>
 					<div className="min-w-0">
 						<p className="text-xs font-medium text-muted-foreground">Saved in {keychainName}</p>
-						<p className="truncate font-mono text-sm font-medium text-foreground tabular-nums">
+						<p
+							title={host}
+							className="truncate font-mono text-sm font-medium text-foreground tabular-nums"
+						>
 							{host}
 						</p>
-						<p className="truncate text-xs text-muted-foreground">
+						<p title={profile.username} className="truncate text-xs text-muted-foreground">
 							Account: <span className="font-mono text-foreground">{profile.username}</span>
 						</p>
 					</div>

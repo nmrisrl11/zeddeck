@@ -6,6 +6,7 @@ import {
 	getWifiBandMeta,
 } from "@/lib/device-display";
 import {
+	formatCount,
 	formatGatewayHost,
 	formatLastSynced,
 	formatUptime,
@@ -78,6 +79,17 @@ describe("formatLastSynced", () => {
 		const olderEpoch = baseNowSec - 3600;
 		const formatted = formatLastSynced(olderEpoch, baseNowMs);
 		expect(formatted).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+	});
+});
+
+describe("formatCount", () => {
+	it("formats integer counts with thousands separators and guards non-finite values", () => {
+		expect(formatCount(0)).toBe("0");
+		expect(formatCount(4)).toBe("4");
+		expect(formatCount(1_284)).toBe("1,284");
+		expect(formatCount(42.9)).toBe("42");
+		expect(formatCount(Number.NaN)).toBe("0");
+		expect(formatCount(Number.POSITIVE_INFINITY)).toBe("0");
 	});
 });
 

@@ -24,7 +24,7 @@ export function WifiChannelScanCard({
 			<CardContent className="space-y-3 px-5 py-4">
 				<div className="flex flex-wrap items-center justify-between gap-4">
 					<div className="min-w-0 space-y-1">
-						<h3 className="text-sm font-semibold text-foreground">Automatic Channel Scan</h3>
+						<h2 className="text-sm font-semibold text-foreground">Automatic Channel Scan</h2>
 						<p className="text-xs text-muted-foreground">
 							Re-evaluates interference and selects clearer 2.4 GHz and 5 GHz channels. Active Wi-Fi
 							clients may briefly disconnect while channels switch.

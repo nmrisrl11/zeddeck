@@ -75,7 +75,7 @@ export function DeviceNicknameEditor({
 
 	if (isEditing) {
 		return (
-			<div className="flex min-w-0 items-center gap-1.5">
+			<div className="flex max-w-48 min-w-0 items-center gap-1.5">
 				<Input
 					ref={inputRef}
 					type="text"
@@ -112,13 +112,19 @@ export function DeviceNicknameEditor({
 	}
 
 	return (
-		<div className="flex min-w-0 items-center gap-2">
+		<div className="flex max-w-48 min-w-0 items-center gap-1.5">
 			<div className="min-w-0 flex-1">
-				<p className="truncate text-sm font-medium text-foreground" title={displayName}>
+				<p
+					className="truncate text-sm leading-snug font-medium text-foreground"
+					title={displayName}
+				>
 					{displayName}
 				</p>
 				{showSecondaryHostname ? (
-					<p className="truncate font-mono text-xs text-muted-foreground" title={trimmedHostname}>
+					<p
+						className="truncate font-mono text-xs leading-snug text-muted-foreground"
+						title={trimmedHostname}
+					>
 						{trimmedHostname}
 					</p>
 				) : null}

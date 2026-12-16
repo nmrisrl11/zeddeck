@@ -84,9 +84,11 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 			<div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
 				<div className="flex flex-col gap-4 p-5">
 					<CardHeader className="gap-1 p-0">
-						<CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
-							<RouterIcon className="size-4 text-primary" aria-hidden="true" />
-							<span>Router Info</span>
+						<CardTitle>
+							<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
+								<RouterIcon className="size-4 text-primary" aria-hidden="true" />
+								<span>Router Info</span>
+							</h2>
 						</CardTitle>
 						<CardDescription className="text-xs text-muted-foreground">
 							Live hardware and session telemetry from your local gateway.

@@ -1,4 +1,5 @@
 import { normalizeMac } from "@/lib/device-labels";
+import { formatCount } from "@/lib/formatters";
 import type {
 	ConnectedDevice,
 	ParentalControlAction,
@@ -99,7 +100,7 @@ export function formatRuleActionLabel(action: ParentalControlAction): string {
 }
 
 export function formatRuleCount(count: number): string {
-	return count === 1 ? "1 rule" : `${count} rules`;
+	return count === 1 ? "1 rule" : `${formatCount(count)} rules`;
 }
 
 export function countUtf8Bytes(input: string): number {

@@ -128,7 +128,7 @@ export function WifiQrDialog({ open, onOpenChange, network }: WifiQrDialogProps)
 								</Badge>
 								<span
 									title={trimmedSsid}
-									className="min-w-0 truncate font-mono font-medium text-foreground"
+									className="min-w-0 truncate font-mono leading-normal font-medium text-foreground"
 								>
 									{trimmedSsid || "Unnamed SSID"}
 								</span>
@@ -153,7 +153,7 @@ export function WifiQrDialog({ open, onOpenChange, network }: WifiQrDialogProps)
 							<div className="flex items-center justify-between gap-3 px-3.5 py-2">
 								<span className="shrink-0 text-muted-foreground">Password</span>
 								<div className="flex min-w-0 items-center gap-1.5">
-									<span className="min-w-0 font-mono break-all text-foreground">
+									<span className="min-w-0 font-mono wrap-anywhere text-foreground">
 										{showPassword ? password : "••••••••••••"}
 									</span>
 									<Button

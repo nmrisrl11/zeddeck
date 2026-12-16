@@ -104,7 +104,7 @@ export function WanLanTelemetryCard({ telemetry }: WanLanTelemetryCardProps) {
 										<div className="flex min-w-0 items-center justify-between gap-2">
 											<div className="flex min-w-0 items-center gap-2">
 												<span
-													title={c.name}
+													title={c.name || "WAN Uplink"}
 													className="truncate font-mono text-xs font-medium text-foreground"
 												>
 													{c.name || "WAN Uplink"}
@@ -112,9 +112,10 @@ export function WanLanTelemetryCard({ telemetry }: WanLanTelemetryCardProps) {
 												{c.connectionType ? (
 													<Badge
 														variant="secondary"
-														className="shrink-0 rounded-md font-mono text-[11px]"
+														title={c.connectionType}
+														className="max-w-32 min-w-0 shrink-0 justify-start rounded-md font-mono text-[11px]"
 													>
-														{c.connectionType}
+														<span className="truncate">{c.connectionType}</span>
 													</Badge>
 												) : null}
 											</div>
@@ -193,15 +194,21 @@ export function WanLanTelemetryCard({ telemetry }: WanLanTelemetryCardProps) {
 								return (
 									<div key={id} className={cn("min-w-0 space-y-1.5 px-3 py-2.5", PANEL)}>
 										<div className="flex min-w-0 items-center justify-between gap-2">
-											<span className="shrink-0 font-mono text-xs font-medium text-foreground">
+											<span
+												title={name}
+												className="max-w-24 shrink-0 truncate font-mono text-xs font-medium text-foreground"
+											>
 												{name}
 											</span>
-											<span className={linkCls}>
+											<span title={link} className={linkCls}>
 												<span className={dotCls(linked)} aria-hidden="true" />
 												<span className="truncate font-mono tabular-nums">{link}</span>
 											</span>
 										</div>
-										<p className="truncate font-mono text-xs text-muted-foreground tabular-nums">
+										<p
+											title={traffic}
+											className="truncate font-mono text-xs text-muted-foreground tabular-nums"
+										>
 											{traffic}
 										</p>
 									</div>

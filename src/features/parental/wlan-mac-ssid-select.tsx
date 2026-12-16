@@ -125,7 +125,7 @@ export function WlanSsidSelectField({
 				})}
 			</select>
 			{isBothSelected && ruleName.trim().length > 0 ? (
-				<p className="font-mono text-[11px] text-muted-foreground">
+				<p className="font-mono text-[11px] wrap-anywhere text-muted-foreground">
 					Creates &ldquo;{buildPairedRuleName(ruleName, "-A")}&rdquo; ({primary24g.alias}) and
 					&ldquo;{buildPairedRuleName(ruleName, "-B")}&rdquo; ({primary5g.alias}).
 				</p>

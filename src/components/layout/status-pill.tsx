@@ -24,18 +24,23 @@ export function StatusPill({ gatewayUrl, isRefreshing, hasError, className }: St
 			role="status"
 			aria-live="polite"
 			className={cn(
-				"inline-flex items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1 text-xs",
+				"inline-flex max-w-full min-w-0 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1 text-xs",
 				className,
 			)}
 		>
 			<span className={cn("size-2 shrink-0 rounded-full", dotClass)} aria-hidden="true" />
-			<span className="font-medium text-foreground">{statusLabel}</span>
+			<span className="shrink-0 font-medium text-foreground">{statusLabel}</span>
 			{host ? (
 				<>
-					<span className="text-muted-foreground" aria-hidden="true">
+					<span className="shrink-0 text-muted-foreground" aria-hidden="true">
 						·
 					</span>
-					<span className="font-mono text-muted-foreground tabular-nums">{host}</span>
+					<span
+						title={host}
+						className="min-w-0 truncate font-mono text-muted-foreground tabular-nums"
+					>
+						{host}
+					</span>
 				</>
 			) : null}
 		</div>
