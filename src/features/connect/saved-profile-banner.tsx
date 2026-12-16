@@ -3,6 +3,7 @@ import { Loader2Icon, ShieldCheckIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { formatGatewayHost } from "@/lib/formatters";
+import { getKeychainName } from "@/lib/platform";
 import type { SavedProfile } from "@/types/router";
 
 interface SavedProfileBannerProps {
@@ -23,6 +24,7 @@ export function SavedProfileBanner({
 	onForget,
 }: SavedProfileBannerProps) {
 	const host = formatGatewayHost(profile.gatewayUrl) || profile.gatewayUrl;
+	const keychainName = getKeychainName();
 
 	return (
 		<div className="space-y-4">
@@ -35,7 +37,7 @@ export function SavedProfileBanner({
 						<ShieldCheckIcon className="size-4" aria-hidden="true" />
 					</div>
 					<div className="min-w-0">
-						<p className="text-xs font-medium text-muted-foreground">Saved in Credential Manager</p>
+						<p className="text-xs font-medium text-muted-foreground">Saved in {keychainName}</p>
 						<p className="truncate font-mono text-sm font-medium text-foreground tabular-nums">
 							{host}
 						</p>

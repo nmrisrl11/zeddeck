@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getKeychainName } from "@/lib/platform";
 import { validateGatewayUrl } from "@/lib/validators";
 import type { ConnectRouterPayload } from "@/types/router";
 
@@ -59,6 +60,7 @@ export function ConnectForm({
 	const [submitted, setSubmitted] = useState(false);
 
 	const id = useId();
+	const keychainName = getKeychainName();
 	const gateway = gatewayInput ?? defaultGatewayUrl ?? DEFAULT_GATEWAY_URL;
 	const username = usernameInput ?? defaultUsername ?? DEFAULT_USERNAME;
 
@@ -175,7 +177,7 @@ export function ConnectForm({
 					htmlFor={`${id}-save`}
 					className="cursor-pointer text-sm font-normal text-muted-foreground"
 				>
-					Save credentials in Windows Credential Manager
+					Save credentials in {keychainName}
 				</Label>
 			</div>
 

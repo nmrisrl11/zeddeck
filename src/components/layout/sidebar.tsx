@@ -5,6 +5,7 @@ import {
 	type LucideIcon,
 	RouterIcon,
 	SettingsIcon,
+	ShieldBanIcon,
 	WifiIcon,
 } from "lucide-react";
 
@@ -24,6 +25,7 @@ const NAV_ITEMS: readonly NavItemConfig[] = [
 	{ id: "overview", label: "Overview", icon: LayoutDashboardIcon },
 	{ id: "devices", label: "Devices", icon: LaptopIcon },
 	{ id: "wifi", label: "Wi-Fi", icon: WifiIcon },
+	{ id: "parental", label: "Access Control", icon: ShieldBanIcon },
 	{ id: "system", label: "System", icon: SettingsIcon },
 ];
 
@@ -41,6 +43,19 @@ export function Sidebar() {
 		return "ZTE F670L";
 	});
 	const totalDevices = useRouterStore((state) => state.dashboard?.status.totalDevices ?? null);
+	const activeParentalRules = useRouterStore((state) => {
+		const rules = state.dashboard?.parentalControls;
+		if (!rules) {
+			return 0;
+		}
+		let count = 0;
+		for (const rule of rules) {
+			if (rule.enabled) {
+				count += 1;
+			}
+		}
+		return count;
+	});
 
 	return (
 		<aside
@@ -61,6 +76,12 @@ export function Sidebar() {
 				{NAV_ITEMS.map((item) => {
 					const Icon = item.icon;
 					const isActive = activeView === item.id;
+					const badgeCount =
+						item.id === "devices"
+							? totalDevices
+							: item.id === "parental" && activeParentalRules > 0
+								? activeParentalRules
+								: null;
 
 					return (
 						<button
@@ -79,12 +100,12 @@ export function Sidebar() {
 								<Icon className="size-4 shrink-0" aria-hidden="true" />
 								<span className="truncate">{item.label}</span>
 							</span>
-							{item.id === "devices" && totalDevices !== null ? (
+							{badgeCount !== null ? (
 								<Badge
 									variant="secondary"
-									className="h-5 rounded-md border border-border bg-background/60 px-1.5 font-mono text-xs text-foreground tabular-nums"
+									className="h-5 shrink-0 rounded-md border border-border bg-background/60 px-1.5 font-mono text-xs text-foreground tabular-nums"
 								>
-									{totalDevices}
+									{badgeCount}
 								</Badge>
 							) : null}
 						</button>

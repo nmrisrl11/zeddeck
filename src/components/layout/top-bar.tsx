@@ -14,6 +14,7 @@ const VIEW_TITLES: Readonly<Record<NavView, string>> = {
 	overview: "Overview",
 	devices: "Connected Devices",
 	wifi: "Wi-Fi Networks",
+	parental: "Access Control",
 	system: "System",
 };
 
