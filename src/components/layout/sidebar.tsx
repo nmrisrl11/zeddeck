@@ -1,0 +1,112 @@
+import {
+	LaptopIcon,
+	LayoutDashboardIcon,
+	LogOutIcon,
+	type LucideIcon,
+	RouterIcon,
+	SettingsIcon,
+	WifiIcon,
+} from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
+import { type NavView, useRouterStore } from "@/stores/router-store";
+
+interface NavItemConfig {
+	id: NavView;
+	label: string;
+	icon: LucideIcon;
+}
+
+const NAV_ITEMS: readonly NavItemConfig[] = [
+	{ id: "overview", label: "Overview", icon: LayoutDashboardIcon },
+	{ id: "devices", label: "Devices", icon: LaptopIcon },
+	{ id: "wifi", label: "Wi-Fi", icon: WifiIcon },
+	{ id: "system", label: "System", icon: SettingsIcon },
+];
+
+export function Sidebar() {
+	const activeView = useRouterStore((state) => state.activeView);
+	const setActiveView = useRouterStore((state) => state.setActiveView);
+	const disconnect = useRouterStore((state) => state.disconnect);
+	const model = useRouterStore((state) => {
+		if (state.dashboard?.info.model) {
+			return state.dashboard.info.model;
+		}
+		if (state.connection.status === "connected" && state.connection.info.model) {
+			return state.connection.info.model;
+		}
+		return "ZTE F670L";
+	});
+	const totalDevices = useRouterStore((state) => state.dashboard?.status.totalDevices ?? null);
+
+	return (
+		<aside
+			aria-label="Router navigation"
+			className="flex w-55 shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
+		>
+			<div className="flex h-14 items-center gap-2.5 border-b border-sidebar-border px-4">
+				<div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-muted text-primary">
+					<RouterIcon className="size-4" aria-hidden="true" />
+				</div>
+				<div className="min-w-0">
+					<p className="truncate text-sm font-semibold tracking-tight text-foreground">ZedDeck</p>
+					<p className="truncate font-mono text-xs text-muted-foreground">{model}</p>
+				</div>
+			</div>
+
+			<nav aria-label="Primary navigation" className="flex-1 space-y-1 p-3">
+				{NAV_ITEMS.map((item) => {
+					const Icon = item.icon;
+					const isActive = activeView === item.id;
+
+					return (
+						<button
+							key={item.id}
+							type="button"
+							aria-current={isActive ? "page" : undefined}
+							onClick={() => setActiveView(item.id)}
+							className={cn(
+								"flex w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+								isActive
+									? "border-white/10 bg-muted text-foreground"
+									: "border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+							)}
+						>
+							<span className="flex min-w-0 items-center gap-2.5">
+								<Icon className="size-4 shrink-0" aria-hidden="true" />
+								<span className="truncate">{item.label}</span>
+							</span>
+							{item.id === "devices" && totalDevices !== null ? (
+								<Badge
+									variant="secondary"
+									className="h-5 rounded-md border border-border bg-background/60 px-1.5 font-mono text-xs text-foreground tabular-nums"
+								>
+									{totalDevices}
+								</Badge>
+							) : null}
+						</button>
+					);
+				})}
+			</nav>
+
+			<div className="space-y-3 p-3">
+				<Separator />
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					onClick={() => {
+						void disconnect();
+					}}
+					className="w-full justify-start gap-2.5 text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive"
+				>
+					<LogOutIcon className="size-4 shrink-0" aria-hidden="true" />
+					<span>Disconnect</span>
+				</Button>
+			</div>
+		</aside>
+	);
+}
