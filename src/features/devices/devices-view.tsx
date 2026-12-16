@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { LaptopIcon, SearchXIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -6,13 +6,15 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DeviceRow } from "@/features/devices/device-row";
 import { type DeviceBandCounts, DevicesToolbar } from "@/features/devices/devices-toolbar";
+import { buildMacRuleMap, QuickBlockDialog, type QuickBlockTarget } from "@/features/parental";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { getDeviceLabel, useDeviceLabels } from "@/lib/device-labels";
+import { getDeviceLabel, normalizeMac, useDeviceLabels } from "@/lib/device-labels";
 import { useRouterStore } from "@/stores/router-store";
-import type { ConnectedDevice } from "@/types/router";
+import type { ConnectedDevice, ParentalControlRule } from "@/types/router";
 
 const EMPTY_DEVICES: readonly ConnectedDevice[] = [];
+const EMPTY_RULES: readonly ParentalControlRule[] = [];
 
 function formatDeviceCount(count: number): string {
 	return count === 1 ? "1 device" : `${count} devices`;
@@ -20,6 +22,10 @@ function formatDeviceCount(count: number): string {
 
 export function DevicesView() {
 	const devices = useRouterStore((state) => state.dashboard?.devices ?? EMPTY_DEVICES);
+	const parentalControls = useRouterStore(
+		(state) => state.dashboard?.parentalControls ?? EMPTY_RULES,
+	);
+	const saveParentalControl = useRouterStore((state) => state.saveParentalControl);
 	const deviceBandFilter = useRouterStore((state) => state.deviceBandFilter);
 	const setDeviceBandFilter = useRouterStore((state) => state.setDeviceBandFilter);
 
@@ -27,8 +33,23 @@ export function DevicesView() {
 	const { copiedKey, copy } = useCopyToClipboard();
 
 	const [searchQuery, setSearchQuery] = useState("");
+	const [blockTarget, setBlockTarget] = useState<QuickBlockTarget | null>(null);
 	const debouncedQuery = useDebouncedValue(searchQuery, 180);
 	const deferredQuery = useDeferredValue(debouncedQuery);
+
+	const rulesByMac = useMemo(() => buildMacRuleMap(parentalControls), [parentalControls]);
+
+	const handleToggleBlock = useCallback(
+		(device: ConnectedDevice, rule: ParentalControlRule | undefined) => {
+			setBlockTarget({
+				device,
+				nickname: getDeviceLabel(labels, device.macAddress),
+				existingRule: rule,
+				mode: rule?.enabled ? "unblock" : "block",
+			});
+		},
+		[labels],
+	);
 
 	const bandCounts = useMemo<DeviceBandCounts>(() => {
 		let wifi5g = 0;
@@ -140,6 +161,9 @@ export function DevicesView() {
 								<TableHead className="px-4 text-xs font-medium text-muted-foreground">
 									MAC Address
 								</TableHead>
+								<TableHead className="px-4 text-right text-xs font-medium text-muted-foreground">
+									Access
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -148,10 +172,12 @@ export function DevicesView() {
 									key={device.id}
 									device={device}
 									nickname={getDeviceLabel(labels, device.macAddress)}
+									parentalRule={rulesByMac.get(normalizeMac(device.macAddress))}
 									isIpCopied={copiedKey === `ip:${device.id}`}
 									isMacCopied={copiedKey === `mac:${device.id}`}
 									onSaveNickname={setLabel}
 									onCopy={copy}
+									onToggleBlock={handleToggleBlock}
 								/>
 							))}
 						</TableBody>
@@ -160,7 +186,7 @@ export function DevicesView() {
 					<div
 						role="status"
 						aria-live="polite"
-						className="flex items-center justify-between border-t border-border bg-muted/25 px-4 py-2 text-xs text-muted-foreground"
+						className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/25 px-4 py-2 text-xs text-muted-foreground"
 					>
 						<span className="font-mono tabular-nums">
 							{filteredDevices.length === devices.length
@@ -171,6 +197,22 @@ export function DevicesView() {
 					</div>
 				</Card>
 			)}
+
+			<span className="sr-only" role="status" aria-live="polite">
+				{copiedKey?.startsWith("ip:")
+					? "IP address copied to clipboard."
+					: copiedKey?.startsWith("mac:")
+						? "MAC address copied to clipboard."
+						: ""}
+			</span>
+
+			<QuickBlockDialog
+				target={blockTarget}
+				onOpenChange={(nextOpen) => {
+					if (!nextOpen) setBlockTarget(null);
+				}}
+				onSaveRule={saveParentalControl}
+			/>
 		</section>
 	);
 }

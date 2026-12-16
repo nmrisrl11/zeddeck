@@ -1,31 +1,80 @@
 import { memo } from "react";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, ShieldBanIcon, ShieldCheckIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DeviceNicknameEditor } from "@/features/devices/device-nickname-editor";
+import { areParentalRulesEqual } from "@/features/parental/parental-schedule";
 import { formatSignalStrength, getDeviceInterfaceMeta } from "@/lib/device-display";
 import { cn } from "@/lib/utils";
-import type { ConnectedDevice } from "@/types/router";
+import type { ConnectedDevice, ParentalControlRule } from "@/types/router";
 
 export interface DeviceRowProps {
 	device: ConnectedDevice;
 	nickname: string | undefined;
+	parentalRule: ParentalControlRule | undefined;
 	isIpCopied: boolean;
 	isMacCopied: boolean;
 	onSaveNickname: (macAddress: string, nextLabel: string) => void;
 	onCopy: (key: string, text: string) => Promise<boolean>;
+	onToggleBlock: (device: ConnectedDevice, rule: ParentalControlRule | undefined) => void;
+}
+
+function CopyableAddress({
+	value,
+	copyKey,
+	label,
+	isCopied,
+	toneClass,
+	onCopy,
+}: {
+	value: string;
+	copyKey: string;
+	label: "IP" | "MAC";
+	isCopied: boolean;
+	toneClass: string;
+	onCopy: (key: string, text: string) => Promise<boolean>;
+}) {
+	if (!value) {
+		return <span className={cn("font-mono text-xs tabular-nums sm:text-sm", toneClass)}>—</span>;
+	}
+	return (
+		<div className="flex items-center gap-1.5">
+			<span className={cn("font-mono text-xs tabular-nums sm:text-sm", toneClass)}>{value}</span>
+			<Tooltip>
+				<TooltipTrigger asChild>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						aria-label={`Copy ${label} address ${value}`}
+						onClick={() => void onCopy(copyKey, value)}
+						className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+					>
+						{isCopied ? (
+							<CheckIcon className="size-3.5 text-primary" aria-hidden="true" />
+						) : (
+							<CopyIcon className="size-3.5" aria-hidden="true" />
+						)}
+					</Button>
+				</TooltipTrigger>
+				<TooltipContent side="top">{isCopied ? `Copied ${label}` : `Copy ${label}`}</TooltipContent>
+			</Tooltip>
+		</div>
+	);
 }
 
 function areDeviceRowPropsEqual(prev: DeviceRowProps, next: DeviceRowProps): boolean {
 	return (
 		prev.nickname === next.nickname &&
+		areParentalRulesEqual(prev.parentalRule, next.parentalRule) &&
 		prev.isIpCopied === next.isIpCopied &&
 		prev.isMacCopied === next.isMacCopied &&
 		prev.onSaveNickname === next.onSaveNickname &&
 		prev.onCopy === next.onCopy &&
+		prev.onToggleBlock === next.onToggleBlock &&
 		prev.device.id === next.device.id &&
 		prev.device.hostname === next.device.hostname &&
 		prev.device.ipAddress === next.device.ipAddress &&
@@ -40,18 +89,20 @@ function areDeviceRowPropsEqual(prev: DeviceRowProps, next: DeviceRowProps): boo
 export const DeviceRow = memo(function DeviceRow({
 	device,
 	nickname,
+	parentalRule,
 	isIpCopied,
 	isMacCopied,
 	onSaveNickname,
 	onCopy,
+	onToggleBlock,
 }: DeviceRowProps) {
 	const interfaceMeta = getDeviceInterfaceMeta(device.interface);
 	const signal = formatSignalStrength(device.signalStrength);
 	const secondaryInterfaceLabel =
 		device.interface === "lan" ? device.lanPort?.trim() : device.ssidName?.trim();
-
-	const ipCopyKey = `ip:${device.id}`;
-	const macCopyKey = `mac:${device.id}`;
+	const isBlocked = Boolean(parentalRule?.enabled);
+	const displayName = nickname || device.hostname.trim() || device.macAddress || "this device";
+	const hasMac = device.macAddress.trim().length > 0;
 
 	return (
 		<TableRow className="border-border hover:bg-muted/40">
@@ -75,7 +126,6 @@ export const DeviceRow = memo(function DeviceRow({
 					>
 						{interfaceMeta.label}
 					</Badge>
-
 					{secondaryInterfaceLabel ? (
 						<span
 							className="max-w-36 truncate font-mono text-xs text-muted-foreground"
@@ -84,7 +134,6 @@ export const DeviceRow = memo(function DeviceRow({
 							{secondaryInterfaceLabel}
 						</span>
 					) : null}
-
 					{signal ? (
 						<span
 							className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
@@ -97,58 +146,69 @@ export const DeviceRow = memo(function DeviceRow({
 			</TableCell>
 
 			<TableCell className="px-4 py-3">
-				<div className="flex items-center gap-1.5">
-					<span className="font-mono text-xs text-foreground tabular-nums sm:text-sm">
-						{device.ipAddress || "—"}
-					</span>
-					{device.ipAddress ? (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-xs"
-									aria-label={`Copy IP address ${device.ipAddress}`}
-									onClick={() => void onCopy(ipCopyKey, device.ipAddress)}
-									className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
-								>
-									{isIpCopied ? (
-										<CheckIcon className="size-3.5 text-primary" aria-hidden="true" />
-									) : (
-										<CopyIcon className="size-3.5" aria-hidden="true" />
-									)}
-								</Button>
-							</TooltipTrigger>
-							<TooltipContent side="top">{isIpCopied ? "Copied IP" : "Copy IP"}</TooltipContent>
-						</Tooltip>
-					) : null}
-				</div>
+				<CopyableAddress
+					value={device.ipAddress}
+					copyKey={`ip:${device.id}`}
+					label="IP"
+					isCopied={isIpCopied}
+					toneClass="text-foreground"
+					onCopy={onCopy}
+				/>
 			</TableCell>
 
 			<TableCell className="px-4 py-3">
-				<div className="flex items-center gap-1.5">
-					<span className="font-mono text-xs text-muted-foreground tabular-nums sm:text-sm">
-						{device.macAddress || "—"}
-					</span>
-					{device.macAddress ? (
+				<CopyableAddress
+					value={device.macAddress}
+					copyKey={`mac:${device.id}`}
+					label="MAC"
+					isCopied={isMacCopied}
+					toneClass="text-muted-foreground"
+					onCopy={onCopy}
+				/>
+			</TableCell>
+
+			<TableCell className="px-4 py-3 text-right">
+				<div className="flex items-center justify-end gap-1.5">
+					{isBlocked ? (
+						<Badge
+							variant="outline"
+							className="shrink-0 rounded-md border-destructive/30 bg-destructive/10 text-[11px] font-medium text-destructive"
+						>
+							<ShieldBanIcon className="size-3" aria-hidden="true" />
+							<span>Blocked</span>
+						</Badge>
+					) : null}
+					{hasMac ? (
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button
 									type="button"
-									variant="ghost"
-									size="icon-xs"
-									aria-label={`Copy MAC address ${device.macAddress}`}
-									onClick={() => void onCopy(macCopyKey, device.macAddress)}
-									className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
-								>
-									{isMacCopied ? (
-										<CheckIcon className="size-3.5 text-primary" aria-hidden="true" />
-									) : (
-										<CopyIcon className="size-3.5" aria-hidden="true" />
+									variant="outline"
+									size="xs"
+									aria-label={
+										isBlocked
+											? `Unblock internet access for ${displayName}`
+											: `Block internet access for ${displayName}`
+									}
+									onClick={() => onToggleBlock(device, parentalRule)}
+									className={cn(
+										"shrink-0 border-border transition-colors duration-150",
+										isBlocked
+											? "text-foreground hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+											: "text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive",
 									)}
+								>
+									{isBlocked ? (
+										<ShieldCheckIcon className="size-3" aria-hidden="true" />
+									) : (
+										<ShieldBanIcon className="size-3" aria-hidden="true" />
+									)}
+									<span>{isBlocked ? "Unblock" : "Block"}</span>
 								</Button>
 							</TooltipTrigger>
-							<TooltipContent side="top">{isMacCopied ? "Copied MAC" : "Copy MAC"}</TooltipContent>
+							<TooltipContent side="top">
+								{isBlocked ? "Disable parental control rule" : "Block device internet access"}
+							</TooltipContent>
 						</Tooltip>
 					) : null}
 				</div>
