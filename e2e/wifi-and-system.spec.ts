@@ -1,0 +1,235 @@
+import { expect, test } from "@playwright/test";
+
+import {
+	connectViaManualForm,
+	getInvocationsByCommand,
+	installMockTauri,
+} from "./fixtures/mock-tauri";
+
+test.describe("Wi-Fi management and System flows", () => {
+	test("updates Wi-Fi SSID and password with redacted diff confirmation and renders offline QR", async ({
+		page,
+	}) => {
+		await installMockTauri(page);
+		await page.goto("/");
+
+		await connectViaManualForm(page);
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /Wi-Fi/ })
+			.click();
+
+		const card24g = page
+			.locator('[data-slot="card"]')
+			.filter({ has: page.getByRole("heading", { name: "2.4 GHz Wi-Fi" }) });
+
+		const saveButton = card24g.getByRole("button", { name: "Save Changes" });
+		await expect(saveButton).toBeDisabled();
+
+		await card24g.getByLabel("SSID Name", { exact: true }).fill("HomeWiFi_New");
+		await card24g.getByLabel("Wi-Fi Password", { exact: true }).fill("UpdatedPass2026!");
+		await expect(saveButton).toBeEnabled();
+
+		await saveButton.click();
+
+		const confirmDialog = page.getByRole("dialog");
+		await expect(confirmDialog).toContainText("Apply Wi-Fi Changes?");
+		await expect(confirmDialog).toContainText("HomeWiFi");
+		await expect(confirmDialog).toContainText("HomeWiFi_New");
+		await expect(confirmDialog).toContainText("Updated (16 chars)");
+		await expect(confirmDialog).not.toContainText("UpdatedPass2026!");
+		await expect(confirmDialog).toContainText("Wireless clients will briefly disconnect");
+
+		await confirmDialog.getByRole("button", { name: "Apply Changes" }).click();
+		await expect(confirmDialog).toBeHidden();
+		await expect(card24g.getByText("Wi-Fi settings sent to router")).toBeVisible();
+
+		const updateCalls = await getInvocationsByCommand(page, "update_wifi_network");
+		expect(updateCalls).toHaveLength(1);
+		expect(updateCalls[0].args).toEqual({
+			payload: {
+				id: "DEV.WIFI.AP1",
+				ssid: "HomeWiFi_New",
+				password: "UpdatedPass2026!",
+				enabled: true,
+				hidden: false,
+			},
+		});
+
+		await card24g.getByRole("button", { name: "Show Wi-Fi QR code for HomeWiFi_New" }).click();
+
+		const qrDialog = page.getByRole("dialog");
+		await expect(qrDialog).toContainText("Share Wi-Fi via QR Code");
+		const qrImage = qrDialog.getByRole("img", { name: "Wi-Fi QR code for HomeWiFi_New" });
+		await expect(qrImage).toBeVisible();
+		await expect(qrImage).toHaveAttribute("src", /^data:image\/png;base64,/);
+
+		await expect(qrDialog).toContainText("••••••••••••");
+		await expect(qrDialog).not.toContainText("UpdatedPass2026!");
+		await qrDialog.getByRole("button", { name: "Reveal Wi-Fi password" }).click();
+		await expect(qrDialog).toContainText("UpdatedPass2026!");
+
+		await qrDialog
+			.locator('[data-slot="dialog-footer"]')
+			.getByRole("button", { name: "Close" })
+			.click();
+		await expect(qrDialog).toBeHidden();
+	});
+
+	test("controls Wi-Fi radios, advanced toggles, channel scan, and nearby RF scan sorted by RSSI", async ({
+		page,
+	}) => {
+		await installMockTauri(page);
+		await page.goto("/");
+
+		await connectViaManualForm(page);
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /Wi-Fi/ })
+			.click();
+
+		await page.getByRole("tab", { name: /Radio & Advanced/ }).click();
+
+		const radio24gSwitch = page.getByRole("switch", { name: "2.4 GHz Wi-Fi Radio" });
+		await expect(radio24gSwitch).toBeChecked();
+		await radio24gSwitch.click();
+
+		const disableDialog = page.getByRole("dialog");
+		await expect(disableDialog).toContainText("Disable 2.4 GHz Wi-Fi Radio?");
+		await disableDialog.getByRole("button", { name: "Disable Radio" }).click();
+		await expect(disableDialog).toBeHidden();
+		await expect(radio24gSwitch).not.toBeChecked();
+
+		const radioCalls = await getInvocationsByCommand(page, "set_wifi_radio_enabled");
+		expect(radioCalls).toHaveLength(1);
+		expect(radioCalls[0].args).toEqual({ radioId: "DEV.WIFI.RD1", enabled: false });
+
+		const bandSteeringSwitch = page.getByRole("switch", { name: "WLAN Band Steering" });
+		await bandSteeringSwitch.click();
+		await expect(bandSteeringSwitch).toBeChecked();
+		expect(await getInvocationsByCommand(page, "set_band_steering_enabled")).toEqual([
+			{ command: "set_band_steering_enabled", args: { enabled: true } },
+		]);
+
+		const wpsSwitch = page.getByRole("switch", { name: "WPS (Wi-Fi Protected Setup)" });
+		await wpsSwitch.click();
+		await expect(wpsSwitch).toBeChecked();
+		expect(await getInvocationsByCommand(page, "set_wps_enabled")).toEqual([
+			{ command: "set_wps_enabled", args: { enabled: true } },
+		]);
+
+		await page.getByRole("button", { name: "Trigger Channel Scan" }).click();
+		await expect(page.getByText("Automatic channel scan triggered.")).toBeVisible();
+		expect(await getInvocationsByCommand(page, "trigger_channel_refresh")).toHaveLength(1);
+
+		await page.getByRole("tab", { name: /Nearby Scan/ }).click();
+		await page.getByRole("button", { name: "Scan 2.4 GHz" }).click();
+
+		const scanCalls = await getInvocationsByCommand(page, "scan_surrounding_wifi");
+		expect(scanCalls).toEqual([{ command: "scan_surrounding_wifi", args: { band: "2.4G" } }]);
+
+		const rows = page.locator("tbody tr");
+		await expect(rows).toHaveCount(3);
+		await expect(rows.nth(0)).toContainText("NeighborStrong");
+		await expect(rows.nth(0)).toContainText("-48 dBm");
+		await expect(rows.nth(1)).toContainText("UpstairsMesh");
+		await expect(rows.nth(1)).toContainText("-69 dBm");
+		await expect(rows.nth(2)).toContainText("CafeGuest");
+		await expect(rows.nth(2)).toContainText("-82 dBm");
+	});
+
+	test("handles serial reveal, admin password update, desktop preferences, forgetting credentials, and disconnect", async ({
+		page,
+	}) => {
+		await installMockTauri(page, {
+			savedProfile: {
+				gatewayUrl: "https://192.168.1.1",
+				username: "admin",
+				hasSavedPassword: true,
+			},
+		});
+		await page.goto("/");
+
+		await page
+			.getByRole("region", { name: "Saved router profile" })
+			.getByRole("button", { name: /^Connect$/ })
+			.click();
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /System/ })
+			.click();
+
+		await expect(page.getByText("••••••••1234")).toBeVisible();
+		await expect(page.getByText("ZTEGC0001234")).toBeHidden();
+		await page.getByRole("button", { name: "Show serial number" }).click();
+		await expect(page.getByText("ZTEGC0001234")).toBeVisible();
+		await page.getByRole("button", { name: "Hide serial number" }).click();
+		await expect(page.getByText("••••••••1234")).toBeVisible();
+
+		const currentPw = page.getByLabel("Current Password", { exact: true });
+		const newPw = page.getByLabel("New Password", { exact: true });
+		const confirmPw = page.getByLabel("Confirm New Password", { exact: true });
+
+		await currentPw.fill("OldAdminPass1!");
+		await newPw.fill("NewAdminPass2@");
+		await confirmPw.fill("MismatchPass2@");
+		await page.getByRole("button", { name: "Update Admin Password" }).click();
+
+		await expect(page.getByRole("alert")).toContainText(
+			"New password and confirmation do not match.",
+		);
+		expect(await getInvocationsByCommand(page, "change_admin_password")).toHaveLength(0);
+
+		await confirmPw.fill("NewAdminPass2@");
+		await page.getByRole("button", { name: "Update Admin Password" }).click();
+
+		const pwDialog = page.getByRole("dialog");
+		await expect(pwDialog).toContainText("Update router admin password?");
+		await pwDialog.getByRole("button", { name: "Update Password" }).click();
+		await expect(pwDialog).toBeHidden();
+
+		await expect(page.getByText(/Router admin password updated/)).toBeVisible();
+		await expect(currentPw).toHaveValue("");
+		await expect(newPw).toHaveValue("");
+		await expect(confirmPw).toHaveValue("");
+
+		const pwCalls = await getInvocationsByCommand(page, "change_admin_password");
+		expect(pwCalls).toHaveLength(1);
+		expect(pwCalls[0].args).toEqual({
+			payload: {
+				currentPassword: "OldAdminPass1!",
+				newPassword: "NewAdminPass2@",
+			},
+		});
+
+		const traySwitch = page.getByRole("switch", { name: "Minimize to System Tray" });
+		await expect(traySwitch).not.toBeChecked();
+		await traySwitch.click();
+		await expect(traySwitch).toBeChecked();
+
+		const trayCalls = await getInvocationsByCommand(page, "set_minimize_to_tray");
+		expect(trayCalls[trayCalls.length - 1]?.args).toEqual({ enabled: true });
+
+		const alertsSwitch = page.getByRole("switch", { name: "Unknown-Device Alerts" });
+		await expect(alertsSwitch).not.toBeChecked();
+		await alertsSwitch.click();
+		await expect(alertsSwitch).toBeChecked();
+
+		await page.getByRole("button", { name: "Forget Saved Credentials" }).click();
+		await expect(page.getByText(/Saved credentials removed/)).toBeVisible();
+		expect(await getInvocationsByCommand(page, "clear_saved_profile")).toHaveLength(1);
+
+		await page.getByRole("main").getByRole("button", { name: "Disconnect" }).click();
+		await expect(
+			page.getByRole("heading", { level: 1, name: "Connect to your router" }),
+		).toBeVisible();
+		await expect(page.getByRole("region", { name: "Saved router profile" })).toBeHidden();
+		expect(await getInvocationsByCommand(page, "disconnect_router")).toHaveLength(1);
+	});
+});
