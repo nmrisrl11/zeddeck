@@ -237,12 +237,42 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Configure signed updater artifacts when signing secrets are present
+        id: updater-config
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          ZEDDECK_UPDATER_PUBKEY: ${{ secrets.ZEDDECK_UPDATER_PUBKEY }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            mkdir -p src-tauri/target
+            CONFIG_PATH="src-tauri/target/updater-signing.conf.json"
+            node -e '
+              const fs = require("node:fs");
+              const cfg = { bundle: { createUpdaterArtifacts: true } };
+              const pubkey = (process.env.ZEDDECK_UPDATER_PUBKEY || "").trim();
+              if (pubkey) {
+                cfg.plugins = { updater: { pubkey } };
+              }
+              fs.writeFileSync(process.argv[1], JSON.stringify(cfg));
+            ' "$CONFIG_PATH"
+            echo "extra_args=--config $CONFIG_PATH" >> "$GITHUB_OUTPUT"
+            echo "include_updater_json=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "extra_args=" >> "$GITHUB_OUTPUT"
+            echo "include_updater_json=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and upload Tauri bundles
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          ZEDDECK_UPDATER_PUBKEY: ${{ secrets.ZEDDECK_UPDATER_PUBKEY }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           tagName: ${{ needs.create-release.outputs.tag_name }}
           releaseDraft: true
-          args: ${{ matrix.args }}
+          includeUpdaterJson: ${{ steps.updater-config.outputs.include_updater_json == 'true' }}
+          args: ${{ matrix.args }} ${{ steps.updater-config.outputs.extra_args }}
