@@ -1,6 +1,6 @@
 # ZEDDECK — Implementation Plan
 
-> Phased build checklist for **ZedDeck v1.0 (MVP)** from project scaffold through Windows desktop packaging and open-source release.
+> Phased build checklist for **ZedDeck v1.0** from project scaffold through cross-platform verification, desktop packaging, and open-source release.
 
 ---
 
@@ -22,13 +22,13 @@
   - `wlan_wlansssidconf_lua.lua` (WLAN SSID/password config read & `IF_ACTION=Apply` form schema)
   - `devmgr_statusmgr_lua.lua` (router metadata/uptime) & `logout_entry` (`IF_LogOff=1`)
 - [x] Add Rust crates to `src-tauri/Cargo.toml`: `reqwest` (`cookies`, `rustls-tls`, `json`), `quick-xml`, `sha2`, `hex`, `keyring`, `tokio`, `thiserror`, `url`, `base64`.
-- [x] Implement `src-tauri/src/security.rs` (RFC1918 private-IP gateway validator, LAN-scoped HTTP client, `keyring` Windows Credential Manager wrapper, Wi-Fi input validators).
+- [x] Implement `src-tauri/src/security.rs` (RFC1918 private-IP gateway validator, LAN-scoped HTTP client, `keyring` OS credential wrapper, Wi-Fi input validators).
 - [x] Implement `src-tauri/src/models.rs` and `src-tauri/src/error.rs` (typed domain structs with redacted `Debug` & structured errors).
 - [x] Implement `src-tauri/src/adapters/mod.rs` (`RouterAdapter` trait) and `src-tauri/src/adapters/zte_f670l/`:
   - `auth.rs` (`login_entry` bootstrap, `login_token`, `SHA256(password + token)`, `logout_entry`, `_sessionTOKEN` extraction, error classification)
   - `xml.rs` (DRY `quick-xml` parsers for LAN clients, Wi-Fi clients, Wi-Fi SSID configs, router status/metrics)
   - `mod.rs` (`ZteF670lAdapter` with `menuView` priming, auto-relogin retry on `SessionTimeout`, Wi-Fi apply resilience, graceful Reboot privilege handling)
-- [x] Add Rust unit tests (`cargo test` — 29 passed, 0 warnings, `clippy` clean) using anonymized XML fixtures under `adapters/zte_f670l/fixtures/`.
+- [x] Add Rust unit tests using anonymized XML fixtures under `adapters/zte_f670l/fixtures/`.
 
 ---
 
@@ -46,8 +46,8 @@
 
 - [x] Apply dark-first Carbon/Slate design tokens from `docs/design-system.md` in `src/styles/tokens.css` (imported via `src/index.css`).
 - [x] Add `zustand` and additional shadcn/ui primitives (`alert`, `checkbox`, `scroll-area`, `separator`, `table`, `tooltip`).
-- [x] Build **Connect Screen** (`src/features/connect/`): gateway input, username/password fields with show/hide toggle, Windows Credential Manager checkbox, saved-profile quick-connect, and actionable error alerts (wrong password, unreachable, session locked in another tab).
-- [x] Build **App Shell** (`src/components/layout/`) & session state (`src/stores/router-store.ts`, `src/hooks/use-router-polling.ts`): fixed left sidebar (`Overview`, `Devices`, `Wi-Fi`, `System`), live status pill (`192.168.1.1`), last-synced timestamp, and manual/auto refresh controls.
+- [x] Build **Connect Screen** (`src/features/connect/`): gateway input, username/password fields with show/hide toggle, OS keychain checkbox, saved-profile quick-connect, and actionable error alerts (wrong password, unreachable, session locked in another tab).
+- [x] Build **App Shell** (`src/components/layout/`) & session state (`src/stores/router-store.ts`, `src/hooks/use-router-polling.ts`): fixed left sidebar, live status pill (`192.168.1.1`), last-synced timestamp, and manual/auto refresh controls.
 
 ---
 
@@ -62,20 +62,35 @@
 
 ---
 
-## Phase 5 — Wi-Fi Controls & System Actions
+## Phase 5 — Wi-Fi Controls & System Actions (Complete)
 
-- [ ] Build **Wi-Fi Management** (`src/features/wifi/`):
-  - 2.4 GHz and 5 GHz network cards with SSID, password (show/hide + copy), Enable toggle, and Hide SSID toggle
-  - Client + Rust validation (`1–32` byte SSID, `8–63` ASCII passphrase)
-  - Confirmation `Dialog` showing pending diff and disconnect warning before applying
-- [ ] Build **System View** (`src/features/system/`): router metadata, **Reboot Router** with confirmation dialog, **Forget Saved Credentials**, and **Disconnect**.
+- [x] Add `updateWifiNetwork` store action (`src/stores/router-store.ts`) and DRY `WIFI_BAND_META` / `getWifiBandMeta` helpers (`src/lib/device-display.ts`).
+- [x] Build **Wi-Fi Management** (`src/features/wifi/`):
+  - 2.4 GHz and 5 GHz network cards with SSID, password (show/hide + copy), Enable toggle, Hide SSID toggle, Band Steering note, and collapsible secondary SSID slots
+  - Client + Rust validation (`1–32` byte SSID, `8–63` ASCII passphrase) with zero-`useEffect` override tracking
+  - Confirmation `Dialog` showing redacted pending diff and disconnect warning before applying
+- [x] Build **System View** (`src/features/system/`): router hardware/firmware/uptime metadata (masked-by-default serial reveal/copy), **Reboot Router** reusing `RebootConfirmDialog`, **Forget Saved Credentials**, and **Disconnect**.
+- [x] Wire `<WifiView />` and `<SystemView />` into `src/components/layout/app-shell.tsx` and remove all placeholder code.
+
+---
+
+## Phase 5.5 — Verified Wi-Fi Crypto, Parental Controls & Cross-Platform Support (Complete)
+
+- [x] Implement exact live-verified ZTE F670L `getEncode` (AES-256-CBC `ZeroPadding`), `setEncode` (AES-256-CBC + RSA-2048 PKCS#1 v1.5 `encode` field), and `IntegCheck` (`Check` header) in `src-tauri/src/adapters/zte_f670l/{crypto,xml,mod}.rs` (`aes`, `cbc`, `rsa`, `rand`).
+- [x] Implement Parental Controls / MAC Blocking end-to-end (`parentCtrl` / `firewall_parentctrl_lua.lua`):
+  - Normalized `ParentalControlAction`, `ParentalControlRule`, `ParentalControlPayload`, and `DashboardState.parental_controls`
+  - Client + Rust MAC & schedule validation (`validate_mac_address`, `validate_parental_control_payload`, `validateMacAddress`, `validateParentalControlPayload`)
+  - 3 new Tauri IPC commands (`get_parental_controls`, `save_parental_control`, `delete_parental_control` — 11 commands total) + anonymized `fixtures/parent_control.xml` (53 Rust unit tests passing)
+  - **Access Control** workspace (`src/features/parental/`) wired into `AppShell` navigation (`ShieldBanIcon` + active rule badge) plus quick **Block / Unblock** actions in `Devices` with self-lockout confirmation dialogs
+- [x] Enable full cross-platform OS keychain support in `src-tauri/Cargo.toml` (`windows-native`, `apple-native`, `sync-secret-service` + `crypto-rust`) and OS-aware keychain UI labels via `src/lib/platform.ts`.
+- [x] Add cross-platform GitHub Actions CI workflow (`.github/workflows/ci.yml`: frontend verification + `windows-latest`, `macos-latest`, `ubuntu-latest` Rust matrix).
+- [x] Synchronize `README.md`, `CONTRIBUTING.md`, and `docs/*` with verified crypto, Parental Controls, cross-platform support, and Supported vs. Deferred Controls.
 
 ---
 
 ## Phase 6 — Polish, Packaging & Open-Source Release
 
-- [ ] Design ZedDeck app icon and generate Tauri icon bundle (`pnpm tauri icon`).
-- [ ] Add optional Windows System Tray quick-status & show/hide toggle (if desired for v1.0).
-- [ ] Run full verification gate: `pnpm build`, `cargo clippy`, `cargo test`, and `pnpm tauri build` (NSIS `.exe` / `.msi` installer).
-- [ ] Add `LICENSE` (MIT), `CONTRIBUTING.md`, GitHub Actions CI workflow (`.github/workflows/ci.yml`), and screenshots to `README.md`.
-- [ ] Publish v1.0.0 release on GitHub.
+- [x] Add comprehensive `README.md`, `LICENSE` (MIT), `CONTRIBUTING.md`, and cross-platform CI (`.github/workflows/ci.yml`).
+- [ ] Design ZedDeck app icon and generate Tauri icon bundle (`pnpm.cmd tauri icon`).
+- [ ] Run `$audit-privacy` end-to-end check (zero-cloud, zero-plaintext-credential, zero-log-leak verification).
+- [ ] Capture app screenshots for `README.md`, run final verification + release packaging (`pnpm.cmd tauri build`), and publish `v1.0.0` on GitHub.

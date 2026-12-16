@@ -1,0 +1,78 @@
+# Contributing to ZedDeck
+
+Thank you for your interest in contributing to **ZedDeck**! Whether you're adding support for another ZTE/ISP router adapter, fixing a protocol quirk, or refining the desktop UI, please follow these guidelines.
+
+---
+
+## Non-Negotiable Security & Privacy Invariants
+
+Every pull request must preserve ZedDeck's core guarantees (see [docs/security.md](docs/security.md)):
+
+1. **100% Local-Only & Zero Telemetry:** No external servers, analytics, crash uploads, or outbound router control requests. All router HTTP calls run strictly from the Rust backend (`src-tauri/`).
+2. **OS Keychain Only for Passwords:** Saved router passwords must use the host OS native credential store via Cargo target-specific `keyring` features (**Windows Credential Manager**, **macOS Keychain**, or **Linux Secret Service**). Never store passwords in `localStorage`, plaintext JSON, `.env`, or app config files, and never return saved passwords to the WebView.
+3. **Zero Secret Logging:** Never log or serialize `Password`, `KeyPassphrase`, `login_token`, `_sessionTOKEN`, `_sessionTmpToken`, `encode`, or `SID`/`Set-Cookie` headers in Rust logs, `Debug` output, or UI error messages.
+4. **RFC1918 LAN-Only TLS Scoping:** Self-signed router certificates may only be accepted after strict RFC1918 private-IPv4 (or loopback) validation, with off-LAN redirects disabled.
+5. **Dual Validation & Anonymized Fixtures:** Validate Wi-Fi and MAC/parental-control mutations on both frontend and Rust, and never commit real MAC addresses, serial numbers, passwords, or session tokens in XML fixtures or docs.
+
+---
+
+## Development Setup
+
+### Prerequisites
+
+- **Node.js** `24+`, **pnpm** `12+`, and **Rust** (`edition = "2024"`)
+- **Windows:** [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (_Desktop development with C++_) and WebView2
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+- **Linux (Debian/Ubuntu):** Tauri & Secret Service dev libraries:
+  ```bash
+  sudo apt-get install -y build-essential libgtk-3-dev libwebkit2gtk-4.1-dev \
+    libayatana-appindicator3-dev librsvg2-dev libssl-dev libsecret-1-dev libxdo-dev pkg-config
+  ```
+
+### Run Locally
+
+```bash
+pnpm install
+pnpm tauri dev
+```
+
+On Windows PowerShell (if `.ps1` execution policy is restricted), use `pnpm.cmd` and `npx.cmd`.
+
+---
+
+## Adding a New Router Adapter
+
+ZedDeck isolates all model-specific endpoints and parsers behind the `RouterAdapter` trait in `src-tauri/src/adapters/mod.rs` (optional features such as parental controls include default `UnsupportedPrivilege` implementations):
+
+1. Create a new module under `src-tauri/src/adapters/<vendor_model>/`.
+2. Implement `RouterAdapter` returning the normalized models in `src-tauri/src/models.rs`.
+3. Add anonymized fixture-driven unit tests (`cargo test`) covering all response parsers and error states.
+4. Keep React components (`src/`) strictly router-agnostic.
+
+---
+
+## Verification Gate (Required Before Opening a PR)
+
+GitHub Actions CI (`.github/workflows/ci.yml`) enforces frontend checks on Ubuntu and Rust checks across `windows-latest`, `macos-latest`, and `ubuntu-latest`. Run all checks locally with **0 errors and 0 warnings**:
+
+```bash
+# Frontend
+pnpm typecheck
+pnpm lint:all
+pnpm format:check
+pnpm build
+
+# Backend (from src-tauri/)
+cd src-tauri
+cargo check
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+---
+
+## Commit & Pull Request Style
+
+- Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat(scope): ...`, `fix(scope): ...`, `docs: ...`, `chore(scope): ...`).
+- Keep PRs focused, apply DRY and SRP, and update relevant docs under `docs/` when changing protocol behavior, architecture, or UI flows.
+- Respect trademark hygiene: keep vendor/ISP names (`ZTE`, `PLDT`, etc.) strictly in descriptive compatibility notes, never in brand identifiers.
