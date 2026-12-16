@@ -1,3 +1,5 @@
+import { AdminPasswordCard } from "@/features/system/admin-password-card";
+import { DesktopPreferencesCard } from "@/features/system/desktop-preferences-card";
 import { PowerActionsCard } from "@/features/system/power-actions-card";
 import { RouterHardwareCard } from "@/features/system/router-hardware-card";
 import { SessionCredentialsCard } from "@/features/system/session-credentials-card";
@@ -37,6 +39,11 @@ export function SystemView() {
 					onForgetSavedProfile={handleForgetSavedProfile}
 					onDisconnect={disconnect}
 				/>
+				<AdminPasswordCard hasSavedPassword={savedProfile?.hasSavedPassword === true} />
+			</div>
+
+			<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+				<DesktopPreferencesCard />
 				<PowerActionsCard gatewayHost={gatewayHost || undefined} />
 			</div>
 		</section>

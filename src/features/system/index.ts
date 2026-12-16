@@ -1,3 +1,8 @@
+export {
+	AdminPasswordCard,
+	type AdminPasswordCardProps,
+} from "@/features/system/admin-password-card";
+export { DesktopPreferencesCard } from "@/features/system/desktop-preferences-card";
 export { PowerActionsCard, type PowerActionsCardProps } from "@/features/system/power-actions-card";
 export {
 	RouterHardwareCard,
