@@ -7,17 +7,17 @@
 ## 1. Core User Flow
 
 1. **Launch & Connect:**
-   - User opens ZedDeck and sees a focused 2-column **Connect to your router** screen pre-filled with `https://192.168.1.1` and `admin` (editable for custom RFC1918 gateways/usernames), paired with a Dark/Light theme switcher and local-first privacy summary.
+   - User opens ZedDeck and sees a focused 2-column **Connect to your router** screen pre-filled with `https://192.168.1.1` and `admin`. Even the same router model (ZTE F670L) can live on non-default private subnets (e.g., `192.168.100.1`, `192.168.0.1`, `10.0.0.1` behind mesh or cascaded routers), so the gateway URL is editable while remaining strictly scoped to RFC1918 private IPv4 ranges + `127.0.0.1`. Paired with a top-right Dark/Light theme switcher and local-first privacy summary.
    - Optional checkbox: **Save credentials** in the native OS keychain (**Windows Credential Manager**, **macOS Keychain**, or **Linux Keyring**).
    - If saved credentials already exist, ZedDeck presents a dedicated **Saved router profile** banner with 1-click **Quick Connect** (and **Forget**) without ever exposing the password to the WebView, while manual login uses **Sign in to Router**.
 2. **Overview Dashboard (`Overview` view):**
    - Four click-through summary cards: **Total Connected**, **5 GHz Clients**, **2.4 GHz Clients**, and **Wired LAN** (`font-mono tabular-nums`).
    - **Router Info & Active Wireless:** model (`ZTE F670L`), gateway IP, uptime, hardware/firmware versions, CPU/memory load meters, and broadcasting SSIDs.
    - **WAN / Internet Uplink & Ethernet Ports (`LAN1`–`LAN4`):** primary uplink online status, IPv4/IPv6 with 1-click Copy, Gateway, DNS servers, WAN uptime, collapsible secondary ISP interfaces (e.g. VoIP/IPTV), and per-port link speed + cumulative RX/TX byte counters.
-   - Restrained **Router Power** strip with **Reboot Router** (confirmation modal) plus top-bar `Auto` polling (`15s`) and zero-CLS `Refresh`.
+   - Restrained **Router Power** strip with **Reboot Router** (confirmation modal), while live gateway status (`StatusPill`), ticking `Updated …` timestamp, `Auto` polling (`15s`), and zero-CLS `Refresh` live in the unified Sidebar **`GatewaySyncDock`**.
 3. **Connected Devices (`Devices` view):**
    - Searchable, filterable table merging all connected Wi-Fi (`2.4G` / `5G`) and wired (`LAN`) clients with quiet monochrome band badges, SSID/LAN port info, and Wi-Fi signal strength (`RSSI`).
-   - Columns: **Device** (inline editable local nickname + router hostname), **Interface**, **IP Address** (1-click Copy), **MAC Address** (1-click Copy), and **Access** (`Blocked` badge + bordered **Block / Unblock** actions supporting both immediate **Wi-Fi Blacklist** and **Scheduled Blocking**).
+   - Columns: **Device** (inline editable local nickname + router hostname; `"Unknown Device"` indicates a client whose DHCP lease did not report a hostname—distinct from **Unknown-Device Alerts**), **Interface**, **IP Address** (1-click Copy), **MAC Address** (1-click Copy), and **Access** (`Blocked` badge + bordered **Block / Unblock** actions supporting both immediate **Wi-Fi Blacklist** and **Scheduled Blocking**).
    - **Local Device Nicknames:** Users assign friendly labels (e.g. `"Living Room TV"`) keyed by MAC address and persisted locally.
 4. **Wi-Fi Controls (`Wi-Fi` view — 3 tabs):**
    - **Networks:** Dedicated **2.4 GHz** and **5 GHz** cards (with collapsible secondary SSID slots and Band Steering note) to view/edit SSID, WPA2/WPA3 passphrase (verified `getEncode`/`setEncode` AES-256-CBC + RSA-2048 crypto, show/hide, copy), **Enable Network**, and **Hide SSID**, backed by dual client + Rust validation, a redacted diff confirmation modal, and a **100% local offline Wi-Fi QR Code** modal with PNG download.
@@ -30,7 +30,7 @@
    - **Router Hardware:** model, gateway, uptime, hardware/firmware, and masked-by-default serial reveal/copy.
    - **Session & Saved Credentials:** OS-aware **Forget Saved Credentials** and clean **Disconnect** (logs out of router).
    - **Admin Account Security:** Guided **Change Admin Password** (`accountMgr`) with verified AES-256-CBC + RSA-2048 encryption and automatic OS keychain sync.
-   - **Desktop Preferences:** **Appearance** (`Dark` / `Light` theme toggle), **Minimize to System Tray** (with live connected-device tray status), **Unknown-Device Alerts** (dismissible inline warning banner + native notification on unseen MACs), and **Reset known devices**.
+   - **Desktop Preferences:** **Appearance** (`Dark` / `Light` theme toggle), **Minimize to System Tray** (with live connected-device tray status), **Unknown-Device Alerts** (baselines all connected MACs on first load or after reset and alerts via a dismissible top-of-`<main>` banner—plus best-effort WebView `Notification` when permitted—only when a brand-new MAC joins on a subsequent poll; distinct from `"Unknown Device"` rows caused by missing DHCP hostnames, with true native OS toast notifications planned via `tauri-plugin-notification` in v1.1), and **Reset known devices**.
    - **Power Control:** Isolated **Reboot Router** action with confirmation dialog (supported on superadmin accounts; graceful privilege message on standard `admin`).
 
 ---
@@ -52,15 +52,17 @@
 
 ### Deferred — Planned for Later Releases
 
+- **Native OS Toast Notifications (`tauri-plugin-notification`)** for Unknown-Device Alerts (since WebView2 often blocks the Web `Notification` API)
+- **Privacy-First Opt-In Desktop Auto-Updates** (`tauri-plugin-updater` + `tauri-plugin-process` + minisign-signed GitHub Releases `latest.json`, strictly user-triggered or opt-in)
 - **Port Forwarding, DMZ & Firewall rule editor**
 - **DHCP static leases / LAN reservations**
-- **Multi-router adapters** beyond ZTE F670L (other ZTE / Huawei / FiberHome models — architecture is already adapter-ready)
+- **Multi-router adapters** beyond ZTE F670L (`v1.0` ships `ZteF670lAdapter`, while `RouterAdapter` isolates all protocol logic so v1.2 ZTE / Huawei / FiberHome adapters plug in without frontend changes)
 
 ---
 
 ## 3. v1.0 Acceptance Criteria
 
-1. Connects cleanly to a live **PLDT ZTE F670L** at `https://192.168.1.1` with zero browser certificate warnings, zero CORS errors, and strict RFC1918 + `.no_proxy()` LAN scoping.
+1. Connects cleanly to a live **PLDT ZTE F670L** at `https://192.168.1.1` (or custom RFC1918 private subnets such as `192.168.100.1`, `192.168.0.1`, `10.0.0.1`) with zero browser certificate warnings, zero CORS errors, and strict RFC1918 + `.no_proxy()` LAN scoping.
 2. Accurately lists active Wi-Fi (`2.4G` / `5G`) and wired (`LAN`) devices with IP, MAC, RSSI, and hostname, supporting instant search, band filtering, local nicknames, 1-click Copy IP/MAC, and unified Block/Unblock.
 3. Updating a 2.4 GHz or 5 GHz SSID/password decodes and re-encodes `KeyPassphrase` with verified firmware crypto, validates inputs, prompts for confirmation, applies cleanly, generates local offline QR codes, and handles temporary Wi-Fi reconnection gracefully.
 4. Managing WLAN MAC Filter policies/rules and Scheduled Parental Controls validates MAC addresses and schedules on both client and Rust, warns against whitelist/self-lockout, and syncs cleanly with the router.

@@ -6,7 +6,7 @@
 
 ## 1. Transport & TLS Characteristics
 
-- **Default Gateway:** `https://192.168.1.1` (port `443`)
+- **Default Gateway:** `https://192.168.1.1` (port `443`; configurable to any RFC1918 private subnet such as `192.168.100.1`, `192.168.0.1`, or `10.0.0.1` behind mesh or cascaded routers)
 - **Certificate:** Self-signed router certificate (triggers browser `Not secure` warning). Rust `reqwest` client accepts this self-signed cert **only** after verifying the target host is a private RFC1918 LAN IP (or loopback for local mock testing).
 - **Session Persistence:** Cookie-based (`SID` / session cookie managed automatically by `reqwest::cookie::Jar`) combined with a rotating CSRF/session token (`_sessionTOKEN`) and session temporary token (`_sessionTmpToken`) used for field encryption.
 - **Cache-Busting Query Parameter:** Almost all `GET` calls include `&_=<unix_timestamp_ms>`.

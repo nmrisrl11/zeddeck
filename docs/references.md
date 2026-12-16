@@ -13,13 +13,13 @@
 
 ## 2. Open-Source Technical References
 
-| Reference / Ecosystem                                                       | Stack               | What to Reference                                                                                                |
-| :-------------------------------------------------------------------------- | :------------------ | :--------------------------------------------------------------------------------------------------------------- |
-| **ZTE Home Assistant Trackers (e.g., `zte_tracker` / ZTE Lua XML clients)** | Python / HTTP + XML | Reference for ZTE `login_token`, `SHA256(password + token)`, `_sessionTOKEN` rotation, and `menuView`/`menuData` |
-| **Tauri v2 Official Docs** (`https://v2.tauri.app`)                         | Rust + Vite + React | `#[tauri::command]`, managed `State`, capabilities/permissions, system tray, and Windows NSIS/MSI bundling       |
-| **shadcn/ui (Vite + Tailwind v4)** (`https://ui.shadcn.com`)                | React + Radix UI    | Accessible desktop-grade `Table`, `Dialog`, `Tabs`, `Switch`, `Tooltip`, and CSS variable theming                |
-| **`keyring-rs`** (`https://github.com/hwchen/keyring-rs`)                   | Rust                | Native Windows Credential Manager integration for zero-plaintext router credential storage                       |
-| **`quick-xml`** (`https://github.com/tafia/quick-xml`)                      | Rust                | Fast, low-memory XML parsing for ZTE `status_lan_info_lua.lua` and `wlan_client_stat_lua.lua` payloads           |
+| Reference / Ecosystem                                                       | Stack               | What to Reference                                                                                                                             |
+| :-------------------------------------------------------------------------- | :------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| **ZTE Home Assistant Trackers (e.g., `zte_tracker` / ZTE Lua XML clients)** | Python / HTTP + XML | Reference for ZTE `login_token`, `SHA256(password + token)`, `_sessionTOKEN` rotation, and `menuView`/`menuData`                              |
+| **Tauri v2 Official Docs** (`https://v2.tauri.app`)                         | Rust + Vite + React | `#[tauri::command]`, managed `State`, capabilities/permissions, system tray, and Windows NSIS/MSI, macOS DMG, and Linux DEB/AppImage bundling |
+| **shadcn/ui (Vite + Tailwind v4)** (`https://ui.shadcn.com`)                | React + Radix UI    | Accessible desktop-grade `Table`, `Dialog`, `Tabs`, `Switch`, `Tooltip`, and CSS variable theming                                             |
+| **`keyring-rs`** (`https://github.com/hwchen/keyring-rs`)                   | Rust                | Cross-platform OS keychain integration (Windows Credential Manager, macOS Keychain, and Linux Secret Service) for zero-plaintext credentials  |
+| **`quick-xml`** (`https://github.com/tafia/quick-xml`)                      | Rust                | Fast, low-memory XML parsing for ZTE `status_lan_info_lua.lua` and `wlan_client_stat_lua.lua` payloads                                        |
 
 ---
 

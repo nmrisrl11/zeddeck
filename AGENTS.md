@@ -64,7 +64,8 @@ src/
 │   ├── project-links.tsx # Allowlisted Open Source (GitHub) & Buy me a coffee links
 │   ├── theme-toggle.tsx  # Dark / Light theme switcher (segmented, icon, button)
 │   ├── ui/               # 16 shadcn/ui (Radix) primitives ONLY — no business logic
-│   └── layout/           # Shared app chrome (AppShell, Sidebar, TopBar, StatusPill)
+│   └── layout/           # Shared app chrome (AppShell, Sidebar, GatewaySyncDock, TopBar, StatusPill)
+├── config/               # Centralized APP_CONFIG identity, defaults, compatibility metadata & allowlisted links (app.ts)
 ├── features/             # Domain modules grouped by responsibility
 │   ├── connect/          # 2-column split login, Quick Connect banner, keychain toggle
 │   ├── overview/         # Summary metric cards, Router Info, WAN/LAN telemetry, Router Power
@@ -90,7 +91,7 @@ src/
    - Each module, hook, and component should do **one job cleanly**. Separate data fetching/IPC orchestration (custom hooks / `src/lib/tauri-api.ts`) from pure formatting/validation (`src/lib/`) and presentational UI (`src/features/`).
    - If a component exceeds ~200–250 lines or mixes state management, validation, and complex JSX, extract focused sub-components or hooks.
 2. **DRY Without Over-Abstraction:**
-   - Maintain a single source of truth for router types (`src/types/router.ts`), validation rules (`src/lib/validators.ts`), IPC calls (`src/lib/tauri-api.ts`), and band/status display metadata.
+   - Maintain a single source of truth for app metadata & defaults (`src/config/app.ts` / `APP_CONFIG`), router types (`src/types/router.ts`), validation rules (`src/lib/validators.ts`), IPC calls (`src/lib/tauri-api.ts`), and band/status display metadata.
    - Avoid copy-pasting form validation, error-mapping, or copy-to-clipboard logic across views—extract small, composable utilities instead.
 3. **Strict TypeScript & Clean Control Flow:**
    - Never use `any` or suppress errors with `@ts-ignore` / `@ts-expect-error` (`oxlint` enforces `no-explicit-any` and `ban-ts-comment`).
@@ -125,6 +126,7 @@ src/
 3. **shadcn/ui (Radix UI) & Anti-AI-Slop Craft:**
    - Always compose installed `@/components/ui/*` primitives before building custom controls. After running `shadcn add`, verify `cn` imports point to `@/lib/utils` and Lucide imports use the `Icon` suffix.
    - Keep active states flat and crisp (`border-sidebar-border bg-sidebar-accent` in sidebar; `border-border bg-card shadow-2xs` in segmented controls), use neutral focus rings (never colored focus glows), use concentric border radii (`rounded-xl` + `p-1.5` → `rounded-lg`), and avoid rainbow metadata pills, decorative eyebrow pills, or drop-shadow clutter.
+   - Use `<Alert variant="caution">` / `<Alert variant="caution-destructive">` (`role="note"`, borderless left-accented notice bar separated by a hairline divider from interactive controls) for passive caution and lockout callouts, reserving `variant="warning"` / `variant="destructive"` (`role="alert"`) for active runtime errors and operational banners.
 4. **WCAG AA Accessibility & Motion:**
    - Maintain WCAG AA contrast (full `text-muted-foreground` or stronger—never sub-AA opacity modifiers on readable text).
    - Provide `aria-label` on icon-only buttons, pair status colors with text/badges, preserve keyboard navigation and visible focus rings, keep transitions crisp (`150–200ms` on explicit properties—never `transition-all`), and respect `prefers-reduced-motion`.

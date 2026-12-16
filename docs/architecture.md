@@ -44,7 +44,7 @@ ZedDeck uses a strict **local two-layer architecture** with zero external server
 │           - AES-256-CBC / RSA-2048 field crypto & Check header │
 │           - XML parser -> normalized domain structs            │
 └────────────────────────────┬───────────────────────────────────┘
-                             │  Local LAN HTTPS (192.168.1.1)
+                             │  Local LAN HTTPS (RFC1918, default 192.168.1.1)
 ┌────────────────────────────▼───────────────────────────────────┐
 │  PLDT ZTE F670L Router (Local Gateway)                         │
 └────────────────────────────────────────────────────────────────┘
@@ -116,6 +116,8 @@ zeddeck/
 │   │   ├── tokens.css              # @theme inline + Dark & Light neutral console tokens
 │   │   ├── base.css                # Base reset, color-scheme, selection, reduced-motion
 │   │   └── scrollbars.css          # Theme-aware desktop scrollbars
+│   ├── config/
+│   │   └── app.ts                  # Centralized APP_CONFIG identity, defaults, compatibility metadata & allowlisted links
 │   ├── types/
 │   │   └── router.ts               # Mirror of Rust IPC structs
 │   ├── hooks/
@@ -139,7 +141,7 @@ zeddeck/
 │   │   ├── theme-toggle.tsx        # Dark / Light segmented, icon & button theme switcher
 │   │   ├── brand/zeddeck-logo.tsx  # Custom ZedDeck ceramic pill brand mark
 │   │   ├── ui/                     # shadcn/ui (Radix) primitives ONLY (alert, badge, button, card, checkbox, dialog, input, label, progress, scroll-area, select, separator, switch, table, tabs, tooltip)
-│   │   └── layout/                 # Fixed h-dvh AppShell, grouped Sidebar (+ StatusPill dock), clean TopBar, pinned Footer
+│   │   └── layout/                 # Fixed h-dvh AppShell, grouped Sidebar (+ GatewaySyncDock), TopBar (+ ThemeToggle), pinned Footer
 │   └── features/
 │       ├── connect/                # 2-column split Login, hardware-console LAN schematic hero, Quick Connect, manual form
 │       ├── overview/               # Metric cards, Router Info/CPU/Mem, WAN/LAN telemetry, Router Power

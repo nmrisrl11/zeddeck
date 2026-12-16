@@ -28,8 +28,8 @@ Checking who is connected to your home network, blocking a device, or updating y
 - **Zero cloud backends** — no remote servers, no user accounts, no phoning home.
 - **Zero telemetry** — no analytics, crash uploads, or background tracking.
 - **Cross-platform native OS security** — optional saved passwords live exclusively in **Windows Credential Manager**, **macOS Keychain**, or **Linux Secret Service** via Cargo target-specific `keyring` features and are never exposed to the WebView, enforced under a strict local-only Tauri v2 CSP.
-- **Calm Dark & Light console themes** — neutral Carbon/Zinc dark mode by default with full crisp Light mode parity, persisted locally with zero flash on startup and synced across Login, Sidebar, and System preferences.
-- **Adapter-ready Rust core** — ZTE F670L protocol details are strictly isolated behind a shared `RouterAdapter` trait so future ZTE / ISP models can plug in cleanly.
+- **Calm Dark & Light console themes** — neutral Carbon/Zinc dark mode by default with full crisp Light mode parity, persisted locally with zero flash on startup and synced across Login, TopBar, and System preferences.
+- **Adapter-ready Rust core** — v1.0 ships `ZteF670lAdapter`, while the `RouterAdapter` trait isolates all protocol, crypto, and XML parsing so v1.2 ZTE/Huawei/FiberHome adapters plug in cleanly without frontend changes.
 
 ---
 
@@ -47,7 +47,7 @@ Checking who is connected to your home network, blocking a device, or updating y
 
 - **Fast Local Connection & Session Management**
   - Direct Rust HTTPS client with SHA-256 challenge-response authentication (`login_token` + `_sessionTOKEN` rotation).
-  - Strict **RFC1918 private-LAN validation** (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, `127.0.0.1`) with `.no_proxy()` proxy bypass and off-LAN redirects disabled before accepting the router's self-signed TLS certificate.
+  - Strict **RFC1918 private-LAN validation** (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, `127.0.0.1`) supporting custom private gateway subnets (e.g., `192.168.100.1`, `192.168.0.1`, `10.0.0.1` behind mesh or cascaded routers), with `.no_proxy()` proxy bypass and off-LAN redirects disabled before accepting the router's self-signed TLS certificate.
   - 2-column desktop Connect screen with a hardware-console LAN schematic, bare private-IP URL normalization, and optional 1-click **Saved Profile Quick Connect** backed by your native OS keychain.
   - Actionable error guidance for wrong credentials, unreachable gateway, or ZTE's single-admin-session lock.
   - Automatic session re-authentication on idle `SessionTimeout` and bounded best-effort logout on Disconnect or app close.
@@ -55,7 +55,7 @@ Checking who is connected to your home network, blocking a device, or updating y
   - Four click-through metric cards (**Total Connected**, **5 GHz**, **2.4 GHz**, **Wired LAN**) with `font-mono tabular-nums` counters.
   - Live **WAN / Internet Uplink** telemetry (Online/Offline status, IPv4/IPv6 with 1-click Copy, Gateway, DNS servers, WAN uptime) and **Ethernet Ports (`LAN1`–`LAN4`)** link speed, duplex, and RX/TX byte counters.
   - Router hardware summary (model, gateway, uptime, firmware/hardware versions, CPU/memory telemetry, and active wireless SSIDs).
-  - Visibility-aware background auto-refresh (`15s` interval) plus zero-CLS manual refresh.
+  - Visibility-aware background auto-refresh (`15s` interval), ticking `Updated …` readout, and zero-CLS manual refresh consolidated in the Sidebar `GatewaySyncDock` alongside the live gateway `StatusPill`.
 - **Connected Devices**
   - Real-time table merging wireless (`2.4G` / `5G`) and wired (`LAN`) clients with quiet monochrome band badges, SSID / LAN port info, and Wi-Fi signal strength (`RSSI`).
   - Instant debounced search across custom nickname, router hostname, IP address, and MAC address, plus segmented band filters (`All`, `5G`, `2.4G`, `LAN`).
@@ -70,7 +70,7 @@ Checking who is connected to your home network, blocking a device, or updating y
 - **System, Admin Security & Desktop Preferences**
   - Router hardware/firmware details with masked-by-default serial number reveal & copy.
   - **Change Router Admin Password** (`accountMgr`) using verified AES-256-CBC + RSA-2048 encryption, confirmation modal, and automatic OS keychain update when credentials are saved.
-  - **Desktop Preferences:** **Dark & Light Appearance** toggle (synced across Login, Sidebar, and System), cross-platform **Minimize to System Tray** with live status label (`ZedDeck — Connected (N devices)`), **Unknown-Device Alerts** (dismissible inline alert banner + native WebView notifications when an unseen MAC joins), and 1-click **Reset known devices** re-baselining.
+  - **Desktop Preferences:** **Dark & Light Appearance** toggle (synced across Login, TopBar, and System), cross-platform **Minimize to System Tray** with live status label (`ZedDeck — Connected (N devices)`), **Unknown-Device Alerts** (baselines connected MACs on first load and displays a dismissible top-of-`<main>` banner when a brand-new MAC joins on a subsequent poll—distinct from `"Unknown Device"` rows caused by missing DHCP hostnames), and 1-click **Reset known devices** re-baselining.
   - OS-aware keychain controls (**Forget Saved Credentials** in Windows Credential Manager, macOS Keychain, or Linux Keyring), clean **Disconnect**, and **Reboot Router**.
 
 ---
@@ -92,8 +92,10 @@ Checking who is connected to your home network, blocking a device, or updating y
 
 ### Deferred — Planned for Later Releases
 
-- **Port Forwarding, DMZ & Firewall Rule Editor**
-- **Multi-Router Adapters** (additional ZTE, Huawei, and FiberHome models)
+- **Native OS Toast Notifications (`tauri-plugin-notification`)** for Unknown-Device Alerts across Windows, macOS, and Linux (v1.1)
+- **Privacy-First Opt-In Desktop Auto-Updates** (`tauri-plugin-updater` + `tauri-plugin-process` + minisign-signed GitHub Releases `latest.json`, strictly user-triggered or opt-in)
+- **Port Forwarding, DMZ, Firewall Rule Editor & DHCP Static Leases**
+- **Multi-Router Adapters (v1.2):** v1.0 ships `ZteF670lAdapter`, while `RouterAdapter` isolates all protocol logic so additional ZTE, Huawei, and FiberHome adapters plug in without frontend changes
 
 ---
 
@@ -121,7 +123,7 @@ Rust Backend (src-tauri/)
   ├── RFC1918 TLS Guard, Validators & OS Keychain Wrapper (security.rs)
   └── RouterAdapter Trait (adapters/mod.rs)
         └── ZteF670lAdapter (adapters/zte_f670l/{mod,auth,controls,crypto,xml}.rs)
-              │  Direct LAN HTTPS (192.168.1.1)
+              │  Direct LAN HTTPS (RFC1918, default 192.168.1.1)
 Local ZTE F670L Router
 ```
 
@@ -185,23 +187,23 @@ cargo clippy --all-targets -- -D warnings
 
 Full architecture, protocol, design, and security blueprints live in [`docs/`](docs/):
 
-| Document                                                   | Description                                                                                         |
-| :--------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
-| [docs/brand.md](docs/brand.md)                             | Brand identity, product voice, microcopy, and open-source trademark guidelines                      |
-| [docs/design-system.md](docs/design-system.md)             | Neutral Dark & Light console palette, semantic tokens, typography, and desktop craft rules          |
-| [docs/architecture.md](docs/architecture.md)               | Tauri v2 two-layer architecture, `RouterAdapter` trait, IPC commands, and folder structure          |
-| [docs/zte-protocol.md](docs/zte-protocol.md)               | Live-verified ZTE F670L HTTP/XML protocol, `getEncode`/`setEncode` crypto, and full control schemas |
-| [docs/security.md](docs/security.md)                       | Zero-cloud privacy guarantees, RFC1918 TLS scoping, cross-platform OS keychain, and mutation guards |
-| [docs/mvp.md](docs/mvp.md)                                 | v1.0 MVP user flows, supported vs. deferred scope boundaries, and acceptance criteria               |
-| [docs/implementation-plan.md](docs/implementation-plan.md) | Phased engineering checklist (Phases 0–6)                                                           |
-| [docs/roadmap.md](docs/roadmap.md)                         | Post-v1.0 roadmap (firewall/DMZ rule editor, multi-router ZTE/Huawei/FiberHome adapters)            |
-| [docs/references.md](docs/references.md)                   | Open-source ZTE protocol references, Tauri v2 patterns, and desktop UX inspirations                 |
+| Document                                                   | Description                                                                                                           |
+| :--------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
+| [docs/brand.md](docs/brand.md)                             | Brand identity, product voice, microcopy, and open-source trademark guidelines                                        |
+| [docs/design-system.md](docs/design-system.md)             | Neutral Dark & Light console palette, semantic tokens, typography, and desktop craft rules                            |
+| [docs/architecture.md](docs/architecture.md)               | Tauri v2 two-layer architecture, `RouterAdapter` trait, IPC commands, and folder structure                            |
+| [docs/zte-protocol.md](docs/zte-protocol.md)               | Live-verified ZTE F670L HTTP/XML protocol, `getEncode`/`setEncode` crypto, and full control schemas                   |
+| [docs/security.md](docs/security.md)                       | Zero-cloud privacy guarantees, RFC1918 TLS scoping, cross-platform OS keychain, and mutation guards                   |
+| [docs/mvp.md](docs/mvp.md)                                 | v1.0 MVP user flows, supported vs. deferred scope boundaries, and acceptance criteria                                 |
+| [docs/implementation-plan.md](docs/implementation-plan.md) | Phased engineering checklist (Phases 0–6)                                                                             |
+| [docs/roadmap.md](docs/roadmap.md)                         | Post-v1.0 roadmap (native OS toasts, opt-in signed updater, firewall/DMZ, multi-router ZTE/Huawei/FiberHome adapters) |
+| [docs/references.md](docs/references.md)                   | Open-source ZTE protocol references, Tauri v2 patterns, and desktop UX inspirations                                   |
 
 ---
 
 ## Compatibility & Trademark Notice
 
-- **Supported Router (v1.0):** ZTE F670L (tested on PLDT Fibr firmware, `https://192.168.1.1`).
+- **Supported Router (v1.0):** ZTE F670L via `ZteF670lAdapter` (tested on PLDT Fibr firmware at `https://192.168.1.1`; supports custom RFC1918 private gateway subnets such as `192.168.100.1`, `192.168.0.1`, or `10.0.0.1` behind mesh/cascaded routers). Additional ZTE, Huawei, and FiberHome adapters plug into `RouterAdapter` in v1.2 without frontend changes.
 - **Account Privileges:** Standard PLDT `admin` accounts support live device monitoring, WAN/LAN telemetry, Wi-Fi & radio/advanced controls, nearby Wi-Fi scanning, WLAN MAC filtering, Parental Controls, and admin password changes; PLDT restricts remote **Device Reboot** to superadmin accounts (`adminpldt`), which ZedDeck handles gracefully.
 - **Disclaimer:** ZedDeck is an independent, unofficial open-source project. It is **not affiliated with, endorsed by, or sponsored by ZTE Corporation or PLDT**. All product names and trademarks belong to their respective owners.
 

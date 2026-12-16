@@ -8,8 +8,8 @@
 
 - **Default Mode:** Dark (`#09090b` Carbon/Zinc console), with 1-click switching to Light (`#f8f8fa` Paper/Zinc console).
 - **Anti-FOUC Initialization (`index.html`):** An inline `<head>` script resolves `localStorage["zeddeck.theme.v1"]` before first paint and sets `html.dark` / `html.light`, `data-theme`, `color-scheme`, and `<meta name="color-scheme">`.
-- **Reactive State (`src/hooks/use-theme.ts`):** `useTheme()` uses `useSyncExternalStore` + `storage` events so Login, Sidebar, and System Appearance stay synchronized instantaneously.
-- **Theme Switcher (`src/components/theme-toggle.tsx`):** `<ThemeToggle variant="segmented" | "icon" | "button" />` — rendered as a crisp `Dark` / `Light` segmented control (`role="group"`, `aria-label="Theme"`, `aria-pressed`) in the Login header, Sidebar dock, and System **Appearance** row.
+- **Reactive State (`src/hooks/use-theme.ts`):** `useTheme()` uses `useSyncExternalStore` + `storage` events so Login, TopBar, and System Appearance stay synchronized instantaneously.
+- **Theme Switcher (`src/components/theme-toggle.tsx`):** `<ThemeToggle variant="segmented" | "icon" | "button" />` — rendered as a crisp `Dark` / `Light` segmented control (`role="group"`, `aria-label="Theme"`, `aria-pressed`) anchored in the top-right `h-14` header on both Login and dashboard `TopBar`, and in the System **Appearance** row.
 
 ---
 
@@ -69,9 +69,9 @@ Always apply `tabular-nums` to numeric counters, IPs, signal strength, and times
   - Right column: independently scrollable auth workspace with top-right `<ThemeToggle variant="segmented" size="sm" />`, optional `SavedProfileBanner` (**Quick Connect** + `destructive-outline` **Forget**), and manual `ConnectForm` (**Sign in to Router**).
 - **App Shell Structure (`src/components/layout/app-shell.tsx`):**
   - Fixed `h-dvh` desktop frame with zero window-level scroll jitter.
-  - **Left Sidebar (`220px` fixed):** Brand mark (`ZedDeck`), grouped navigation (`Monitor`: Overview, Devices; `Network`: Wi-Fi, Access Control; `System`: System) with quiet right-aligned `font-mono tabular-nums` counters, and a bottom dock consolidating the quiet live gateway status readout (`StatusPill` with `role="status"`, semantic dot, gateway IP, and `Connected` / `Syncing…` / `Sync issue`), `<ThemeToggle variant="segmented" size="sm" />`, and `Disconnect`.
+  - **Left Sidebar (`224px` fixed):** Brand mark (`ZedDeck`), grouped navigation (`Monitor`: Overview, Devices; `Network`: Wi-Fi, Access Control; `System`: System) with quiet right-aligned `font-mono tabular-nums` counters, and a bottom dock consolidating the unified `GatewaySyncDock` card (`src/components/layout/gateway-sync-dock.tsx` composing `StatusPill` with `role="status"`, semantic dot, gateway IP, and `Connected` / `Syncing…` / `Sync issue`; ticking `Updated …` timestamp leaf refreshed every 10s; `Auto` polling switch with tooltip; and `Refresh` button) above `Disconnect`.
   - **Main Content Column (`flex-1 flex-col min-w-0`):**
-    - `TopBar` (`shrink-0`): decluttered left side showing strictly the `<h1>` view title; right side shows quiet `Updated …` / `Syncing…` timestamp, `Auto` polling switch, and `Refresh` button.
+    - `TopBar` (`h-14`, `shrink-0`): decluttered left side showing strictly the `<h1>` view title; right side anchored with `<ThemeToggle variant="segmented" size="sm" />` in the exact same top-right position as the Login header (`h-14`, `px-6`).
     - Scrollable `<main>` inside Radix `ScrollArea` (`min-h-0 flex-1`).
     - Persistent `<footer>` (`shrink-0 border-t`) pinned to the bottom edge on every screen (`Open-source local tool for ZTE F670L routers. Not affiliated with ZTE Corporation or PLDT.` + `100% Local` + `ProjectLinks`: `Open Source` GitHub link and understated `Buy me a coffee` CTA).
 - **Concentric Border Radii:**
@@ -85,7 +85,7 @@ Always apply `tabular-nums` to numeric counters, IPs, signal strength, and times
 1. **Restrained monochrome craft:** High-contrast monochrome primary CTAs, monochrome `text-muted-foreground` section icons, zero rainbow color-coding, zero decorative eyebrow pills, and zero heavy drop shadows.
 2. **Clear visual hierarchy between buttons and badges:**
    - Read-only metadata uses flat `Badge` (`default`, `secondary`, `outline`, `status`, `warning`, `destructive`).
-   - Interactive table/utility destructive actions (`Block`, `Forget`, `Disconnect`, `Reboot Router` trigger) use `Button variant="destructive-outline"` (calm bordered surface at rest, rose tint on hover); final destructive modal confirmations use solid `Button variant="destructive"`.
+   - Interactive table/utility destructive actions (`Block`, `Forget`, `Disconnect`, Overview's `Reboot Router` strip trigger) use `Button variant="destructive-outline"` (calm bordered surface at rest, rose tint on hover); final destructive confirmations (and System's isolated **Power Control** card trigger) use solid `Button variant="destructive"`.
 3. **Flat elevated active states:** Active sidebar items use `border-sidebar-border bg-sidebar-accent text-sidebar-accent-foreground`; segmented controls use recessed `bg-muted` tracks with `bg-card border-border shadow-2xs` active segments.
 4. **Neutral focus rings:** Inputs and interactive controls use neutral `ring-ring/60` or `border-foreground/40 ring-2 ring-foreground/12` — never colored focus glows.
 5. **Real `shadcn/ui` primitives:** Compose all 16 `@/components/ui/*` primitives (`Alert`, `Badge`, `Button`, `Card`, `Checkbox`, `Dialog`, `Input`, `Label`, `Progress`, `ScrollArea`, `Select`, `Separator`, `Switch`, `Table`, `Tabs`, `Tooltip`) backed by Radix UI for accessible keyboard focus, Escape-to-close, and ARIA roles (zero raw native `<select>` or `<input type="time">` controls).
@@ -93,3 +93,4 @@ Always apply `tabular-nums` to numeric counters, IPs, signal strength, and times
 7. **Crisp, purposeful motion:** `150–200ms` transitions using `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`) on explicit properties (`transition-[color,background-color,border-color,transform]`) — never `transition-all`. Include subtle press feedback (`active:scale-[0.97]`) with `motion-reduce:active:scale-100` and respect `prefers-reduced-motion`.
 8. **Zero-CLS refresh feedback:** Refreshing router data spins `RefreshCwIcon` in place without shifting layout or unmounting existing rows.
 9. **Calm, low-noise form validation & auto-formatting:** MAC inputs auto-format to uppercase `AA:BB:CC:DD:EE:FF` with subtle `font-mono tabular-nums` counters (`N/12 hex`, `N/32B`, `N / 63`), `aria-invalid`, and `role="alert"` inline feedback shown only once touched/dirty/submitted—never screaming red on initial dialog open.
+10. **Unified passive caution & lockout callouts:** Passive guidance and lockout notices (Wi-Fi save/QR/radio disconnect notes, WLAN MAC whitelist/parental self-lockout warnings, System reboot impact note) use `<Alert variant="caution">` or `<Alert variant="caution-destructive">` (`role="note"` by default, borderless left-accented `rounded-r-md border-l-2` notice bar separated by a hairline divider from interactive controls). Reserve boxed `<Alert variant="warning">` and `<Alert variant="destructive">` (`role="alert"`) for active runtime errors and live operational banners such as Unknown-Device Alerts.

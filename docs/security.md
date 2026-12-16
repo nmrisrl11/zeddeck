@@ -20,7 +20,7 @@
 
 ## 2. LAN Gateway, Self-Signed TLS & Proxy Guardrails
 
-Because the ZTE F670L serves its admin panel over `https://192.168.1.1` with a self-signed certificate, ZedDeck connects to it **safely**:
+Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certificate (defaulting to `https://192.168.1.1`, though even the same router model frequently lives on non-default private subnets such as `192.168.100.1`, `192.168.0.1`, or `10.0.0.1` behind mesh or cascaded routers), ZedDeck connects to custom private gateways **safely**:
 
 1. **Strict Private-IP Validation (`src-tauri/src/security.rs`):**
    - Before allowing `danger_accept_invalid_certs(true)` on a `reqwest::Client`, `validate_gateway_url` parses the user-provided gateway URL and verifies the host is an **RFC1918 private IPv4 address** (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`) or `127.0.0.1` (for local mock testing).
@@ -44,7 +44,8 @@ Because the ZTE F670L serves its admin panel over `https://192.168.1.1` with a s
   - Non-sensitive WebView `localStorage` keys:
     - `zeddeck.theme.v1` — `"dark" | "light"` UI theme preference (`src/hooks/use-theme.ts` & `index.html`).
     - `zeddeck.deviceLabels.v1` — custom local device nicknames keyed by MAC address (`src/lib/device-labels.ts`).
-    - Desktop preference flags (minimize-to-tray, unknown-device alert toggle, and known-MAC baseline).
+    - `zeddeck.knownMacs.v1` — non-sensitive baseline of seen MAC addresses for Unknown-Device Alerts (`src/hooks/use-unknown-device-alerts.ts`).
+    - `zeddeck.pref.minimizeToTray.v1` & `zeddeck.pref.unknownDeviceAlerts.v1` — local desktop preference toggles (`src/stores/router-store.ts`).
 - **Never store or expose secrets in the frontend:**
   - Never write the router password to `localStorage`, `sessionStorage`, or plaintext JSON.
   - When auto-connecting via saved credentials, the frontend calls `invoke("connect_saved_router")`—Rust reads the password from the OS keychain directly and **never returns the password back to the WebView**.
@@ -75,3 +76,13 @@ Changing router settings can temporarily disconnect or lock out the user's own d
    - If the user saves new Wi-Fi settings while connected over Wi-Fi, the router may drop the HTTP response mid-flight as it restarts the radio. Handle connection-reset after a valid Wi-Fi apply gracefully (_"Settings sent—reconnecting to router..."_).
 6. **Clean Logout on Exit:**
    - Attempt a bounded best-effort router logout (`2s` timeout) when the user clicks **Disconnect**, selects **Quit ZedDeck** from the system tray, or exits ZedDeck (`RunEvent::Exit`) so the F670L's single admin session slot isn't left locked.
+
+---
+
+## 5. Planned Privacy-First Desktop Auto-Updates (Post-v1.0 Contract)
+
+v1.0 ships with zero outbound update checks. When in-app desktop updates are added in `v1.0.x` / `v1.1` (paired with Phase 3 signed bundles in [docs/roadmap.md](roadmap.md)), they must uphold ZedDeck's local-first privacy guarantees:
+
+- **Explicit Consent Only (Zero Surprise Phoning Home):** Update checks use `tauri-plugin-updater` + `tauri-plugin-process` strictly when **user-triggered ("Check for updates")** or behind an explicit **opt-in** preference—never silent background polling on launch by default.
+- **Minisign Cryptographic Verification:** Releases publish a minisign-signed GitHub Releases `latest.json` manifest and signed platform bundles; the Rust updater verifies the embedded public key signature before extracting or installing any update.
+- **Zero Router or User Telemetry:** Update requests fetch only the static release manifest from GitHub Releases and never transmit router IPs, device inventories, credentials, or unique machine identifiers.
