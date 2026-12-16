@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
 	connectViaManualForm,
+	connectViaSavedProfile,
 	getInvocationsByCommand,
 	installMockTauri,
 } from "./fixtures/mock-tauri";
@@ -154,10 +155,7 @@ test.describe("Wi-Fi management and System flows", () => {
 		});
 		await page.goto("/");
 
-		await page
-			.getByRole("region", { name: "Saved router profile" })
-			.getByRole("button", { name: /^Connect$/ })
-			.click();
+		await connectViaSavedProfile(page);
 		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
 
 		await page
@@ -171,6 +169,24 @@ test.describe("Wi-Fi management and System flows", () => {
 		await expect(page.getByText("ZTEGC0001234")).toBeVisible();
 		await page.getByRole("button", { name: "Hide serial number" }).click();
 		await expect(page.getByText("••••••••1234")).toBeVisible();
+
+		// Verify Open Source & Buy me a coffee links in System Hardware card
+		const mainArea = page.getByRole("main");
+		const sysGithubLink = mainArea.getByRole("link", { name: "Open source on GitHub" });
+		const sysSupportLink = mainArea.getByRole("link", { name: "Buy me a coffee" });
+		await expect(sysGithubLink).toHaveAttribute("href", "https://github.com/nmrisrl11/zeddeck");
+		await expect(sysGithubLink).toHaveAttribute("target", "_blank");
+		await expect(sysGithubLink).toHaveAttribute("rel", "noopener noreferrer");
+		await expect(sysSupportLink).toHaveAttribute("href", "https://buymeacoffee.com/nmrisrl11");
+		await expect(sysSupportLink).toHaveAttribute("target", "_blank");
+		await expect(sysSupportLink).toHaveAttribute("rel", "noopener noreferrer");
+
+		await sysGithubLink.click();
+		await sysSupportLink.click();
+		expect(await getInvocationsByCommand(page, "open_project_link")).toEqual([
+			{ command: "open_project_link", args: { target: "github" } },
+			{ command: "open_project_link", args: { target: "support" } },
+		]);
 
 		const currentPw = page.getByLabel("Current Password", { exact: true });
 		const newPw = page.getByLabel("New Password", { exact: true });

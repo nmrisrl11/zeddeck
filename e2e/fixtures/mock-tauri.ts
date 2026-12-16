@@ -379,7 +379,7 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 }
 
 /**
- * Injects a stateful mock `window.__TAURI_INTERNALS__` bridge supporting all 26
+ * Injects a stateful mock `window.__TAURI_INTERNALS__` bridge supporting all 27
  * ZedDeck IPC commands and records every command invocation for assertions.
  */
 export async function installMockTauri(page: Page, options: MockTauriOptions = {}): Promise<void> {
@@ -681,6 +681,9 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 					state.trayStatus = String(args.label ?? "");
 					return undefined;
 
+				case "open_project_link":
+					return undefined;
+
 				default:
 					throw { code: "httpError", message: `Unhandled mock Tauri command: ${cmd}` };
 			}
@@ -737,5 +740,12 @@ export async function connectViaManualForm(
 	if (options.save) {
 		await page.getByRole("checkbox").check();
 	}
-	await page.getByRole("button", { name: /^Connect$/ }).click();
+	await page.getByRole("button", { name: /^Sign in to Router$/ }).click();
+}
+
+export async function connectViaSavedProfile(page: Page): Promise<void> {
+	await page
+		.getByRole("region", { name: "Saved router profile" })
+		.getByRole("button", { name: /Quick Connect/ })
+		.click();
 }

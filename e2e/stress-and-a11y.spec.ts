@@ -282,12 +282,18 @@ async function assertLayoutAndA11yInvariants(page: Page, screenLabel: string): P
 		const bodyText = document.body.innerText;
 		const hasBadLiteral = /\bNaN\b|\bundefined\b/.test(bodyText);
 
+		const footerEl = document.querySelector<HTMLElement>("footer");
+		const footerPinned = footerEl
+			? Math.abs(footerEl.getBoundingClientRect().bottom - window.innerHeight) <= 2
+			: true;
+
 		return {
 			viewportOverflow,
 			scrollWidth: document.documentElement.scrollWidth,
 			innerWidth: window.innerWidth,
 			headerOverflow,
 			mainOverflow,
+			footerPinned,
 			h1Count: visibleHeadings.filter((level) => level === 1).length,
 			skippedHeading,
 			unlabeledButtons,
@@ -302,6 +308,9 @@ async function assertLayoutAndA11yInvariants(page: Page, screenLabel: string): P
 	expect(result.headerOverflow, `${screenLabel}: top header overflowed`).toBe(false);
 	expect(result.mainOverflow, `${screenLabel}: main container exceeded ScrollArea viewport`).toBe(
 		false,
+	);
+	expect(result.footerPinned, `${screenLabel}: persistent footer was not pinned to bottom`).toBe(
+		true,
 	);
 	expect(result.h1Count, `${screenLabel}: expected exactly one visible h1`).toBe(1);
 	expect(result.skippedHeading, `${screenLabel}: skipped heading level`).toBeNull();
@@ -359,25 +368,25 @@ test.describe("Worst-case UI stress testing & accessibility", () => {
 			name: "Nickname for android-dhcpcd-8f3c9a2b4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a",
 		});
 		await expect(nicknameInput).toBeFocused();
-		await nicknameInput.fill("👩🏽‍💻 Đặng Thị Ngọc Hân — Workstation");
+		await nicknameInput.fill("👩🏽‍💻 Đặng Thị Ngọc Hân — Pro");
 		await nicknameInput.press("Enter");
-		await expect(page.getByText("👩🏽‍💻 Đặng Thị Ngọc Hân — Workstation")).toBeVisible();
+		await expect(page.getByText("👩🏽‍💻 Đặng Thị Ngọc Hân — Pro")).toBeVisible();
 		await expect(
 			page.getByRole("button", {
-				name: "Edit nickname for 👩🏽‍💻 Đặng Thị Ngọc Hân — Workstation",
+				name: "Edit nickname for 👩🏽‍💻 Đặng Thị Ngọc Hân — Pro",
 			}),
 		).toBeFocused();
 
 		// Test Escape cancels editing and restores focus
 		await page
-			.getByRole("button", { name: "Edit nickname for 👩🏽‍💻 Đặng Thị Ngọc Hân — Workstation" })
+			.getByRole("button", { name: "Edit nickname for 👩🏽‍💻 Đặng Thị Ngọc Hân — Pro" })
 			.click();
 		await nicknameInput.fill("ShouldNotSave");
 		await nicknameInput.press("Escape");
 		await expect(page.getByText("ShouldNotSave")).toBeHidden();
 		await expect(
 			page.getByRole("button", {
-				name: "Edit nickname for 👩🏽‍💻 Đặng Thị Ngọc Hân — Workstation",
+				name: "Edit nickname for 👩🏽‍💻 Đặng Thị Ngọc Hân — Pro",
 			}),
 		).toBeFocused();
 
@@ -506,5 +515,35 @@ test.describe("Worst-case UI stress testing & accessibility", () => {
 
 		await nav.getByRole("button", { name: /System/ }).click();
 		await assertLayoutAndA11yInvariants(page, "Empty System");
+	});
+
+	test("holds layout, pinned footer, and accessibility invariants in Light mode at 900x620 across all views", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 900, height: 620 });
+		await installMockTauri(page);
+		await page.goto("/");
+
+		await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Light" }).click();
+		await expect(page.locator("html")).toHaveClass(/\blight\b/);
+		await assertLayoutAndA11yInvariants(page, "Light Connect");
+
+		await connectViaManualForm(page);
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+		await assertLayoutAndA11yInvariants(page, "Light Overview");
+
+		const nav = page.getByRole("navigation", { name: "Primary navigation" });
+
+		await nav.getByRole("button", { name: /Devices/ }).click();
+		await assertLayoutAndA11yInvariants(page, "Light Devices");
+
+		await nav.getByRole("button", { name: /Wi-Fi/ }).click();
+		await assertLayoutAndA11yInvariants(page, "Light Wi-Fi");
+
+		await nav.getByRole("button", { name: /Access Control/ }).click();
+		await assertLayoutAndA11yInvariants(page, "Light Access Control");
+
+		await nav.getByRole("button", { name: /System/ }).click();
+		await assertLayoutAndA11yInvariants(page, "Light System");
 	});
 });

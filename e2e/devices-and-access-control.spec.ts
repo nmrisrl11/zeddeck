@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
 	connectViaManualForm,
+	connectViaSavedProfile,
 	getInvocationsByCommand,
 	installMockTauri,
 } from "./fixtures/mock-tauri";
@@ -19,10 +20,7 @@ test.describe("Connected Devices and Access Control flows", () => {
 		});
 		await page.goto("/");
 
-		await page
-			.getByRole("region", { name: "Saved router profile" })
-			.getByRole("button", { name: /^Connect$/ })
-			.click();
+		await connectViaSavedProfile(page);
 		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
 
 		const primaryNav = page.getByRole("navigation", { name: "Primary navigation" });
@@ -78,10 +76,7 @@ test.describe("Connected Devices and Access Control flows", () => {
 		await expect(page.getByText("studio-laptop")).toBeVisible();
 
 		await page.reload();
-		await page
-			.getByRole("region", { name: "Saved router profile" })
-			.getByRole("button", { name: /^Connect$/ })
-			.click();
+		await connectViaSavedProfile(page);
 		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
 		await primaryNav.getByRole("button", { name: /Devices/ }).click();
 
@@ -177,9 +172,12 @@ test.describe("Connected Devices and Access Control flows", () => {
 		await page.getByRole("button", { name: "Add MAC Rule" }).click();
 		const addMacDialog = page.getByRole("dialog");
 		await expect(addMacDialog).toContainText("Add Wi-Fi MAC Rule");
+		await expect(addMacDialog.getByRole("alert")).toHaveCount(0);
 		await addMacDialog.getByLabel("Rule Name").fill("PlayStation");
 		await addMacDialog.getByLabel("Device MAC Address").fill("02:00:00:00:00:77");
-		await expect(addMacDialog.getByLabel("Target Wi-Fi SSID")).toHaveValue("__both_primary__");
+		await expect(addMacDialog.getByRole("combobox", { name: "Target Wi-Fi SSID" })).toContainText(
+			"Both primary bands (2.4G SSID1 + 5G SSID5)",
+		);
 		await addMacDialog.getByRole("button", { name: "Add MAC Rule" }).click();
 		await expect(addMacDialog).toBeHidden();
 
@@ -263,5 +261,212 @@ test.describe("Connected Devices and Access Control flows", () => {
 
 		const deleteSchedCalls = await getInvocationsByCommand(page, "delete_parental_control");
 		expect(deleteSchedCalls).toHaveLength(1);
+	});
+
+	test("auto-formats MAC addresses and enforces min/max/character validation in Access Control dialogs", async ({
+		page,
+	}) => {
+		await installMockTauri(page);
+		await page.goto("/");
+
+		await connectViaManualForm(page);
+		await expect(
+			page.getByRole("complementary", { name: "Router navigation" }).getByRole("status"),
+		).toContainText("Connected");
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /Access Control/ })
+			.click();
+
+		// 1. Wi-Fi MAC Rule dialog: auto-formatting, byte clamping, and validation
+		await page.getByRole("button", { name: "Add MAC Rule" }).click();
+		const macDialog = page.getByRole("dialog");
+		await expect(macDialog).toContainText("Add Wi-Fi MAC Rule");
+
+		const macInput = macDialog.getByLabel("Device MAC Address");
+		const nameInput = macDialog.getByLabel("Rule Name");
+
+		// Lowercase unformatted hex -> AA:BB:CC:DD:EE:FF
+		await macInput.fill("aabbccddeeff");
+		await expect(macInput).toHaveValue("AA:BB:CC:DD:EE:FF");
+		await expect(macDialog.getByText("12/12 hex")).toBeVisible();
+
+		// Hyphenated lowercase hex -> AA:BB:CC:DD:EE:FF
+		await macInput.fill("aa-bb-cc-dd-ee-ff");
+		await expect(macInput).toHaveValue("AA:BB:CC:DD:EE:FF");
+		await expect(macDialog.getByText("12/12 hex")).toBeVisible();
+
+		// Typing invalid non-hex characters ignores them and auto-formats cleanly
+		await macInput.fill("");
+		await macInput.pressSequentially("aa-bb-zz-cc-dd-ee-ff");
+		await expect(macInput).toHaveValue("AA:BB:CC:DD:EE:FF");
+		await expect(macDialog.getByText("12/12 hex")).toBeVisible();
+
+		// Pasting padded/noisy MAC >17 chars formats cleanly without dropping trailing octets
+		await macInput.fill("");
+		await macInput.evaluate((el) => {
+			const dt = new DataTransfer();
+			dt.setData("text/plain", "  11-22-33-44-55-66  ");
+			el.dispatchEvent(
+				new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+			);
+		});
+		await expect(macInput).toHaveValue("11:22:33:44:55:66");
+		await expect(macDialog.getByText("12/12 hex")).toBeVisible();
+
+		// All-zero MAC shows actionable validation error immediately
+		await macInput.fill("000000000000");
+		await expect(macInput).toHaveValue("00:00:00:00:00:00");
+		await expect(macInput).toHaveAttribute("aria-invalid", "true");
+		await expect(macDialog.getByRole("alert")).toContainText(/all-zero|valid unicast|00:00/i);
+
+		// Incomplete MAC shows actionable length validation on blur
+		await macInput.fill("aabb");
+		await expect(macInput).toHaveValue("AA:BB");
+		await expect(macDialog.getByText("4/12 hex")).toBeVisible();
+		await macInput.blur();
+		await expect(macInput).toHaveAttribute("aria-invalid", "true");
+		await expect(macDialog.getByRole("alert")).toContainText(/12 hex|AA:BB:CC:DD:EE:FF/i);
+
+		// Rule Name enforces 32 UTF-8 byte cap and displays byte counter
+		await nameInput.fill("A".repeat(40));
+		await expect(nameInput).toHaveValue("A".repeat(32));
+		await expect(macDialog.getByText("32/32B")).toBeVisible();
+
+		await page.keyboard.press("Escape");
+		await expect(macDialog).toBeHidden();
+
+		// 2. Scheduled Blocking dialog: MAC auto-formatting + custom schedule validation
+		await page.getByRole("tab", { name: /Scheduled Blocking/ }).click();
+		await page.getByRole("button", { name: "Add Schedule" }).click();
+		const schedDialog = page.getByRole("dialog");
+		await expect(schedDialog).toContainText("Add Access Control Rule");
+
+		const schedMacInput = schedDialog.getByLabel("Device MAC Address");
+		await schedMacInput.fill("aa-bb-cc-dd-ee-ff");
+		await expect(schedMacInput).toHaveValue("AA:BB:CC:DD:EE:FF");
+		await expect(schedDialog.getByText("12/12 hex")).toBeVisible();
+
+		// Broadcast MAC rejected with inline alert
+		await schedMacInput.fill("ffffffffffff");
+		await expect(schedMacInput).toHaveValue("FF:FF:FF:FF:FF:FF");
+		await expect(schedMacInput).toHaveAttribute("aria-invalid", "true");
+		await expect(schedDialog.getByRole("alert")).toContainText(/broadcast|FF:FF/i);
+
+		await page.keyboard.press("Escape");
+		await expect(schedDialog).toBeHidden();
+	});
+
+	test("uses shadcn Radix Select in Wi-Fi MAC Rule and Custom Hours time pickers with calm initial state", async ({
+		page,
+	}) => {
+		await installMockTauri(page);
+		await page.goto("/");
+
+		await connectViaManualForm(page);
+		await expect(
+			page.getByRole("complementary", { name: "Router navigation" }).getByRole("status"),
+		).toContainText("Connected");
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /Access Control/ })
+			.click();
+
+		// 1. Add Wi-Fi MAC Rule starts calm (no premature errors) and uses Radix Select
+		await page.getByRole("button", { name: "Add MAC Rule" }).click();
+		const macDialog = page.getByRole("dialog");
+		await expect(macDialog).toContainText("Add Wi-Fi MAC Rule");
+
+		const ruleNameInput = macDialog.getByLabel("Rule Name");
+		const macInput = macDialog.getByLabel("Device MAC Address");
+		const ssidTrigger = macDialog.getByRole("combobox", { name: "Target Wi-Fi SSID" });
+
+		await expect(macDialog.getByRole("alert")).toHaveCount(0);
+		await expect(ruleNameInput).toHaveAttribute("aria-invalid", "false");
+		await expect(macInput).toHaveAttribute("aria-invalid", "false");
+		await expect(ssidTrigger).toContainText("Both primary bands (2.4G SSID1 + 5G SSID5)");
+
+		// Opening Target Wi-Fi SSID without typing in Rule Name / MAC stays calm (zero red alerts)
+		await ssidTrigger.click();
+		const listbox = page.getByRole("listbox");
+		await expect(listbox).toBeVisible();
+		await expect(macDialog.getByRole("alert")).toHaveCount(0);
+
+		// Select specific 5G SSID option via Radix Select
+		await listbox.getByRole("option", { name: /SSID5 \(5G · HomeWiFi_5G\)/ }).click();
+		await expect(listbox).toBeHidden();
+		await expect(ssidTrigger).toContainText("SSID5 (5G · HomeWiFi_5G)");
+		await expect(macDialog.getByRole("alert")).toHaveCount(0);
+
+		await ruleNameInput.fill("Gaming-Console");
+		await macInput.fill("02:00:00:00:00:55");
+		await macDialog.getByRole("button", { name: "Add MAC Rule" }).click();
+		await expect(macDialog).toBeHidden();
+
+		await expect(page.getByText("Gaming-Console")).toBeVisible();
+		const macCalls = await getInvocationsByCommand(page, "save_wlan_mac_filter_rule");
+		expect(macCalls).toHaveLength(1);
+		expect(macCalls[0].args).toEqual({
+			payload: {
+				id: null,
+				name: "Gaming-Console",
+				ssidId: "DEV.WIFI.AP5",
+				macAddress: "02:00:00:00:00:55",
+			},
+		});
+
+		// 2. Add Access Control Rule -> Custom Hours uses shadcn Select time pickers
+		await page.getByRole("tab", { name: /Scheduled Blocking/ }).click();
+		await page.getByRole("button", { name: "Add Schedule" }).click();
+		const schedDialog = page.getByRole("dialog");
+		await expect(schedDialog).toContainText("Add Access Control Rule");
+		await expect(schedDialog.getByRole("alert")).toHaveCount(0);
+
+		await schedDialog.getByLabel("Rule Name").fill("Late Night Console");
+		await schedDialog.getByLabel("Device MAC Address").fill("02:00:00:00:00:44");
+		await schedDialog.getByRole("button", { name: "Custom Hours" }).click();
+		await schedDialog.getByRole("button", { name: "Weekdays" }).click();
+
+		// Select Start Time = 21:30 via shadcn Select triggers
+		const startGroup = schedDialog.getByRole("group", { name: "Start Time" });
+		await startGroup.getByRole("combobox", { name: "Start Time hour" }).click();
+		await page.getByRole("option", { name: "21", exact: true }).click();
+		await startGroup.getByRole("combobox", { name: "Start Time minute" }).click();
+		await page.getByRole("option", { name: "30", exact: true }).click();
+
+		// Select End Time = 23:45 via shadcn Select triggers
+		const endGroup = schedDialog.getByRole("group", { name: "End Time" });
+		await endGroup.getByRole("combobox", { name: "End Time hour" }).click();
+		await page.getByRole("option", { name: "23", exact: true }).click();
+		await endGroup.getByRole("combobox", { name: "End Time minute" }).click();
+		await page.getByRole("option", { name: "45", exact: true }).click();
+
+		await expect(startGroup.getByRole("combobox", { name: "Start Time hour" })).toContainText("21");
+		await expect(startGroup.getByRole("combobox", { name: "Start Time minute" })).toContainText(
+			"30",
+		);
+		await expect(endGroup.getByRole("combobox", { name: "End Time hour" })).toContainText("23");
+		await expect(endGroup.getByRole("combobox", { name: "End Time minute" })).toContainText("45");
+		await expect(schedDialog.getByRole("alert")).toHaveCount(0);
+
+		await schedDialog.getByRole("button", { name: "Add Rule" }).click();
+		await expect(schedDialog).toBeHidden();
+
+		await expect(page.getByText("Late Night Console")).toBeVisible();
+		const schedCalls = await getInvocationsByCommand(page, "save_parental_control");
+		expect(schedCalls).toHaveLength(1);
+		expect(schedCalls[0].args).toEqual({
+			payload: {
+				id: null,
+				name: "Late Night Console",
+				macAddress: "02:00:00:00:00:44",
+				enabled: true,
+				daysMask: 62,
+				startTime: "21:30",
+				endTime: "23:45",
+			},
+		});
 	});
 });

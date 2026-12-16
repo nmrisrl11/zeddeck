@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
 	connectViaManualForm,
+	connectViaSavedProfile,
 	getInvocationsByCommand,
 	installMockTauri,
 } from "./fixtures/mock-tauri";
@@ -13,7 +14,7 @@ test.describe("Connect and Overview flows", () => {
 
 		await page.getByLabel("Gateway URL").fill("https://8.8.8.8");
 		await page.getByLabel("Password", { exact: true }).fill("RouterPass123!");
-		await page.getByRole("button", { name: /^Connect$/ }).click();
+		await page.getByRole("button", { name: /^Sign in to Router$/ }).click();
 
 		await expect(page.getByRole("alert")).toContainText("Only private RFC1918 LAN IPv4 addresses");
 		const connectCalls = await getInvocationsByCommand(page, "connect_router");
@@ -61,9 +62,11 @@ test.describe("Connect and Overview flows", () => {
 
 		await connectViaManualForm(page);
 
-		const statusPill = page.getByRole("status").filter({ hasText: "Connected" });
+		const sidebar = page.getByRole("complementary", { name: "Router navigation" });
+		const statusPill = sidebar.getByRole("status").filter({ hasText: "Connected" });
 		await expect(statusPill).toContainText("Connected");
 		await expect(statusPill).toContainText("192.168.1.1");
+		await expect(page.locator("header").getByRole("status")).toHaveCount(0);
 
 		const metricsRegion = page.getByRole("region", { name: "Connected client counts" });
 		await expect(metricsRegion.getByRole("button", { name: /Total Connected/ })).toContainText("4");
@@ -119,7 +122,11 @@ test.describe("Connect and Overview flows", () => {
 		await expect(savedRegion).toContainText("admin");
 		await expect(savedRegion.locator('input[type="password"]')).toHaveCount(0);
 
-		await savedRegion.getByRole("button", { name: /^Connect$/ }).click();
+		await expect(savedRegion.getByRole("button", { name: /Quick Connect/ })).toBeVisible();
+		await expect(page.getByRole("button", { name: /^Sign in to Router$/ })).toBeVisible();
+		await expect(page.getByRole("button", { name: /^Connect$/ })).toHaveCount(0);
+
+		await connectViaSavedProfile(page);
 
 		const statusPill = page.getByRole("status").filter({ hasText: "Connected" });
 		await expect(statusPill).toContainText("192.168.1.1");
@@ -156,5 +163,242 @@ test.describe("Connect and Overview flows", () => {
 		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toContainText(
 			"192.168.1.1",
 		);
+	});
+
+	test("renders 2-column Login layout, neutral input focus, grouped Sidebar, and persistent pinned footer", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await installMockTauri(page);
+		await page.goto("/");
+
+		// 2-column desktop split layout on Login
+		const brandPanel = page.locator('section[aria-label="ZedDeck overview"]');
+		const authPanel = page.locator('section[aria-label="Router authentication"]');
+		await expect(brandPanel).toBeVisible();
+		await expect(authPanel).toBeVisible();
+
+		const brandBox = await brandPanel.boundingBox();
+		const authBox = await authPanel.boundingBox();
+		expect(brandBox).not.toBeNull();
+		expect(authBox).not.toBeNull();
+		expect(brandBox!.x + brandBox!.width).toBeLessThanOrEqual(authBox!.x + 1);
+
+		// Neutral input focus ring (no green/emerald hue)
+		const gatewayInput = page.getByLabel("Gateway URL");
+		await gatewayInput.focus();
+		const focusStyles = await gatewayInput.evaluate((el) => {
+			const style = window.getComputedStyle(el);
+			return {
+				borderColor: style.borderTopColor,
+				boxShadow: style.boxShadow,
+			};
+		});
+		const colorMatches = [
+			...focusStyles.borderColor.matchAll(/rgba?\((\d+),\s*(\d+),\s*(\d+)/g),
+			...focusStyles.boxShadow.matchAll(/rgba?\((\d+),\s*(\d+),\s*(\d+)/g),
+		];
+		for (const match of colorMatches) {
+			const r = Number(match[1]);
+			const g = Number(match[2]);
+			const b = Number(match[3]);
+			// Neutral grayscale/zinc colors have very low channel spread; emerald has huge g - r / g - b delta
+			expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThanOrEqual(20);
+		}
+
+		// Footer pinned to bottom of Login viewport with Open Source & Support links
+		const loginFooter = page.locator("footer");
+		const loginFooterBox = await loginFooter.boundingBox();
+		expect(loginFooterBox).not.toBeNull();
+		expect(Math.abs(loginFooterBox!.y + loginFooterBox!.height - 800)).toBeLessThanOrEqual(2);
+
+		const loginGithubLink = loginFooter.getByRole("link", { name: "Open Source" });
+		const loginSupportLink = loginFooter.getByRole("link", { name: "Buy me a coffee" });
+		await expect(loginGithubLink).toHaveAttribute("href", "https://github.com/nmrisrl11/zeddeck");
+		await expect(loginGithubLink).toHaveAttribute("target", "_blank");
+		await expect(loginGithubLink).toHaveAttribute("rel", "noopener noreferrer");
+		await expect(loginSupportLink).toHaveAttribute("href", "https://buymeacoffee.com/nmrisrl11");
+		await expect(loginSupportLink).toHaveAttribute("target", "_blank");
+		await expect(loginSupportLink).toHaveAttribute("rel", "noopener noreferrer");
+
+		await loginGithubLink.click();
+		await loginSupportLink.click();
+		const loginLinkCalls = await getInvocationsByCommand(page, "open_project_link");
+		expect(loginLinkCalls).toEqual([
+			{ command: "open_project_link", args: { target: "github" } },
+			{ command: "open_project_link", args: { target: "support" } },
+		]);
+
+		await connectViaManualForm(page);
+		const sidebar = page.getByRole("complementary", { name: "Router navigation" });
+		await expect(sidebar.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+		await expect(page.locator("header").getByRole("status")).toHaveCount(0);
+
+		// AppShell persistent footer preserves safe Open Source & Support links
+		const appFooter = page.locator("footer");
+		await expect(appFooter.getByRole("link", { name: "Open Source" })).toHaveAttribute(
+			"href",
+			"https://github.com/nmrisrl11/zeddeck",
+		);
+		await expect(appFooter.getByRole("link", { name: "Open Source" })).toHaveAttribute(
+			"rel",
+			"noopener noreferrer",
+		);
+		await expect(appFooter.getByRole("link", { name: "Buy me a coffee" })).toHaveAttribute(
+			"href",
+			"https://buymeacoffee.com/nmrisrl11",
+		);
+		await expect(appFooter.getByRole("link", { name: "Buy me a coffee" })).toHaveAttribute(
+			"rel",
+			"noopener noreferrer",
+		);
+
+		// Grouped Sidebar navigation
+		const primaryNav = page.getByRole("navigation", { name: "Primary navigation" });
+		await expect(primaryNav.getByRole("group", { name: "Monitor" })).toBeVisible();
+		await expect(primaryNav.getByRole("group", { name: "Network" })).toBeVisible();
+		await expect(primaryNav.getByRole("group", { name: "System" })).toBeVisible();
+
+		// Persistent pinned footer on tall page (Overview) stays fixed even when scrolling main content
+		const overviewFooterBefore = await page.locator("footer").boundingBox();
+		expect(overviewFooterBefore).not.toBeNull();
+		expect(
+			Math.abs(overviewFooterBefore!.y + overviewFooterBefore!.height - 800),
+		).toBeLessThanOrEqual(2);
+
+		await page.evaluate(() => {
+			const viewport = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
+			if (viewport) viewport.scrollTop = viewport.scrollHeight;
+		});
+		const overviewFooterAfter = await page.locator("footer").boundingBox();
+		expect(overviewFooterAfter).not.toBeNull();
+		expect(
+			Math.abs(overviewFooterAfter!.y + overviewFooterAfter!.height - 800),
+		).toBeLessThanOrEqual(2);
+
+		// Persistent pinned footer on short page (Devices) stays anchored to viewport bottom
+		await primaryNav.getByRole("button", { name: /Devices/ }).click();
+		await expect(page.getByRole("heading", { level: 1, name: "Connected Devices" })).toBeVisible();
+		const devicesFooterBox = await page.locator("footer").boundingBox();
+		expect(devicesFooterBox).not.toBeNull();
+		expect(Math.abs(devicesFooterBox!.y + devicesFooterBox!.height - 800)).toBeLessThanOrEqual(2);
+	});
+
+	test("toggles Dark and Light themes across Login, Sidebar, and System and persists across reload", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await installMockTauri(page);
+		await page.goto("/");
+
+		// Default is dark mode
+		await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+		const loginThemeGroup = page.getByRole("group", { name: "Theme" });
+		await expect(loginThemeGroup.getByRole("button", { name: "Dark" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+
+		// Switch to Light mode on Login screen
+		await loginThemeGroup.getByRole("button", { name: "Light" }).click();
+		await expect(page.locator("html")).toHaveClass(/\blight\b/);
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+		expect(await page.evaluate(() => localStorage.getItem("zeddeck.theme.v1"))).toBe("light");
+
+		// Persist across reload
+		await page.reload();
+		await expect(page.locator("html")).toHaveClass(/\blight\b/);
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+		await expect(
+			page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Light" }),
+		).toHaveAttribute("aria-pressed", "true");
+
+		// Connect and verify Sidebar theme toggle reflects Light and syncs with System Preferences
+		await connectViaManualForm(page);
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		const sidebarThemeGroup = page
+			.getByRole("complementary", { name: "Router navigation" })
+			.getByRole("group", { name: "Theme" });
+		await expect(sidebarThemeGroup.getByRole("button", { name: "Light" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+
+		// Switch back to Dark from Sidebar
+		await sidebarThemeGroup.getByRole("button", { name: "Dark" }).click();
+		await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+		// Navigate to System and verify Appearance toggle syncs both ways
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /System/ })
+			.click();
+		const systemThemeGroup = page.getByRole("main").getByRole("group", { name: "Theme" });
+		await expect(systemThemeGroup.getByRole("button", { name: "Dark" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+
+		await systemThemeGroup.getByRole("button", { name: "Light" }).click();
+		await expect(page.locator("html")).toHaveClass(/\blight\b/);
+		await expect(sidebarThemeGroup.getByRole("button", { name: "Light" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+	});
+
+	test("renders Login hardware-console schematic cleanly without overflow in Dark and Light mode at 900x620 and 1280x800", async ({
+		page,
+	}) => {
+		await installMockTauri(page);
+
+		for (const viewport of [
+			{ width: 900, height: 620 },
+			{ width: 1280, height: 800 },
+		]) {
+			await page.setViewportSize(viewport);
+			await page.goto("/");
+
+			for (const theme of ["Dark", "Light"] as const) {
+				await page
+					.getByRole("group", { name: "Theme" })
+					.getByRole("button", { name: theme })
+					.click();
+				await expect(page.locator("html")).toHaveAttribute("data-theme", theme.toLowerCase());
+
+				const brandPanel = page.locator('section[aria-label="ZedDeck overview"]');
+				await expect(brandPanel).toBeVisible();
+				await expect(brandPanel).toContainText("Local Link · Direct");
+				await expect(brandPanel).toContainText("This PC");
+				await expect(brandPanel).toContainText("Gateway");
+				await expect(brandPanel).toContainText("192.168.1.1");
+				await expect(brandPanel).toContainText("HTTPS · LAN");
+				await expect(brandPanel).toContainText("RFC1918");
+				await expect(brandPanel).toContainText("0 Cloud");
+				await expect(brandPanel).toContainText("Direct LAN");
+				await expect(brandPanel).toContainText("OS Keychain");
+				await expect(brandPanel).toContainText("Zero Cloud");
+
+				const overflow = await page.evaluate(() => {
+					const panel = document.querySelector<HTMLElement>(
+						'section[aria-label="ZedDeck overview"]',
+					);
+					return {
+						pageX: document.documentElement.scrollWidth > window.innerWidth + 1,
+						panelX: panel ? panel.scrollWidth > panel.clientWidth + 1 : true,
+						panelY: panel ? panel.scrollHeight > panel.clientHeight + 1 : true,
+					};
+				});
+				expect(overflow, `${theme} @ ${viewport.width}x${viewport.height}`).toEqual({
+					pageX: false,
+					panelX: false,
+					panelY: false,
+				});
+			}
+		}
 	});
 });
