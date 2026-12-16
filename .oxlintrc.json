@@ -1,0 +1,25 @@
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	"plugins": ["eslint", "typescript", "react", "unicorn", "oxc"],
+	"categories": {
+		"correctness": "error"
+	},
+	"rules": {
+		"react/rules-of-hooks": "error",
+		"typescript/ban-ts-comment": "error",
+		"typescript/no-explicit-any": "error"
+	},
+	"env": {
+		"builtin": true,
+		"browser": true,
+		"node": true
+	},
+	"ignorePatterns": [
+		".agents/**",
+		"src-tauri/**",
+		"node_modules/**",
+		"dist/**",
+		"build/**",
+		"coverage/**"
+	]
+}

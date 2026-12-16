@@ -1,0 +1,13 @@
+{
+	"editor.defaultFormatter": "oxc.oxc-vscode",
+	"editor.formatOnSave": true,
+	"typescript.preferences.importModuleSpecifier": "non-relative",
+	"javascript.preferences.importModuleSpecifier": "non-relative",
+	"tailwindCSS.experimental.configFile": "src/index.css",
+	"tailwindCSS.classAttributes": ["class", "className", "ngClass", "class:list", "data-class"],
+	"tailwindCSS.classFunctions": ["clsx", "cn", "cva"],
+	"files.associations": {
+		".oxlintrc.json": "jsonc",
+		".oxfmtrc.json": "jsonc"
+	}
+}
