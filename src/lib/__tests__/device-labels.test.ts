@@ -18,8 +18,10 @@ describe("device-labels", () => {
 		expect(normalizeMac("")).toBe("");
 	});
 
-	it("trims whitespace, clamps nicknames to 48 characters, and removes entries when cleared", () => {
-		const overlong = `  ${"LivingRoomDisplay".repeat(5)}  `;
+	it("strips control characters, trims whitespace, clamps nicknames to 32 characters, and removes entries when cleared", () => {
+		expect(MAX_DEVICE_LABEL_LENGTH).toBe(32);
+
+		const overlong = `  ${"LivingRoomDisplay".repeat(4)}  `;
 		setDeviceLabel("aa:bb:cc:dd:ee:01", overlong);
 
 		const storedRaw = window.localStorage.getItem(STORAGE_KEY);
@@ -28,12 +30,20 @@ describe("device-labels", () => {
 		expect(parsed["AA:BB:CC:DD:EE:01"]).toBe(overlong.trim().slice(0, MAX_DEVICE_LABEL_LENGTH));
 		expect(parsed["AA:BB:CC:DD:EE:01"].length).toBe(MAX_DEVICE_LABEL_LENGTH);
 
-		// Lookup is case-insensitive and ignores prototype keys
-		expect(getDeviceLabel(parsed, "aa:bb:cc:dd:ee:01")).toBe(parsed["AA:BB:CC:DD:EE:01"]);
-		expect(getDeviceLabel(parsed, "toString")).toBeUndefined();
+		// Strips control characters on save
+		setDeviceLabel("aa:bb:cc:dd:ee:01", "  Kids\nTablet\t\x00Pro  ");
+		const sanitizedRaw = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}") as Record<
+			string,
+			string
+		>;
+		expect(sanitizedRaw["AA:BB:CC:DD:EE:01"]).toBe("KidsTabletPro");
 
-		// Whitespace-only label removes the entry and clears localStorage when last entry is removed
-		setDeviceLabel("AA:BB:CC:DD:EE:01", "   ");
+		// Lookup is case-insensitive and ignores prototype keys
+		expect(getDeviceLabel(sanitizedRaw, "aa:bb:cc:dd:ee:01")).toBe("KidsTabletPro");
+		expect(getDeviceLabel(sanitizedRaw, "toString")).toBeUndefined();
+
+		// Whitespace-only or control-only label removes the entry and clears localStorage when last entry is removed
+		setDeviceLabel("AA:BB:CC:DD:EE:01", " \n\t  ");
 		expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
 	});
 
@@ -55,11 +65,11 @@ describe("device-labels", () => {
 		expect(arrayHook.result.current.labels).toEqual({});
 		arrayHook.unmount();
 
-		// Filters out non-string values and sanitizes valid entries
+		// Filters out non-string values and sanitizes valid entries (including stripping control chars)
 		window.localStorage.setItem(
 			STORAGE_KEY,
 			JSON.stringify({
-				"aa:bb:cc:dd:ee:02": "  Work Laptop  ",
+				"aa:bb:cc:dd:ee:02": "  Work\n Laptop  ",
 				"aa:bb:cc:dd:ee:03": 12345,
 				"aa:bb:cc:dd:ee:04": "   ",
 			}),

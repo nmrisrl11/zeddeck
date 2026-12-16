@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from "react";
 
+import { MAX_DEVICE_NICKNAME_LENGTH, stripControlChars } from "@/lib/validators";
+
 const STORAGE_KEY = "zeddeck.deviceLabels.v1";
 
-export const MAX_DEVICE_LABEL_LENGTH = 48;
+export const MAX_DEVICE_LABEL_LENGTH = MAX_DEVICE_NICKNAME_LENGTH;
 
 const EMPTY_LABELS: Record<string, string> = Object.freeze({});
 
@@ -19,7 +21,7 @@ export function normalizeMac(mac: string): string {
 }
 
 function sanitizeLabel(label: string): string {
-	return label.trim().slice(0, MAX_DEVICE_LABEL_LENGTH);
+	return stripControlChars(label).trim().slice(0, MAX_DEVICE_LABEL_LENGTH);
 }
 
 function notifyListeners(): void {
@@ -147,7 +149,8 @@ export function getDeviceLabel(labels: Record<string, string>, mac: string): str
 
 /**
  * Persists a friendly local nickname for a MAC address.
- * Trims whitespace, clamps to 48 characters, and removes the entry if empty.
+ * Strips control characters, trims whitespace, clamps to 32 characters,
+ * and removes the entry if empty.
  */
 export function setDeviceLabel(mac: string, label: string): void {
 	const key = normalizeMac(mac);

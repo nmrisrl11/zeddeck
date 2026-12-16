@@ -1,15 +1,117 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	clampUtf8Bytes,
+	countMacHexChars,
+	formatMacAddressInput,
+	getAdminPasswordChecks,
+	getUtf8ByteLength,
+	hasNonPrintableAscii,
+	MAX_DEVICE_NICKNAME_LENGTH,
+	MAX_USERNAME_LENGTH,
+	normalizeGatewayUrlInput,
+	stripControlChars,
+	validateAdminPassword,
 	validateAdminPasswordChange,
+	validateDeviceNickname,
 	validateGatewayUrl,
 	validateMacAddress,
 	validateParentalControlPayload,
+	validateParentalSchedule,
+	validateRuleName,
 	validateSsid,
+	validateUsername,
+	validateWifiPassword,
 	validateWifiUpdate,
 	validateWlanMacFilterRule,
 	validateWpaPassphrase,
 } from "@/lib/validators";
+
+describe("formatMacAddressInput & countMacHexChars", () => {
+	it("auto-formats typed and pasted MAC inputs into uppercase colon pairs without trailing colons", () => {
+		expect(formatMacAddressInput("")).toBe("");
+		expect(formatMacAddressInput("a")).toBe("A");
+		expect(formatMacAddressInput("aa")).toBe("AA");
+		expect(formatMacAddressInput("aab")).toBe("AA:B");
+		expect(formatMacAddressInput("aabb")).toBe("AA:BB");
+		expect(formatMacAddressInput("aabbc")).toBe("AA:BB:C");
+		expect(formatMacAddressInput("aabbccddeeff")).toBe("AA:BB:CC:DD:EE:FF");
+
+		// Backspace from "AA:B" -> "AA:" cleanly collapses back to "AA"
+		expect(formatMacAddressInput("AA:")).toBe("AA");
+		expect(formatMacAddressInput("AA:BB:")).toBe("AA:BB");
+
+		// Paste variants: dash-separated, Cisco dot-separated, spaces, non-hex noise, overlong
+		expect(formatMacAddressInput("aa-bb-cc-dd-ee-ff")).toBe("AA:BB:CC:DD:EE:FF");
+		expect(formatMacAddressInput("aabb.ccdd.eeff")).toBe("AA:BB:CC:DD:EE:FF");
+		expect(formatMacAddressInput("  02 1a-2b:3c.4d 5e  ")).toBe("02:1A:2B:3C:4D:5E");
+		expect(formatMacAddressInput("zz12g34!56")).toBe("12:34:56");
+		expect(formatMacAddressInput("001122334455667788")).toBe("00:11:22:33:44:55");
+	});
+
+	it("counts hexadecimal characters accurately", () => {
+		expect(countMacHexChars("")).toBe(0);
+		expect(countMacHexChars("AA:BB:C")).toBe(5);
+		expect(countMacHexChars("AA:BB:CC:DD:EE:FF")).toBe(12);
+		expect(countMacHexChars("zz--::!!")).toBe(0);
+		expect(countMacHexChars("aa-bb-cc-dd-ee-ff-00")).toBe(14);
+	});
+});
+
+describe("normalizeGatewayUrlInput", () => {
+	it("prefixes https:// for bare private RFC1918 IPv4 and loopback addresses with optional port", () => {
+		expect(normalizeGatewayUrlInput("192.168.1.1")).toBe("https://192.168.1.1");
+		expect(normalizeGatewayUrlInput("  192.168.0.254/  ")).toBe("https://192.168.0.254");
+		expect(normalizeGatewayUrlInput("10.0.0.1:8443")).toBe("https://10.0.0.1:8443");
+		expect(normalizeGatewayUrlInput("172.16.0.1")).toBe("https://172.16.0.1");
+		expect(normalizeGatewayUrlInput("172.31.255.254")).toBe("https://172.31.255.254");
+		expect(normalizeGatewayUrlInput("127.0.0.1:8080")).toBe("https://127.0.0.1:8080");
+	});
+
+	it("preserves explicit schemes and never auto-prefixes public IPs, invalid ports, or hostnames", () => {
+		expect(normalizeGatewayUrlInput("  http://192.168.1.1///  ")).toBe("http://192.168.1.1");
+		expect(normalizeGatewayUrlInput("https://192.168.1.1")).toBe("https://192.168.1.1");
+		expect(normalizeGatewayUrlInput("")).toBe("");
+		expect(normalizeGatewayUrlInput("8.8.8.8")).toBe("8.8.8.8");
+		expect(normalizeGatewayUrlInput("172.32.0.1")).toBe("172.32.0.1");
+		expect(normalizeGatewayUrlInput("192.168.1.1:99999")).toBe("192.168.1.1:99999");
+		expect(normalizeGatewayUrlInput("192.168.1.1:0")).toBe("192.168.1.1:0");
+		expect(normalizeGatewayUrlInput("router.local")).toBe("router.local");
+	});
+});
+
+describe("stripControlChars, getUtf8ByteLength, clampUtf8Bytes, hasNonPrintableAscii", () => {
+	it("strips Unicode control characters while preserving regular spaces and Unicode text", () => {
+		expect(stripControlChars("Kids\nTablet\t1\x00\x7f")).toBe("KidsTablet1");
+		expect(stripControlChars("  Home Wi-Fi 📶  ")).toBe("  Home Wi-Fi 📶  ");
+	});
+
+	it("clamps strings cleanly on UTF-8 code-point boundaries without trimming live spaces", () => {
+		expect(clampUtf8Bytes("Hello ", 32)).toBe("Hello ");
+		expect(clampUtf8Bytes("A".repeat(40), 32)).toBe("A".repeat(32));
+		// 11 CJK chars (33 bytes) clamped to 32 bytes -> 10 CJK chars (30 bytes)
+		const clampedCjk = clampUtf8Bytes("网络名称测试无线路由器", 32);
+		expect(clampedCjk).toBe("网络名称测试无线路由");
+		expect(getUtf8ByteLength(clampedCjk)).toBe(30);
+
+		// 9 4-byte emoji (36 bytes) clamped to 32 bytes -> 8 emoji (32 bytes)
+		const clampedEmoji = clampUtf8Bytes("📶".repeat(9), 32);
+		expect(clampedEmoji).toBe("📶".repeat(8));
+		expect(getUtf8ByteLength(clampedEmoji)).toBe(32);
+
+		expect(clampUtf8Bytes("abc", 0)).toBe("");
+	});
+
+	it("detects non-printable ASCII and non-ASCII Unicode characters", () => {
+		expect(hasNonPrintableAscii("")).toBe(false);
+		expect(hasNonPrintableAscii("Pass phrase !~#09Az")).toBe(false);
+		expect(hasNonPrintableAscii("päss")).toBe(true);
+		expect(hasNonPrintableAscii("pass📶")).toBe(true);
+		expect(hasNonPrintableAscii("pass\tword")).toBe(true);
+		expect(hasNonPrintableAscii("pass\nword")).toBe(true);
+		expect(hasNonPrintableAscii("pass\x7fword")).toBe(true);
+	});
+});
 
 describe("validateGatewayUrl", () => {
 	it("accepts RFC1918 private LAN addresses, loopback, custom ports, and normalizes trailing slashes", () => {
@@ -83,7 +185,30 @@ describe("validateGatewayUrl", () => {
 	});
 });
 
-describe("validateSsid", () => {
+describe("validateUsername & validateDeviceNickname", () => {
+	it("validates login usernames (1–64 chars, trimmed, no control chars)", () => {
+		expect(validateUsername("  admin  ")).toEqual({ valid: true, value: "admin" });
+		expect(validateUsername("a".repeat(MAX_USERNAME_LENGTH)).valid).toBe(true);
+		expect(validateUsername("").valid).toBe(false);
+		expect(validateUsername("   ").valid).toBe(false);
+		expect(validateUsername("a".repeat(MAX_USERNAME_LENGTH + 1)).valid).toBe(false);
+		expect(validateUsername("admin\n1").valid).toBe(false);
+	});
+
+	it("validates device nicknames (0–32 chars, trimmed, no control chars)", () => {
+		expect(validateDeviceNickname("")).toEqual({ valid: true, value: "" });
+		expect(validateDeviceNickname("   ")).toEqual({ valid: true, value: "" });
+		expect(validateDeviceNickname("  Living Room TV  ")).toEqual({
+			valid: true,
+			value: "Living Room TV",
+		});
+		expect(validateDeviceNickname("x".repeat(MAX_DEVICE_NICKNAME_LENGTH)).valid).toBe(true);
+		expect(validateDeviceNickname("x".repeat(MAX_DEVICE_NICKNAME_LENGTH + 1)).valid).toBe(false);
+		expect(validateDeviceNickname("Desk\tPC").valid).toBe(false);
+	});
+});
+
+describe("validateSsid & validateRuleName", () => {
 	it("accepts valid ASCII and UTF-8 SSIDs up to 32 bytes and trims surrounding whitespace", () => {
 		expect(validateSsid("  HomeWiFi-5G  ")).toEqual({ valid: true, value: "HomeWiFi-5G" });
 
@@ -112,12 +237,20 @@ describe("validateSsid", () => {
 		expect(validateSsid("Home\nWiFi").valid).toBe(false);
 		expect(validateSsid("Home\tWiFi").valid).toBe(false);
 	});
+
+	it("validates rule names with the same 1–32 UTF-8 byte boundary", () => {
+		expect(validateRuleName("  Kids Tablet  ")).toEqual({ valid: true, value: "Kids Tablet" });
+		expect(validateRuleName("").valid).toBe(false);
+		expect(validateRuleName("R".repeat(33)).valid).toBe(false);
+		expect(validateRuleName("家长控制规则名称超长了").valid).toBe(false);
+		expect(validateRuleName("Bad\nName").valid).toBe(false);
+	});
 });
 
-describe("validateWpaPassphrase", () => {
+describe("validateWpaPassphrase & validateWifiPassword", () => {
 	it("accepts 8 to 63 printable ASCII characters including spaces", () => {
 		expect(validateWpaPassphrase("12345678")).toEqual({ valid: true, value: "12345678" });
-		expect(validateWpaPassphrase("Pass phrase !~#")).toEqual({
+		expect(validateWifiPassword("Pass phrase !~#")).toEqual({
 			valid: true,
 			value: "Pass phrase !~#",
 		});
@@ -125,7 +258,13 @@ describe("validateWpaPassphrase", () => {
 		expect(validateWpaPassphrase(max63)).toEqual({ valid: true, value: max63 });
 	});
 
-	it("rejects passphrases shorter than 8, longer than 63, non-ASCII, or control characters", () => {
+	it("flags non-ASCII characters immediately even below 8 characters, and enforces 8–63 length", () => {
+		const nonAsciiShort = validateWifiPassword("päss");
+		expect(nonAsciiShort.valid).toBe(false);
+		if (!nonAsciiShort.valid) {
+			expect(nonAsciiShort.error).toContain("printable ASCII");
+		}
+
 		expect(validateWpaPassphrase("").valid).toBe(false);
 		expect(validateWpaPassphrase("1234567").valid).toBe(false);
 		expect(validateWpaPassphrase("P".repeat(64)).valid).toBe(false);
@@ -202,6 +341,32 @@ describe("validateMacAddress", () => {
 		});
 	});
 
+	it("provides actionable messages for incomplete, invalid hex, all-zero, and broadcast MACs", () => {
+		const incomplete = validateMacAddress("AA:BB:CC");
+		expect(incomplete.valid).toBe(false);
+		if (!incomplete.valid) {
+			expect(incomplete.error).toContain("6 of 12");
+		}
+
+		const invalidHex = validateMacAddress("GG:BB:CC:DD:EE:01");
+		expect(invalidHex.valid).toBe(false);
+		if (!invalidHex.valid) {
+			expect(invalidHex.error).toContain("hex");
+		}
+
+		const zero = validateMacAddress("00:00:00:00:00:00");
+		expect(zero.valid).toBe(false);
+		if (!zero.valid) {
+			expect(zero.error).toContain("All-zero");
+		}
+
+		const broadcast = validateMacAddress("ff:ff:ff:ff:ff:ff");
+		expect(broadcast.valid).toBe(false);
+		if (!broadcast.valid) {
+			expect(broadcast.error).toContain("Broadcast");
+		}
+	});
+
 	it("rejects empty, zero, broadcast, mixed separators, and malformed MAC addresses", () => {
 		const rejected = [
 			"",
@@ -224,7 +389,17 @@ describe("validateMacAddress", () => {
 	});
 });
 
-describe("validateParentalControlPayload", () => {
+describe("validateParentalSchedule & validateParentalControlPayload", () => {
+	it("validates custom days mask and time range directly", () => {
+		expect(validateParentalSchedule(62, "8:30", "21:00")).toEqual({
+			valid: true,
+			value: { daysMask: 62, startTime: "08:30", endTime: "21:00" },
+		});
+		expect(validateParentalSchedule(0, "08:00", "21:00").valid).toBe(false);
+		expect(validateParentalSchedule(127, "22:00", "22:00").valid).toBe(false);
+		expect(validateParentalSchedule(127, "22:00", "08:00").valid).toBe(false);
+	});
+
 	const validBase = {
 		id: null,
 		name: "  Kids Tablet  ",
@@ -345,7 +520,51 @@ describe("validateWlanMacFilterRule", () => {
 	});
 });
 
-describe("validateAdminPasswordChange", () => {
+describe("getAdminPasswordChecks, validateAdminPassword & validateAdminPasswordChange", () => {
+	it("computes live ZTE F670L admin password requirement checks accurately", () => {
+		expect(getAdminPasswordChecks("Abcdef12", "OldPass1!", "Abcdef12")).toEqual({
+			length: 8,
+			byteLength: 8,
+			hasMinLength: true,
+			hasMaxLength: true,
+			isPrintableAscii: true,
+			categoryCount: 3,
+			isLongPassphrase: false,
+			meetsComplexity: true,
+			differsFromCurrent: true,
+			matchesConfirmation: true,
+		});
+
+		expect(getAdminPasswordChecks("alllowercasepass", "alllowercasepass", "other")).toEqual({
+			length: 16,
+			byteLength: 16,
+			hasMinLength: true,
+			hasMaxLength: true,
+			isPrintableAscii: true,
+			categoryCount: 1,
+			isLongPassphrase: true,
+			meetsComplexity: true,
+			differsFromCurrent: false,
+			matchesConfirmation: false,
+		});
+
+		const nonAscii = getAdminPasswordChecks("Abcdef12é");
+		expect(nonAscii.isPrintableAscii).toBe(false);
+	});
+
+	it("validates single new admin password and never echoes secrets", () => {
+		expect(validateAdminPassword("Abcdef12", "OldPass1!")).toEqual({
+			valid: true,
+			value: "Abcdef12",
+		});
+
+		const same = validateAdminPassword("SecretPass1!", "SecretPass1!");
+		expect(same.valid).toBe(false);
+		if (!same.valid) {
+			expect(same.error).not.toContain("SecretPass1!");
+		}
+	});
+
 	it("accepts strong 8-14 char passwords with >=3 character classes and >=15 char passphrases", () => {
 		// 3 classes: Upper + Lower + Digit (8 chars)
 		expect(
