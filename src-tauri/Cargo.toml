@@ -1,6 +1,6 @@
 [package]
 name = "zeddeck"
-version = "0.1.0"
+version = "1.0.0"
 description = "ZedDeck — Desktop Control Center for ZTE F670L Routers"
 authors = ["ZedDeck Contributors"]
 edition = "2024"
