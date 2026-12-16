@@ -56,13 +56,14 @@ All toolchains are installed and both frontend and Rust builds pass cleanly:
 
 ---
 
-## 3. Immediate Next Step (Phase 3 — Desktop App Shell & Connect Flow)
+## 3. Immediate Next Step (Phase 4 — Overview & Connected Devices)
 
-1. **Completed Phase 1 & Phase 2 (Rust Core + Tauri IPC Bridge):**
-   - Phase 1: Implemented `src-tauri/src/{error,models,security}.rs`, `adapters/mod.rs`, and `adapters/zte_f670l/{auth,xml,mod}.rs` + 6 anonymized XML fixtures.
-   - Phase 2: Implemented `src-tauri/src/{state,commands}.rs`, wired `AppState` + `RunEvent::Exit` best-effort logout in `src-tauri/src/lib.rs`, and added typed TypeScript IPC & validators (`src/types/router.ts`, `src/lib/tauri-api.ts`, `src/lib/validators.ts`). All 39 Rust tests, `clippy`, `oxlint`, `tailwind-lint`, `typecheck`, `format:check`, and `build` pass with 0 warnings.
-2. **Build Phase 3 (Desktop App Shell & Connect Flow):**
-   - Add needed shadcn/ui primitives (`table`, `tooltip`, `separator`, `alert`, `scroll-area`, `checkbox` if needed).
-   - Build lightweight Zustand session/dashboard store (`src/stores/router-store.ts`) and polling hook (`src/hooks/use-router-polling.ts`).
-   - Build **Connect Screen** (`src/features/connect/`) and **App Shell** (`src/components/layout/`), then wire into `src/App.tsx`.
-3. **Verify Live:** Test end-to-end login, saved-profile quick-connect, live dashboard sync, and clean logout against `https://192.168.1.1` via `pnpm.cmd tauri dev`.
+1. **Completed Phases 1–3 (Verified Live on `https://192.168.1.1`):**
+   - Phase 1: ZTE F670L Rust client core (`error.rs`, `models.rs`, `security.rs`, `adapters/mod.rs`, `adapters/zte_f670l/{auth,xml,mod}.rs` + 6 anonymized XML fixtures).
+   - Phase 2: Managed `AppState`, `profile.json` store, 8 Tauri IPC commands, `RunEvent::Exit` logout hook, typed TS IPC bridge & client validators.
+   - Phase 3: Zustand session store, visibility-aware polling hook, `shadcn/ui` primitives, dark-console **Connect Screen** (`src/features/connect/`), and **AppShell** (`src/components/layout/`). Live login, dashboard fetch, saved-profile quick-connect, and clean logout verified against `https://192.168.1.1`.
+2. **Build Phase 4 (Overview & Connected Devices):**
+   - Add reusable hooks (`src/hooks/use-debounced-value.ts`, `src/hooks/use-copy-to-clipboard.ts`) and local MAC-keyed device nickname store (`src/lib/device-labels.ts`).
+   - Build **Overview** (`src/features/overview/`): 4 equal-height metric cards (Total, 5 GHz, 2.4 GHz, LAN), router metadata/uptime summary, and quick actions (Refresh Now, Jump to Devices/Wi-Fi, Reboot Router with confirmation modal).
+   - Build **Connected Devices** (`src/features/devices/`): searchable, band-filterable (`All`, `5G`, `2.4G`, `LAN`) table with semantic band badges, monospace IP/MAC + 1-click Copy feedback, and inline local device nickname editor persisted by MAC address.
+3. **Next After Phase 4:** Phase 5 (**Wi-Fi Management** & **System View**).

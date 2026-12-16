@@ -32,29 +32,29 @@
 
 ---
 
-## Phase 2 — Tauri IPC Commands & Session Lifecycle (Core Complete)
+## Phase 2 — Tauri IPC Commands & Session Lifecycle (Complete)
 
 - [x] Implement `src-tauri/src/state.rs` (`AppState` with redacted `Debug`, bounded `best_effort_logout`, and non-sensitive `profile.json` store).
 - [x] Implement `src-tauri/src/commands.rs` (`connect_router`, `connect_saved_router`, `disconnect_router`, `get_saved_profile`, `clear_saved_profile`, `fetch_dashboard_state`, `update_wifi_network`, `reboot_router`).
 - [x] Wire managed `AppState` and clean best-effort logout on app exit (`RunEvent::Exit`) in `src-tauri/src/lib.rs`.
 - [x] Create typed frontend IPC client and validators in `src/types/router.ts`, `src/lib/tauri-api.ts`, and `src/lib/validators.ts`.
-- [ ] Verify end-to-end live login + device fetch via `pnpm tauri dev` against `https://192.168.1.1` (once Phase 3 Connect Screen is wired).
+- [x] Verify end-to-end live login + device fetch via `pnpm.cmd tauri dev` against `https://192.168.1.1`.
 
 ---
 
-## Phase 3 — Desktop App Shell & Connect Flow
+## Phase 3 — Desktop App Shell & Connect Flow (Complete)
 
 - [x] Apply dark-first Carbon/Slate design tokens from `docs/design-system.md` in `src/styles/tokens.css` (imported via `src/index.css`).
-- [ ] Add any additional needed shadcn/ui components (`table`, `tooltip`, `separator`, `alert`, `scroll-area`).
-- [ ] Build **Connect Screen** (`src/features/connect/`): gateway input, username/password fields with show/hide toggle, Windows Credential Manager checkbox, saved-profile quick-connect, and actionable error alerts (wrong password, unreachable, session locked in another tab).
-- [ ] Build **App Shell** (`src/components/layout/`): fixed left sidebar (`Overview`, `Devices`, `Wi-Fi`, `System`), live status pill (`192.168.1.1`), last-synced timestamp, and manual/auto refresh controls.
+- [x] Add `zustand` and additional shadcn/ui primitives (`alert`, `checkbox`, `scroll-area`, `separator`, `table`, `tooltip`).
+- [x] Build **Connect Screen** (`src/features/connect/`): gateway input, username/password fields with show/hide toggle, Windows Credential Manager checkbox, saved-profile quick-connect, and actionable error alerts (wrong password, unreachable, session locked in another tab).
+- [x] Build **App Shell** (`src/components/layout/`) & session state (`src/stores/router-store.ts`, `src/hooks/use-router-polling.ts`): fixed left sidebar (`Overview`, `Devices`, `Wi-Fi`, `System`), live status pill (`192.168.1.1`), last-synced timestamp, and manual/auto refresh controls.
 
 ---
 
 ## Phase 4 — Overview & Connected Devices
 
-- [ ] Build **Overview** (`src/components/overview/`): 4 equal-height metric cards (Total, 5 GHz, 2.4 GHz, LAN) + router summary + quick actions.
-- [ ] Build **Connected Devices** (`src/components/devices/`):
+- [ ] Build **Overview** (`src/features/overview/`): 4 equal-height metric cards (Total, 5 GHz, 2.4 GHz, LAN) + router summary + quick actions.
+- [ ] Build **Connected Devices** (`src/features/devices/`):
   - Search bar (matches nickname, hostname, IP, MAC) + segmented band filter (`All`, `5G`, `2.4G`, `LAN`)
   - Monospace IP & MAC columns with 1-click Copy buttons and subtle copied feedback
   - Local device nickname editor (`src/lib/device-labels.ts`, persisted by MAC address)
@@ -63,11 +63,11 @@
 
 ## Phase 5 — Wi-Fi Controls & System Actions
 
-- [ ] Build **Wi-Fi Management** (`src/components/wifi/`):
+- [ ] Build **Wi-Fi Management** (`src/features/wifi/`):
   - 2.4 GHz and 5 GHz network cards with SSID, password (show/hide + copy), Enable toggle, and Hide SSID toggle
   - Client + Rust validation (`1–32` byte SSID, `8–63` ASCII passphrase)
   - Confirmation `Dialog` showing pending diff and disconnect warning before applying
-- [ ] Build **System View** (`src/components/system/`): router metadata, **Reboot Router** with confirmation dialog, **Forget Saved Credentials**, and **Disconnect**.
+- [ ] Build **System View** (`src/features/system/`): router metadata, **Reboot Router** with confirmation dialog, **Forget Saved Credentials**, and **Disconnect**.
 
 ---
 
