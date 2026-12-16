@@ -8,17 +8,20 @@ import {
 	fetchDashboardState,
 	getSavedProfile,
 	parseRouterError,
+	rebootRouter as rebootRouterApi,
 } from "@/lib/tauri-api";
 import type {
 	ConnectionState,
 	ConnectRouterPayload,
 	DashboardState,
+	DeviceInterface,
 	RouterErrorPayload,
 	RouterInfo,
 	SavedProfile,
 } from "@/types/router";
 
 export type NavView = "overview" | "devices" | "wifi" | "system";
+export type DeviceBandFilter = "all" | DeviceInterface;
 
 export interface RouterStoreState {
 	connection: ConnectionState;
@@ -26,6 +29,7 @@ export interface RouterStoreState {
 	savedProfile: SavedProfile | null;
 	savedProfileLoaded: boolean;
 	activeView: NavView;
+	deviceBandFilter: DeviceBandFilter;
 	isRefreshing: boolean;
 	autoRefresh: boolean;
 	refreshError: RouterErrorPayload | null;
@@ -37,8 +41,11 @@ export interface RouterStoreActions {
 	connectSaved: () => Promise<void>;
 	disconnect: () => Promise<void>;
 	refreshDashboard: () => Promise<void>;
+	rebootRouter: () => Promise<RouterErrorPayload | null>;
 	forgetSavedProfile: () => Promise<void>;
 	setActiveView: (view: NavView) => void;
+	setDeviceBandFilter: (filter: DeviceBandFilter) => void;
+	openDevicesWithBand: (filter: DeviceBandFilter) => void;
 	setAutoRefresh: (enabled: boolean) => void;
 	clearError: () => void;
 }
@@ -86,6 +93,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		set({
 			connection: { status: "connected", info },
 			activeView: "overview",
+			deviceBandFilter: "all",
 			isRefreshing: true,
 			refreshError: null,
 		});
@@ -142,6 +150,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		savedProfile: null,
 		savedProfileLoaded: false,
 		activeView: "overview",
+		deviceBandFilter: "all",
 		isRefreshing: false,
 		autoRefresh: true,
 		refreshError: null,
@@ -174,6 +183,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				connection: { status: "idle" },
 				dashboard: null,
 				activeView: "overview",
+				deviceBandFilter: "all",
 				isRefreshing: false,
 				refreshError: null,
 			});
@@ -230,6 +240,28 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			}
 		},
 
+		rebootRouter: async () => {
+			try {
+				await rebootRouterApi();
+			} catch (err: unknown) {
+				return parseRouterError(err).toPayload();
+			}
+
+			++sessionEpoch;
+			++refreshSeq;
+
+			set({
+				connection: { status: "idle" },
+				dashboard: null,
+				activeView: "overview",
+				deviceBandFilter: "all",
+				isRefreshing: false,
+				refreshError: null,
+			});
+
+			return null;
+		},
+
 		forgetSavedProfile: async () => {
 			const seq = ++profileSeq;
 			try {
@@ -253,6 +285,14 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		setActiveView: (view) => {
 			set({ activeView: view });
+		},
+
+		setDeviceBandFilter: (filter) => {
+			set({ deviceBandFilter: filter });
+		},
+
+		openDevicesWithBand: (filter) => {
+			set({ deviceBandFilter: filter, activeView: "devices" });
 		},
 
 		setAutoRefresh: (enabled) => {
