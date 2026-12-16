@@ -3,10 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 import {
 	ROUTER_ERROR_CODES,
 	type AdminPasswordPayload,
+	type AppUpdateStatus,
+	type BandSteeringConfig,
 	type ConnectRouterPayload,
 	type DashboardState,
+	type DiagnosticRequest,
+	type DiagnosticResult,
 	type NearbyWifiNetwork,
 	type NetworkTelemetry,
+	type NotificationStatus,
 	type ParentalControlPayload,
 	type ParentalControlRule,
 	type ProjectLinkTarget,
@@ -14,8 +19,13 @@ import {
 	type RouterErrorPayload,
 	type RouterInfo,
 	type SavedProfile,
+	type SavedProfilesStore,
+	type SavedRouterProfile,
+	type SaveRouterProfilePayload,
+	type WakeOnLanResult,
 	type WifiAdvancedSettings,
 	type WifiBand,
+	type WifiRadioSchedule,
 	type WifiUpdatePayload,
 	type WlanMacFilterMode,
 	type WlanMacFilterRulePayload,
@@ -90,6 +100,20 @@ export function parseRouterError(err: unknown): RouterApiError {
 }
 
 /**
+ * Returns `true` when executing inside a Tauri desktop runtime (or Playwright Tauri IPC mock).
+ */
+export function isTauriRuntime(): boolean {
+	if (typeof window === "undefined") {
+		return false;
+	}
+	const win = window as unknown as {
+		isTauri?: boolean;
+		__TAURI_INTERNALS__?: unknown;
+	};
+	return Boolean(win.isTauri) || typeof win.__TAURI_INTERNALS__ === "object";
+}
+
+/**
  * Shared IPC wrapper that invokes a Rust Tauri command and normalizes errors.
  */
 async function invokeRouter<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -118,6 +142,22 @@ export function getSavedProfile(): Promise<SavedProfile | null> {
 
 export function clearSavedProfile(): Promise<void> {
 	return invokeRouter<void>("clear_saved_profile");
+}
+
+export function getSavedProfiles(): Promise<SavedProfilesStore> {
+	return invokeRouter<SavedProfilesStore>("get_saved_profiles");
+}
+
+export function saveRouterProfile(payload: SaveRouterProfilePayload): Promise<SavedRouterProfile> {
+	return invokeRouter<SavedRouterProfile>("save_router_profile", { payload });
+}
+
+export function deleteRouterProfile(profileId: string): Promise<void> {
+	return invokeRouter<void>("delete_router_profile", { profileId });
+}
+
+export function connectSavedProfile(profileId: string): Promise<RouterInfo> {
+	return invokeRouter<RouterInfo>("connect_saved_profile", { profileId });
 }
 
 export function fetchDashboardState(): Promise<DashboardState> {
@@ -164,8 +204,16 @@ export function setWifiRadioEnabled(radioId: string, enabled: boolean): Promise<
 	return invokeRouter<void>("set_wifi_radio_enabled", { radioId, enabled });
 }
 
+export function setWifiRadioSchedule(schedule: WifiRadioSchedule): Promise<void> {
+	return invokeRouter<void>("set_wifi_radio_schedule", { schedule });
+}
+
 export function setBandSteeringEnabled(enabled: boolean): Promise<void> {
 	return invokeRouter<void>("set_band_steering_enabled", { enabled });
+}
+
+export function updateBandSteeringConfig(config: BandSteeringConfig): Promise<void> {
+	return invokeRouter<void>("update_band_steering_config", { config });
 }
 
 export function setIsolateAllSsid(enabled: boolean): Promise<void> {
@@ -198,6 +246,44 @@ export function setMinimizeToTray(enabled: boolean): Promise<void> {
 
 export function updateTrayStatus(label: string): Promise<void> {
 	return invokeRouter<void>("update_tray_status", { label });
+}
+
+export function getNativeNotificationStatus(): Promise<NotificationStatus> {
+	return invokeRouter<NotificationStatus>("get_native_notification_status");
+}
+
+export function sendNativeNotification(title: string, body: string): Promise<boolean> {
+	return invokeRouter<boolean>("send_native_notification", { title, body });
+}
+
+export function getAutostartEnabled(): Promise<boolean> {
+	return invokeRouter<boolean>("get_autostart_enabled");
+}
+
+export function setAutostartEnabled(enabled: boolean): Promise<boolean> {
+	return invokeRouter<boolean>("set_autostart_enabled", { enabled });
+}
+
+export function checkForAppUpdate(): Promise<AppUpdateStatus> {
+	return invokeRouter<AppUpdateStatus>("check_for_app_update");
+}
+
+export function installAppUpdate(): Promise<void> {
+	return invokeRouter<void>("install_app_update");
+}
+
+export function sendWakeOnLan(
+	macAddress: string,
+	broadcastIp?: string | null,
+): Promise<WakeOnLanResult> {
+	return invokeRouter<WakeOnLanResult>("send_wake_on_lan", {
+		macAddress,
+		broadcastIp: broadcastIp ?? null,
+	});
+}
+
+export function runLocalDiagnostic(request: DiagnosticRequest): Promise<DiagnosticResult> {
+	return invokeRouter<DiagnosticResult>("run_local_diagnostic", { request });
 }
 
 export function openProjectLink(target: ProjectLinkTarget): Promise<void> {

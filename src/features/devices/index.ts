@@ -1,4 +1,12 @@
 export {
+	DeviceActivityPanel,
+	type DeviceActivityPanelProps,
+} from "@/features/devices/device-activity-panel";
+export {
+	DeviceDetailsDialog,
+	type DeviceDetailsDialogProps,
+} from "@/features/devices/device-details-dialog";
+export {
 	DeviceNicknameEditor,
 	type DeviceNicknameEditorProps,
 } from "@/features/devices/device-nickname-editor";

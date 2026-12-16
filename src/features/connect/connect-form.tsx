@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type ChangeEvent, type FormEvent } from "react";
 import { EyeIcon, EyeOffIcon, Loader2Icon, LockIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -6,14 +6,17 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { APP_CONFIG } from "@/config/app";
+import { ConnectFormField } from "@/features/connect/connect-form-field";
 import { getKeychainName } from "@/lib/platform";
 import {
 	MAX_GATEWAY_URL_LENGTH,
 	MAX_LOGIN_PASSWORD_LENGTH,
+	MAX_PROFILE_NAME_LENGTH,
 	MAX_USERNAME_LENGTH,
 	normalizeGatewayUrlInput,
 	stripControlChars,
 	validateGatewayUrl,
+	validateProfileName,
 	validateUsername,
 } from "@/lib/validators";
 import type { ConnectRouterPayload } from "@/types/router";
@@ -26,28 +29,6 @@ interface ConnectFormProps {
 	disabled: boolean;
 	onFieldEdit: () => void;
 	onSubmit: (payload: ConnectRouterPayload) => void;
-}
-
-interface FormFieldProps {
-	id: string;
-	errorId: string;
-	label: string;
-	error: string | null;
-	children: ReactNode;
-}
-
-function FormField({ id, errorId, label, error, children }: FormFieldProps) {
-	return (
-		<div className="space-y-1.5">
-			<Label htmlFor={id}>{label}</Label>
-			{children}
-			{error ? (
-				<p id={errorId} role="alert" className="text-xs text-destructive-text">
-					{error}
-				</p>
-			) : null}
-		</div>
-	);
 }
 
 export function ConnectForm({
@@ -64,9 +45,8 @@ export function ConnectForm({
 	const [password, setPassword] = useState("");
 	const [showPassword, setShowPassword] = useState(false);
 	const [saveCredentials, setSaveCredentials] = useState(false);
-	const [gatewayTouched, setGatewayTouched] = useState(false);
-	const [usernameTouched, setUsernameTouched] = useState(false);
-	const [passwordTouched, setPasswordTouched] = useState(false);
+	const [profileName, setProfileName] = useState("");
+	const [touched, setTouched] = useState({ gw: false, user: false, pw: false, name: false });
 	const [submitted, setSubmitted] = useState(false);
 
 	const id = useId();
@@ -77,54 +57,46 @@ export function ConnectForm({
 	const normalizedGateway = normalizeGatewayUrlInput(gateway);
 	const gatewayValidation = validateGatewayUrl(normalizedGateway);
 	const gatewayError =
-		(gatewayTouched || submitted) && !gatewayValidation.valid ? gatewayValidation.error : null;
+		(touched.gw || submitted) && !gatewayValidation.valid ? gatewayValidation.error : null;
 
 	const usernameValidation = validateUsername(username);
 	const usernameError =
-		(usernameTouched || submitted) && !usernameValidation.valid ? usernameValidation.error : null;
+		(touched.user || submitted) && !usernameValidation.valid ? usernameValidation.error : null;
 
 	const passwordError =
-		(passwordTouched || submitted) && password.length === 0 ? "Router password is required." : null;
+		(touched.pw || submitted) && password.length === 0 ? "Router password is required." : null;
+
+	const profileNameValidation =
+		saveCredentials && profileName.trim().length > 0
+			? validateProfileName(profileName)
+			: { valid: true as const, value: "" };
+	const profileNameError =
+		saveCredentials && (touched.name || submitted) && !profileNameValidation.valid
+			? profileNameValidation.error
+			: null;
 
 	const handleChange =
 		(setter: (value: string) => void, transform?: (value: string) => string) =>
 		(event: ChangeEvent<HTMLInputElement>) => {
-			const nextValue = transform ? transform(event.target.value) : event.target.value;
-			setter(nextValue);
+			setter(transform ? transform(event.target.value) : event.target.value);
 			onFieldEdit();
 		};
-
-	const handleGatewayBlur = () => {
-		if (normalizedGateway !== gateway) {
-			setGatewayInput(normalizedGateway);
-		}
-		setGatewayTouched(true);
-	};
-
-	const handleUsernameBlur = () => {
-		const trimmed = username.trim();
-		if (trimmed !== username) {
-			setUsernameInput(trimmed);
-		}
-		setUsernameTouched(true);
-	};
 
 	const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		setSubmitted(true);
-		setGatewayTouched(true);
-		setUsernameTouched(true);
-		setPasswordTouched(true);
+		setTouched({ gw: true, user: true, pw: true, name: saveCredentials });
 
-		if (normalizedGateway !== gateway) {
-			setGatewayInput(normalizedGateway);
-		}
+		if (normalizedGateway !== gateway) setGatewayInput(normalizedGateway);
 		const trimmedUsername = username.trim();
-		if (trimmedUsername !== username) {
-			setUsernameInput(trimmedUsername);
-		}
+		if (trimmedUsername !== username) setUsernameInput(trimmedUsername);
 
-		if (!gatewayValidation.valid || !usernameValidation.valid || password.length === 0) {
+		if (
+			!gatewayValidation.valid ||
+			!usernameValidation.valid ||
+			password.length === 0 ||
+			!profileNameValidation.valid
+		) {
 			return;
 		}
 
@@ -133,21 +105,32 @@ export function ConnectForm({
 			username: usernameValidation.value,
 			password,
 			save: saveCredentials,
+			...(saveCredentials && profileNameValidation.value.length > 0
+				? { profileName: profileNameValidation.value }
+				: {}),
 		});
 	};
 
 	return (
 		<form onSubmit={handleSubmit} noValidate className="space-y-3.5">
-			<FormField id={`${id}-gw`} errorId={`${id}-gw-err`} label="Gateway URL" error={gatewayError}>
+			<ConnectFormField
+				id={`${id}-gw`}
+				errorId={`${id}-gw-err`}
+				label="Gateway URL"
+				error={gatewayError}
+			>
 				<Input
 					id={`${id}-gw`}
 					type="url"
 					value={gateway}
 					maxLength={MAX_GATEWAY_URL_LENGTH}
-					onChange={handleChange(setGatewayInput, (value) =>
-						stripControlChars(value).slice(0, MAX_GATEWAY_URL_LENGTH),
+					onChange={handleChange(setGatewayInput, (v) =>
+						stripControlChars(v).slice(0, MAX_GATEWAY_URL_LENGTH),
 					)}
-					onBlur={handleGatewayBlur}
+					onBlur={() => {
+						if (normalizedGateway !== gateway) setGatewayInput(normalizedGateway);
+						setTouched((prev) => ({ ...prev, gw: true }));
+					}}
 					placeholder={APP_CONFIG.defaults.gatewayUrl}
 					autoComplete="url"
 					spellCheck={false}
@@ -157,9 +140,9 @@ export function ConnectForm({
 					aria-describedby={gatewayError ? `${id}-gw-err` : undefined}
 					className="font-mono tabular-nums"
 				/>
-			</FormField>
+			</ConnectFormField>
 
-			<FormField
+			<ConnectFormField
 				id={`${id}-user`}
 				errorId={`${id}-user-err`}
 				label="Username"
@@ -170,10 +153,14 @@ export function ConnectForm({
 					type="text"
 					value={username}
 					maxLength={MAX_USERNAME_LENGTH}
-					onChange={handleChange(setUsernameInput, (value) =>
-						stripControlChars(value).slice(0, MAX_USERNAME_LENGTH),
+					onChange={handleChange(setUsernameInput, (v) =>
+						stripControlChars(v).slice(0, MAX_USERNAME_LENGTH),
 					)}
-					onBlur={handleUsernameBlur}
+					onBlur={() => {
+						const trimmed = username.trim();
+						if (trimmed !== username) setUsernameInput(trimmed);
+						setTouched((prev) => ({ ...prev, user: true }));
+					}}
 					placeholder={APP_CONFIG.defaults.username}
 					autoComplete="username"
 					spellCheck={false}
@@ -182,19 +169,22 @@ export function ConnectForm({
 					aria-invalid={usernameError !== null}
 					aria-describedby={usernameError ? `${id}-user-err` : undefined}
 				/>
-			</FormField>
+			</ConnectFormField>
 
-			<FormField id={`${id}-pw`} errorId={`${id}-pw-err`} label="Password" error={passwordError}>
+			<ConnectFormField
+				id={`${id}-pw`}
+				errorId={`${id}-pw-err`}
+				label="Password"
+				error={passwordError}
+			>
 				<div className="relative">
 					<Input
 						id={`${id}-pw`}
 						type={showPassword ? "text" : "password"}
 						value={password}
 						maxLength={MAX_LOGIN_PASSWORD_LENGTH}
-						onChange={handleChange(setPassword, (value) =>
-							value.slice(0, MAX_LOGIN_PASSWORD_LENGTH),
-						)}
-						onBlur={() => setPasswordTouched(true)}
+						onChange={handleChange(setPassword, (v) => v.slice(0, MAX_LOGIN_PASSWORD_LENGTH))}
+						onBlur={() => setTouched((prev) => ({ ...prev, pw: true }))}
 						autoComplete="current-password"
 						disabled={disabled}
 						aria-required="true"
@@ -219,7 +209,7 @@ export function ConnectForm({
 						)}
 					</Button>
 				</div>
-			</FormField>
+			</ConnectFormField>
 
 			<div className="flex items-center gap-2.5 pt-0.5">
 				<Checkbox
@@ -235,6 +225,41 @@ export function ConnectForm({
 					Save credentials in {keychainName}
 				</Label>
 			</div>
+
+			{saveCredentials ? (
+				<ConnectFormField
+					id={`${id}-profile-name`}
+					errorId={`${id}-profile-name-err`}
+					label={
+						<>
+							Profile name <span className="font-normal text-muted-foreground">(optional)</span>
+						</>
+					}
+					trailing={
+						profileName.length > 0 ? (
+							<span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+								{profileName.length}/{MAX_PROFILE_NAME_LENGTH}
+							</span>
+						) : null
+					}
+					error={profileNameError}
+				>
+					<Input
+						id={`${id}-profile-name`}
+						type="text"
+						value={profileName}
+						maxLength={MAX_PROFILE_NAME_LENGTH}
+						onChange={handleChange(setProfileName, (v) =>
+							stripControlChars(v).slice(0, MAX_PROFILE_NAME_LENGTH),
+						)}
+						onBlur={() => setTouched((prev) => ({ ...prev, name: true }))}
+						placeholder="Home Router"
+						disabled={disabled}
+						aria-invalid={profileNameError !== null}
+						aria-describedby={profileNameError ? `${id}-profile-name-err` : undefined}
+					/>
+				</ConnectFormField>
+			) : null}
 
 			<Button
 				type="submit"

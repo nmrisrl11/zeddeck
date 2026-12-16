@@ -1,7 +1,10 @@
 import { APP_CONFIG } from "@/config/app";
 import type {
 	AdminPasswordPayload,
+	BandSteeringConfig,
+	DiagnosticKind,
 	ParentalControlPayload,
+	WifiRadioSchedule,
 	WifiUpdatePayload,
 	WlanMacFilterRulePayload,
 } from "@/types/router";
@@ -36,6 +39,15 @@ export const ADMIN_PASSWORD_LONG_THRESHOLD = 15;
 export const MAX_MAC_HEX_LENGTH = 12;
 export const MAX_MAC_FORMATTED_LENGTH = 17;
 export const MAX_DEVICE_NICKNAME_LENGTH = 32;
+export const MAX_PROFILE_NAME_LENGTH = 40;
+export const MIN_WIFI_MAX_CLIENTS = 1;
+export const MAX_WIFI_MAX_CLIENTS = 64;
+export const MIN_BAND_STEERING_RSSI = -95;
+export const MAX_BAND_STEERING_RSSI = -30;
+export const MAX_DIAGNOSTIC_TARGET_LENGTH = 253;
+export const MAX_PING_COUNT = 4;
+export const MAX_TRACEROUTE_HOPS = 15;
+export const MAX_GATEWAY_PROBES = 4;
 
 const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const BARE_IPV4_PORT_PATTERN = /^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?::(\d{1,5}))?$/;
@@ -421,15 +433,33 @@ export function validateWifiUpdate(
 		return passwordResult;
 	}
 
+	const next: WifiUpdatePayload = {
+		id,
+		ssid: ssidResult.value,
+		password: passwordResult.value,
+		enabled: payload.enabled,
+		hidden: payload.hidden,
+	};
+
+	if (payload.vapIsolationEnabled !== undefined) {
+		next.vapIsolationEnabled = payload.vapIsolationEnabled;
+	}
+
+	if (payload.maxClients !== undefined) {
+		if (payload.maxClients !== null) {
+			const maxClientsResult = validateMaxClients(payload.maxClients);
+			if (!maxClientsResult.valid) {
+				return maxClientsResult;
+			}
+			next.maxClients = maxClientsResult.value;
+		} else {
+			next.maxClients = null;
+		}
+	}
+
 	return {
 		valid: true,
-		value: {
-			id,
-			ssid: ssidResult.value,
-			password: passwordResult.value,
-			enabled: payload.enabled,
-			hidden: payload.hidden,
-		},
+		value: next,
 	};
 }
 
@@ -863,4 +893,266 @@ export function validateAdminPasswordChange(
 			newPassword: newPasswordCheck.value,
 		},
 	};
+}
+
+/**
+ * Validates a saved router profile display name (`1–40` characters after trimming, no control characters).
+ *
+ * Mirrors `src-tauri/src/security.rs::validate_profile_name`.
+ */
+export function validateProfileName(input: string): ValidationResult<string> {
+	if (CONTROL_CHAR_PATTERN.test(input)) {
+		return { valid: false, error: "Profile name cannot contain control characters." };
+	}
+
+	const trimmed = input.trim();
+	if (trimmed.length === 0) {
+		return { valid: false, error: "Profile name cannot be empty." };
+	}
+
+	if (trimmed.length > MAX_PROFILE_NAME_LENGTH) {
+		return {
+			valid: false,
+			error: `Profile name must be ${MAX_PROFILE_NAME_LENGTH} characters or fewer.`,
+		};
+	}
+
+	return { valid: true, value: trimmed };
+}
+
+/**
+ * Validates a 24-hour `HH:MM` time string and returns canonical zero-padded `HH:MM`.
+ *
+ * Mirrors `src-tauri/src/security.rs::validate_time_hhmm`.
+ */
+export function validateTimeHhmm(input: string): ValidationResult<string> {
+	const parsed = parseClockTime(input);
+	if (!parsed.valid) {
+		return parsed;
+	}
+	return { valid: true, value: parsed.value.canonical };
+}
+
+/**
+ * Validates a Wi-Fi radio sleep/timer schedule (`HH:MM` 24-hour clock).
+ * Overnight windows (e.g. `23:00` to `06:00`) are allowed; when `enabled`,
+ * `startTime` and `endTime` cannot be identical.
+ */
+export function validateWifiRadioSchedule(
+	schedule: WifiRadioSchedule,
+): ValidationResult<WifiRadioSchedule> {
+	const start = validateTimeHhmm(schedule.startTime);
+	if (!start.valid) {
+		return start;
+	}
+
+	const end = validateTimeHhmm(schedule.endTime);
+	if (!end.valid) {
+		return end;
+	}
+
+	if (schedule.enabled && start.value === end.value) {
+		return {
+			valid: false,
+			error: "Schedule start and end times cannot be identical when enabled.",
+		};
+	}
+
+	return {
+		valid: true,
+		value: {
+			enabled: schedule.enabled,
+			startTime: start.value,
+			endTime: end.value,
+		},
+	};
+}
+
+/**
+ * Validates per-SSID maximum concurrent Wi-Fi clients (`1..=64`).
+ *
+ * Mirrors `src-tauri/src/security.rs::validate_max_clients`.
+ */
+export function validateMaxClients(value: number): ValidationResult<number> {
+	if (!Number.isInteger(value) || value < MIN_WIFI_MAX_CLIENTS || value > MAX_WIFI_MAX_CLIENTS) {
+		return {
+			valid: false,
+			error: `Max clients must be a whole number between ${MIN_WIFI_MAX_CLIENTS} and ${MAX_WIFI_MAX_CLIENTS}.`,
+		};
+	}
+	return { valid: true, value };
+}
+
+/**
+ * Validates a Band Steering RSSI threshold in dBm (`-95..=-30`).
+ *
+ * Mirrors `src-tauri/src/security.rs::validate_rssi_limit`.
+ */
+export function validateRssiLimit(value: number): ValidationResult<number> {
+	if (
+		!Number.isInteger(value) ||
+		value < MIN_BAND_STEERING_RSSI ||
+		value > MAX_BAND_STEERING_RSSI
+	) {
+		return {
+			valid: false,
+			error: `RSSI threshold must be a whole number between ${MIN_BAND_STEERING_RSSI} and ${MAX_BAND_STEERING_RSSI} dBm.`,
+		};
+	}
+	return { valid: true, value };
+}
+
+/**
+ * Validates a full `BandSteeringConfig` payload before sending to the router.
+ */
+export function validateBandSteeringConfig(
+	config: BandSteeringConfig,
+): ValidationResult<BandSteeringConfig> {
+	const rssi24 = validateRssiLimit(config.rssiLimit24g);
+	if (!rssi24.valid) {
+		return rssi24;
+	}
+
+	const rssi5 = validateRssiLimit(config.rssiLimit5g);
+	if (!rssi5.valid) {
+		return rssi5;
+	}
+
+	return {
+		valid: true,
+		value: {
+			enabled: config.enabled,
+			loadBalanceEnabled: config.loadBalanceEnabled,
+			rssiLimit24g: rssi24.value,
+			rssiLimit5g: rssi5.value,
+		},
+	};
+}
+
+const ASCII_WHITESPACE_PATTERN = /\s/;
+const HOSTNAME_ALLOWED_PATTERN = /^[a-zA-Z0-9.-]+$/;
+const ONLY_DIGITS_AND_DOTS_PATTERN = /^[0-9.]+$/;
+const HOSTNAME_LABEL_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+
+function isValidIpv6Literal(candidate: string): boolean {
+	if (!candidate.includes(":") || candidate.includes("[") || candidate.includes("]")) {
+		return false;
+	}
+	try {
+		const url = new URL(`http://[${candidate}]/`);
+		return url.hostname.startsWith("[") && url.hostname.endsWith("]");
+	} catch {
+		return false;
+	}
+}
+
+function isValidRfcHostname(candidate: string): boolean {
+	if (candidate.length === 0 || candidate.length > MAX_DIAGNOSTIC_TARGET_LENGTH) {
+		return false;
+	}
+	if (candidate.startsWith("-") || candidate.startsWith(".") || candidate.endsWith(".")) {
+		return false;
+	}
+	if (!HOSTNAME_ALLOWED_PATTERN.test(candidate)) {
+		return false;
+	}
+	if (ONLY_DIGITS_AND_DOTS_PATTERN.test(candidate)) {
+		return false;
+	}
+	return candidate.split(".").every((label) => HOSTNAME_LABEL_PATTERN.test(label));
+}
+
+/**
+ * Validates a local diagnostic target strictly according to `kind`.
+ *
+ * Mirrors `src-tauri/src/diagnostics.rs::validate_diagnostic_target`.
+ */
+export function validateDiagnosticTarget(
+	kind: DiagnosticKind,
+	target: string,
+): ValidationResult<string> {
+	if (kind === "gatewayLatency") {
+		return validateGatewayUrl(target);
+	}
+
+	if (CONTROL_CHAR_PATTERN.test(target)) {
+		return {
+			valid: false,
+			error: "Diagnostic target cannot contain spaces or control characters.",
+		};
+	}
+
+	const trimmed = target.trim();
+	if (trimmed.length === 0) {
+		return { valid: false, error: "Diagnostic target cannot be empty." };
+	}
+
+	if (trimmed.length > MAX_DIAGNOSTIC_TARGET_LENGTH) {
+		return {
+			valid: false,
+			error: `Diagnostic target must be ${MAX_DIAGNOSTIC_TARGET_LENGTH} characters or fewer.`,
+		};
+	}
+
+	if (trimmed.startsWith("-")) {
+		return { valid: false, error: "Diagnostic target cannot start with '-'." };
+	}
+
+	if (ASCII_WHITESPACE_PATTERN.test(trimmed)) {
+		return {
+			valid: false,
+			error: "Diagnostic target cannot contain spaces or control characters.",
+		};
+	}
+
+	const ipv4 = parseIpv4Octets(trimmed);
+	if (ipv4) {
+		return { valid: true, value: `${ipv4[0]}.${ipv4[1]}.${ipv4[2]}.${ipv4[3]}` };
+	}
+
+	if (isValidIpv6Literal(trimmed)) {
+		return { valid: true, value: trimmed.toLowerCase() };
+	}
+
+	if (isValidRfcHostname(trimmed)) {
+		return { valid: true, value: trimmed.toLowerCase() };
+	}
+
+	return {
+		valid: false,
+		error:
+			"Enter a valid IPv4 address, IPv6 address, or hostname (letters, digits, dots, and hyphens only).",
+	};
+}
+
+/**
+ * Validates the optional diagnostic count/hop limit against safety caps.
+ */
+export function validateDiagnosticCount(
+	kind: DiagnosticKind,
+	count?: number | null,
+): ValidationResult<number | undefined> {
+	if (count === undefined || count === null) {
+		return { valid: true, value: undefined };
+	}
+
+	if (kind === "dnsLookup") {
+		return { valid: true, value: undefined };
+	}
+
+	const max =
+		kind === "traceroute"
+			? MAX_TRACEROUTE_HOPS
+			: kind === "gatewayLatency"
+				? MAX_GATEWAY_PROBES
+				: MAX_PING_COUNT;
+
+	if (!Number.isInteger(count) || count < 1 || count > max) {
+		return {
+			valid: false,
+			error: `Count must be a whole number between 1 and ${max}.`,
+		};
+	}
+
+	return { valid: true, value: count };
 }

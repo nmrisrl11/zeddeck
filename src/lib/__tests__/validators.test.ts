@@ -13,15 +13,23 @@ import {
 	stripControlChars,
 	validateAdminPassword,
 	validateAdminPasswordChange,
+	validateBandSteeringConfig,
 	validateDeviceNickname,
+	validateDiagnosticCount,
+	validateDiagnosticTarget,
 	validateGatewayUrl,
 	validateMacAddress,
+	validateMaxClients,
 	validateParentalControlPayload,
 	validateParentalSchedule,
+	validateProfileName,
+	validateRssiLimit,
 	validateRuleName,
 	validateSsid,
+	validateTimeHhmm,
 	validateUsername,
 	validateWifiPassword,
+	validateWifiRadioSchedule,
 	validateWifiUpdate,
 	validateWlanMacFilterRule,
 	validateWpaPassphrase,
@@ -631,5 +639,148 @@ describe("getAdminPasswordChecks, validateAdminPassword & validateAdminPasswordC
 				}
 			}
 		}
+	});
+});
+
+describe("Group 1 validators (profile name, Wi-Fi schedule, maxClients, RSSI, diagnostics)", () => {
+	it("validates saved router profile names (1–40 chars, trimmed, no control chars)", () => {
+		expect(validateProfileName("  Home Fiber  ")).toEqual({ valid: true, value: "Home Fiber" });
+		expect(validateProfileName("P".repeat(40)).valid).toBe(true);
+		expect(validateProfileName("").valid).toBe(false);
+		expect(validateProfileName("   ").valid).toBe(false);
+		expect(validateProfileName("P".repeat(41)).valid).toBe(false);
+		expect(validateProfileName("Home\nRouter").valid).toBe(false);
+	});
+
+	it("validates 24-hour HH:MM times and Wi-Fi radio schedules (including overnight windows)", () => {
+		expect(validateTimeHhmm("8:05")).toEqual({ valid: true, value: "08:05" });
+		expect(validateTimeHhmm("23:59")).toEqual({ valid: true, value: "23:59" });
+		expect(validateTimeHhmm("24:00").valid).toBe(false);
+		expect(validateTimeHhmm("12:60").valid).toBe(false);
+
+		// Overnight sleep schedule (23:00 -> 06:00) is allowed
+		expect(
+			validateWifiRadioSchedule({ enabled: true, startTime: "23:00", endTime: "6:00" }),
+		).toEqual({
+			valid: true,
+			value: { enabled: true, startTime: "23:00", endTime: "06:00" },
+		});
+
+		// Identical start and end times rejected when enabled, allowed when disabled
+		expect(
+			validateWifiRadioSchedule({ enabled: true, startTime: "22:00", endTime: "22:00" }).valid,
+		).toBe(false);
+		expect(
+			validateWifiRadioSchedule({ enabled: false, startTime: "22:00", endTime: "22:00" }).valid,
+		).toBe(true);
+	});
+
+	it("validates Wi-Fi maxClients (1..=64) standalone and inside validateWifiUpdate", () => {
+		expect(validateMaxClients(1)).toEqual({ valid: true, value: 1 });
+		expect(validateMaxClients(64)).toEqual({ valid: true, value: 64 });
+		expect(validateMaxClients(0).valid).toBe(false);
+		expect(validateMaxClients(65).valid).toBe(false);
+		expect(validateMaxClients(12.5).valid).toBe(false);
+
+		expect(
+			validateWifiUpdate({
+				id: "DEV.WIFI.AP1",
+				ssid: "HomeWiFi",
+				password: "ValidPassword123",
+				enabled: true,
+				hidden: false,
+				vapIsolationEnabled: true,
+				maxClients: 24,
+			}),
+		).toEqual({
+			valid: true,
+			value: {
+				id: "DEV.WIFI.AP1",
+				ssid: "HomeWiFi",
+				password: "ValidPassword123",
+				enabled: true,
+				hidden: false,
+				vapIsolationEnabled: true,
+				maxClients: 24,
+			},
+		});
+
+		expect(
+			validateWifiUpdate({
+				id: "DEV.WIFI.AP1",
+				ssid: "HomeWiFi",
+				password: "ValidPassword123",
+				enabled: true,
+				hidden: false,
+				maxClients: 99,
+			}).valid,
+		).toBe(false);
+	});
+
+	it("validates Band Steering RSSI thresholds (-95..=-30) and full config", () => {
+		expect(validateRssiLimit(-95)).toEqual({ valid: true, value: -95 });
+		expect(validateRssiLimit(-30)).toEqual({ valid: true, value: -30 });
+		expect(validateRssiLimit(-96).valid).toBe(false);
+		expect(validateRssiLimit(-29).valid).toBe(false);
+		expect(validateRssiLimit(-65.5).valid).toBe(false);
+
+		expect(
+			validateBandSteeringConfig({
+				enabled: true,
+				loadBalanceEnabled: true,
+				rssiLimit24g: -75,
+				rssiLimit5g: -68,
+			}),
+		).toEqual({
+			valid: true,
+			value: {
+				enabled: true,
+				loadBalanceEnabled: true,
+				rssiLimit24g: -75,
+				rssiLimit5g: -68,
+			},
+		});
+
+		expect(
+			validateBandSteeringConfig({
+				enabled: true,
+				loadBalanceEnabled: false,
+				rssiLimit24g: -100,
+				rssiLimit5g: -70,
+			}).valid,
+		).toBe(false);
+	});
+
+	it("validates diagnostic targets (rejecting flags/shell injection) and count caps", () => {
+		expect(validateDiagnosticTarget("ping", "1.1.1.1")).toEqual({ valid: true, value: "1.1.1.1" });
+		expect(validateDiagnosticTarget("dnsLookup", "Example.COM")).toEqual({
+			valid: true,
+			value: "example.com",
+		});
+		expect(validateDiagnosticTarget("traceroute", "2001:4860:4860::8888")).toEqual({
+			valid: true,
+			value: "2001:4860:4860::8888",
+		});
+		expect(validateDiagnosticTarget("gatewayLatency", "https://192.168.1.1/")).toEqual({
+			valid: true,
+			value: "https://192.168.1.1",
+		});
+
+		// Rejects flag injection, shell metacharacters, spaces, malformed IPs, and public gateway URLs
+		expect(validateDiagnosticTarget("ping", "-c 1 1.1.1.1").valid).toBe(false);
+		expect(validateDiagnosticTarget("ping", "-n").valid).toBe(false);
+		expect(validateDiagnosticTarget("ping", "1.1.1.1; whoami").valid).toBe(false);
+		expect(validateDiagnosticTarget("ping", "1.1.1.1 && calc").valid).toBe(false);
+		expect(validateDiagnosticTarget("ping", "999.999.999.999").valid).toBe(false);
+		expect(validateDiagnosticTarget("ping", "bad\ntarget").valid).toBe(false);
+		expect(validateDiagnosticTarget("gatewayLatency", "https://8.8.8.8").valid).toBe(false);
+
+		// Count caps
+		expect(validateDiagnosticCount("ping", 4)).toEqual({ valid: true, value: 4 });
+		expect(validateDiagnosticCount("ping", 5).valid).toBe(false);
+		expect(validateDiagnosticCount("traceroute", 15)).toEqual({ valid: true, value: 15 });
+		expect(validateDiagnosticCount("traceroute", 16).valid).toBe(false);
+		expect(validateDiagnosticCount("gatewayLatency", 4)).toEqual({ valid: true, value: 4 });
+		expect(validateDiagnosticCount("gatewayLatency", 0).valid).toBe(false);
 	});
 });

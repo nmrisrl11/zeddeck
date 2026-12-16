@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
+import { CheckCircle2Icon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { MAX_WIFI_MAX_CLIENTS, MIN_WIFI_MAX_CLIENTS } from "@/lib/validators";
 
 export interface WifiFieldProps {
 	id: string;
@@ -78,8 +81,10 @@ export interface WifiToggleGroupProps {
 	idPrefix: string;
 	enabled: boolean;
 	hidden: boolean;
+	vapIsolationEnabled?: boolean | null;
 	onEnabledChange: (checked: boolean) => void;
 	onHiddenChange: (checked: boolean) => void;
+	onVapIsolationChange?: (checked: boolean) => void;
 }
 
 export function WifiToggleGroup(props: WifiToggleGroupProps) {
@@ -102,6 +107,21 @@ export function WifiToggleGroup(props: WifiToggleGroupProps) {
 		},
 	];
 
+	if (
+		props.vapIsolationEnabled !== undefined &&
+		props.vapIsolationEnabled !== null &&
+		props.onVapIsolationChange
+	) {
+		items.push({
+			id: `${props.idPrefix}-vap-isolation`,
+			descId: `${props.idPrefix}-vap-isolation-desc`,
+			label: "Client Isolation (AP Isolation)",
+			description: "Block clients on this SSID from reaching LAN devices or each other.",
+			checked: props.vapIsolationEnabled,
+			onChange: props.onVapIsolationChange,
+		});
+	}
+
 	return (
 		<div className="divide-y divide-border rounded-lg border border-border bg-muted/30">
 			{items.map((item) => (
@@ -123,6 +143,93 @@ export function WifiToggleGroup(props: WifiToggleGroupProps) {
 					/>
 				</div>
 			))}
+		</div>
+	);
+}
+
+export interface WifiMaxClientsFieldProps {
+	id: string;
+	value: string;
+	error: string | null;
+	onChange: (value: string) => void;
+	onBlur: () => void;
+}
+
+export function WifiMaxClientsField({
+	id,
+	value,
+	error,
+	onChange,
+	onBlur,
+}: WifiMaxClientsFieldProps) {
+	const descId = `${id}-desc`;
+	const errorId = `${id}-err`;
+
+	return (
+		<div className="space-y-2 rounded-lg border border-border bg-muted/30 px-3.5 py-2.5">
+			<div className="flex items-center justify-between gap-4">
+				<div className="min-w-0 space-y-0.5">
+					<Label htmlFor={id} className="text-sm font-medium text-foreground">
+						Max Clients
+					</Label>
+					<p id={descId} className="text-xs text-muted-foreground">
+						Concurrent device limit (
+						<span className="font-mono tabular-nums">
+							{MIN_WIFI_MAX_CLIENTS}–{MAX_WIFI_MAX_CLIENTS}
+						</span>
+						).
+					</p>
+				</div>
+				<Input
+					id={id}
+					type="text"
+					inputMode="numeric"
+					pattern="[0-9]*"
+					maxLength={3}
+					value={value}
+					onBlur={onBlur}
+					onChange={(event) => onChange(event.target.value)}
+					autoComplete="off"
+					spellCheck={false}
+					aria-invalid={error !== null}
+					aria-describedby={error ? `${descId} ${errorId}` : descId}
+					className="h-8 w-20 shrink-0 text-right font-mono text-xs tabular-nums"
+				/>
+			</div>
+			{error ? (
+				<p id={errorId} role="alert" className="text-xs text-destructive-text">
+					{error}
+				</p>
+			) : null}
+		</div>
+	);
+}
+
+export interface WifiSuccessNoticeProps {
+	message: string;
+	dismissLabel: string;
+	onDismiss: () => void;
+}
+
+export function WifiSuccessNotice({ message, dismissLabel, onDismiss }: WifiSuccessNoticeProps) {
+	return (
+		<div
+			role="status"
+			aria-live="polite"
+			className="flex items-center gap-2 rounded-lg border border-status-online/25 bg-status-online/10 px-3 py-2 text-xs text-foreground"
+		>
+			<CheckCircle2Icon className="size-4 shrink-0 text-status-online" aria-hidden="true" />
+			<span className="min-w-0 flex-1">{message}</span>
+			<Button
+				type="button"
+				variant="ghost"
+				size="icon-xs"
+				aria-label={dismissLabel}
+				onClick={onDismiss}
+				className="shrink-0"
+			>
+				<XIcon className="size-3.5" aria-hidden="true" />
+			</Button>
 		</div>
 	);
 }

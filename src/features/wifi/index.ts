@@ -1,5 +1,9 @@
 export { WifiAdvancedControls } from "@/features/wifi/wifi-advanced-controls";
 export {
+	WifiBandSteeringCard,
+	type WifiBandSteeringCardProps,
+} from "@/features/wifi/wifi-band-steering-card";
+export {
 	WifiChannelScanCard,
 	type WifiChannelScanCardProps,
 } from "@/features/wifi/wifi-channel-scan-card";
@@ -39,6 +43,10 @@ export {
 	WifiRadioConfirmDialog,
 	type WifiRadioConfirmDialogProps,
 } from "@/features/wifi/wifi-radio-confirm-dialog";
+export {
+	WifiRadioScheduleCard,
+	type WifiRadioScheduleCardProps,
+} from "@/features/wifi/wifi-radio-schedule-card";
 export { WifiScannerPanel } from "@/features/wifi/wifi-scanner-panel";
 export { WifiScannerTable, type WifiScannerTableProps } from "@/features/wifi/wifi-scanner-table";
 export { WifiView } from "@/features/wifi/wifi-view";

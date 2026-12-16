@@ -1,30 +1,25 @@
 import { useId, useState } from "react";
-import {
-	CheckCircle2Icon,
-	CheckIcon,
-	CopyIcon,
-	EyeIcon,
-	EyeOffIcon,
-	RotateCcwIcon,
-	XIcon,
-} from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { IconTooltipButton, WifiField, WifiToggleGroup } from "@/features/wifi/wifi-card-controls";
+import {
+	WifiField,
+	WifiMaxClientsField,
+	WifiSuccessNotice,
+	WifiToggleGroup,
+} from "@/features/wifi/wifi-card-controls";
 import { WifiConfirmDialog } from "@/features/wifi/wifi-confirm-dialog";
 import { evaluateWifiDraft, updateWifiOverrides, type WifiDraft } from "@/features/wifi/wifi-diff";
 import { WifiNetworkCardHeader } from "@/features/wifi/wifi-network-card-header";
+import { WifiPasswordField } from "@/features/wifi/wifi-password-field";
 import { WifiQrDialog } from "@/features/wifi/wifi-qr-dialog";
-import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
+import { WifiSaveFooter } from "@/features/wifi/wifi-save-footer";
 import { getWifiBandMeta } from "@/lib/device-display";
 import {
 	clampUtf8Bytes,
 	MAX_SSID_BYTES,
-	MAX_WPA_PASSPHRASE_LENGTH,
-	MIN_WPA_PASSPHRASE_LENGTH,
 	stripControlChars,
+	validateMaxClients,
 	validateSsid,
 	validateWifiPassword,
 } from "@/lib/validators";
@@ -38,21 +33,21 @@ export interface WifiNetworkCardProps {
 
 export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetworkCardProps) {
 	const [overrides, setOverrides] = useState<Partial<WifiDraft>>({});
+	const [maxClientsText, setMaxClientsText] = useState<string | null>(null);
 	const [ssidTouched, setSsidTouched] = useState(false);
 	const [passwordTouched, setPasswordTouched] = useState(false);
-	const [showPassword, setShowPassword] = useState(false);
+	const [maxClientsTouched, setMaxClientsTouched] = useState(false);
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const [qrOpen, setQrOpen] = useState(false);
 	const [appliedSuccess, setAppliedSuccess] = useState(false);
 
-	const { copiedKey, copy } = useCopyToClipboard();
 	const id = useId();
 	const state = evaluateWifiDraft(network, overrides);
 	const bandMeta = getWifiBandMeta(network.band);
-	const copyKey = `wifi-pw:${network.id}`;
-	const isPasswordCopied = copiedKey === copyKey;
-	const toggleAction = showPassword ? "Hide" : "Show";
-	const copyAction = isPasswordCopied ? "Copied" : "Copy";
+
+	const supportsVapIsolation =
+		network.vapIsolationEnabled !== undefined && network.vapIsolationEnabled !== null;
+	const supportsMaxClients = network.maxClients !== undefined && network.maxClients !== null;
 
 	const ssidCheck = validateSsid(state.draft.ssid);
 	const resolvedSsidError =
@@ -61,6 +56,16 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 	const passwordCheck = validateWifiPassword(state.draft.password);
 	const resolvedPasswordError =
 		state.passwordError ?? (passwordTouched && !passwordCheck.valid ? passwordCheck.error : null);
+
+	const maxClientsCheck = supportsMaxClients
+		? validateMaxClients(state.draft.maxClients ?? Number.NaN)
+		: null;
+	const resolvedMaxClientsError =
+		state.maxClientsError ??
+		(maxClientsTouched && maxClientsCheck && !maxClientsCheck.valid ? maxClientsCheck.error : null);
+
+	const displayedMaxClients =
+		maxClientsText ?? (supportsMaxClients ? String(network.maxClients) : "");
 
 	const canSave = state.isDirty && state.validatedPayload !== null;
 	const pendingNoun = state.changes.length === 1 ? "change" : "changes";
@@ -73,6 +78,26 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 		setOverrides((prev) => updateWifiOverrides(prev, network, key, value));
 	}
 
+	function handleMaxClientsChange(raw: string) {
+		const digits = raw.replace(/[^\d]/g, "").slice(0, 3);
+		setMaxClientsTouched(true);
+		if (supportsMaxClients && digits === String(network.maxClients)) {
+			setMaxClientsText(null);
+			updateField("maxClients", network.maxClients);
+			return;
+		}
+		setMaxClientsText(digits);
+		updateField("maxClients", digits.length === 0 ? Number.NaN : Number(digits));
+	}
+
+	function resetDraft() {
+		setOverrides({});
+		setMaxClientsText(null);
+		setSsidTouched(false);
+		setPasswordTouched(false);
+		setMaxClientsTouched(false);
+	}
+
 	async function handleConfirmApply(): Promise<RouterErrorPayload | null> {
 		if (!state.validatedPayload) {
 			return { code: "validationError", message: state.validationError ?? "Invalid Wi-Fi input." };
@@ -81,9 +106,7 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 		if (err) {
 			return err;
 		}
-		setOverrides({});
-		setSsidTouched(false);
-		setPasswordTouched(false);
+		resetDraft();
 		setAppliedSuccess(true);
 		return null;
 	}
@@ -129,127 +152,61 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 						/>
 					</WifiField>
 
-					<WifiField
+					<WifiPasswordField
 						id={`${id}-pw`}
-						errorId={`${id}-pw-err`}
-						label="Wi-Fi Password"
-						counter={`${state.draft.password.length} / ${MAX_WPA_PASSPHRASE_LENGTH} (min ${MIN_WPA_PASSPHRASE_LENGTH})`}
-						counterTitle={`${MIN_WPA_PASSPHRASE_LENGTH} to ${MAX_WPA_PASSPHRASE_LENGTH} printable ASCII characters`}
-						counterInvalid={resolvedPasswordError !== null}
+						networkId={network.id}
+						bandLabel={bandMeta.label}
+						value={state.draft.password}
+						hasExistingPassword={network.password !== null}
 						error={resolvedPasswordError}
-					>
-						<div className="flex items-center gap-1.5">
-							<Input
-								id={`${id}-pw`}
-								type={showPassword ? "text" : "password"}
-								value={state.draft.password}
-								maxLength={MAX_WPA_PASSPHRASE_LENGTH}
-								onBlur={() => setPasswordTouched(true)}
-								onChange={(event) =>
-									updateField("password", event.target.value.slice(0, MAX_WPA_PASSPHRASE_LENGTH))
-								}
-								placeholder={
-									network.password !== null
-										? undefined
-										: `Enter ${MIN_WPA_PASSPHRASE_LENGTH}–${MAX_WPA_PASSPHRASE_LENGTH} character passphrase`
-								}
-								autoComplete="new-password"
-								spellCheck={false}
-								aria-required="true"
-								aria-invalid={resolvedPasswordError !== null}
-								aria-describedby={resolvedPasswordError ? `${id}-pw-err` : undefined}
-								className="min-w-0 flex-1 font-mono [&::-ms-clear]:hidden [&::-ms-reveal]:hidden"
-							/>
-							<IconTooltipButton
-								label={`${toggleAction} ${bandMeta.label} Wi-Fi password`}
-								tooltip={`${toggleAction} password`}
-								pressed={showPassword}
-								onClick={() => setShowPassword((prev) => !prev)}
-							>
-								{showPassword ? (
-									<EyeOffIcon className="size-4" aria-hidden="true" />
-								) : (
-									<EyeIcon className="size-4" aria-hidden="true" />
-								)}
-							</IconTooltipButton>
-							<IconTooltipButton
-								label={`${copyAction} ${bandMeta.label} Wi-Fi password`}
-								tooltip={`${copyAction} password`}
-								disabled={state.draft.password.length === 0}
-								onClick={() => void copy(copyKey, state.draft.password)}
-							>
-								{isPasswordCopied ? (
-									<CheckIcon className="size-4 text-status-online" aria-hidden="true" />
-								) : (
-									<CopyIcon className="size-4" aria-hidden="true" />
-								)}
-							</IconTooltipButton>
-						</div>
-						<span className="sr-only" role="status" aria-live="polite">
-							{isPasswordCopied ? `${bandMeta.label} Wi-Fi password copied to clipboard.` : ""}
-						</span>
-					</WifiField>
+						onChange={(value) => updateField("password", value)}
+						onBlur={() => setPasswordTouched(true)}
+					/>
 
 					<WifiToggleGroup
 						idPrefix={id}
 						enabled={state.draft.enabled}
 						hidden={state.draft.hidden}
+						vapIsolationEnabled={supportsVapIsolation ? state.draft.vapIsolationEnabled : null}
 						onEnabledChange={(checked) => updateField("enabled", checked)}
 						onHiddenChange={(checked) => updateField("hidden", checked)}
+						onVapIsolationChange={
+							supportsVapIsolation
+								? (checked) => updateField("vapIsolationEnabled", checked)
+								: undefined
+						}
 					/>
 
+					{supportsMaxClients ? (
+						<WifiMaxClientsField
+							id={`${id}-max-clients`}
+							value={displayedMaxClients}
+							error={resolvedMaxClientsError}
+							onChange={handleMaxClientsChange}
+							onBlur={() => setMaxClientsTouched(true)}
+						/>
+					) : null}
+
 					{appliedSuccess ? (
-						<div
-							role="status"
-							aria-live="polite"
-							className="flex items-center gap-2 rounded-lg border border-status-online/25 bg-status-online/10 px-3 py-2 text-xs text-foreground"
-						>
-							<CheckCircle2Icon className="size-4 shrink-0 text-status-online" aria-hidden="true" />
-							<span className="min-w-0 flex-1">Wi-Fi settings sent to router</span>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Dismiss confirmation"
-								onClick={() => setAppliedSuccess(false)}
-								className="shrink-0"
-							>
-								<XIcon className="size-3.5" aria-hidden="true" />
-							</Button>
-						</div>
+						<WifiSuccessNotice
+							message="Wi-Fi settings sent to router"
+							dismissLabel="Dismiss confirmation"
+							onDismiss={() => setAppliedSuccess(false)}
+						/>
 					) : null}
 				</CardContent>
 
-				<CardFooter className="flex items-center justify-between gap-2 border-t border-border px-5 py-3.5">
-					<span className="min-w-0 truncate font-mono text-xs text-muted-foreground tabular-nums">
-						{statusText}
-					</span>
-					<div className="flex shrink-0 items-center gap-2">
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							disabled={!state.isDirty}
-							onClick={() => {
-								setOverrides({});
-								setSsidTouched(false);
-								setPasswordTouched(false);
-								setAppliedSuccess(false);
-							}}
-						>
-							<RotateCcwIcon className="size-3.5" aria-hidden="true" />
-							<span>Reset</span>
-						</Button>
-						<Button
-							type="button"
-							size="sm"
-							disabled={!canSave}
-							onClick={() => setConfirmOpen(true)}
-						>
-							Save Changes
-						</Button>
-					</div>
-				</CardFooter>
+				<WifiSaveFooter
+					statusText={statusText}
+					canReset={state.isDirty}
+					canSave={canSave}
+					saveLabel="Save Changes"
+					onReset={() => {
+						resetDraft();
+						setAppliedSuccess(false);
+					}}
+					onSave={() => setConfirmOpen(true)}
+				/>
 			</Card>
 
 			<WifiConfirmDialog

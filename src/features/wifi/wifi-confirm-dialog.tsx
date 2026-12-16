@@ -134,7 +134,7 @@ export function WifiConfirmDialog({
 									className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs"
 								>
 									<span className="shrink-0 font-medium text-muted-foreground">{change.field}</span>
-									<div className="flex min-w-0 items-center gap-1.5 font-mono">
+									<div className="flex min-w-0 items-center gap-1.5 font-mono tabular-nums">
 										<span className="min-w-0 wrap-anywhere text-muted-foreground">
 											{change.before}
 										</span>

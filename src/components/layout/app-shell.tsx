@@ -1,4 +1,11 @@
-import { AlertCircleIcon, BellRingIcon, ShieldCheckIcon, XIcon } from "lucide-react";
+import {
+	AlertCircleIcon,
+	AlertTriangleIcon,
+	BellRingIcon,
+	CheckCircle2Icon,
+	ShieldCheckIcon,
+	XIcon,
+} from "lucide-react";
 
 import { Sidebar } from "@/components/layout/sidebar";
 import { TopBar } from "@/components/layout/top-bar";
@@ -23,6 +30,8 @@ export function AppShell() {
 	const clearError = useRouterStore((state) => state.clearError);
 	const recentUnknownDevices = useRouterStore((state) => state.recentUnknownDevices);
 	const dismissUnknownDevices = useRouterStore((state) => state.dismissUnknownDevices);
+	const wanAlert = useRouterStore((state) => state.wanAlert);
+	const dismissWanAlert = useRouterStore((state) => state.dismissWanAlert);
 	const openDevicesWithBand = useRouterStore((state) => state.openDevicesWithBand);
 
 	const errorGuidance = refreshError ? getRouterErrorGuidance(refreshError) : null;
@@ -41,6 +50,59 @@ export function AppShell() {
 
 				<ScrollArea className="min-h-0 flex-1 overflow-hidden">
 					<main className="mx-auto w-full max-w-5xl space-y-6 p-6">
+						{wanAlert ? (
+							wanAlert.status === "offline" ? (
+								<Alert variant="warning" className="rounded-xl pr-10">
+									<AlertTriangleIcon className="size-4" aria-hidden="true" />
+									<AlertTitle className="text-foreground">WAN internet disconnected</AlertTitle>
+									<AlertDescription className="text-muted-foreground">
+										<span className="font-mono text-foreground">{wanAlert.wanName}</span> lost its
+										internet connection. Local LAN router controls remain available.
+									</AlertDescription>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										aria-label="Dismiss WAN status alert"
+										onClick={dismissWanAlert}
+										className="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
+									>
+										<XIcon className="size-3.5" aria-hidden="true" />
+									</Button>
+								</Alert>
+							) : (
+								<div
+									role="status"
+									aria-live="polite"
+									className="relative flex items-start gap-3 rounded-xl border border-status-online/25 bg-status-online/10 px-4 py-3 pr-10 text-sm text-foreground"
+								>
+									<CheckCircle2Icon
+										className="mt-0.5 size-4 shrink-0 text-status-online"
+										aria-hidden="true"
+									/>
+									<div className="min-w-0 space-y-0.5">
+										<p className="leading-snug font-medium text-foreground">
+											WAN internet restored
+										</p>
+										<p className="text-xs text-muted-foreground">
+											<span className="font-mono text-foreground">{wanAlert.wanName}</span> is back
+											online.
+										</p>
+									</div>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										aria-label="Dismiss WAN status alert"
+										onClick={dismissWanAlert}
+										className="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
+									>
+										<XIcon className="size-3.5" aria-hidden="true" />
+									</Button>
+								</div>
+							)
+						) : null}
+
 						{recentUnknownDevices.length > 0 ? (
 							<Alert variant="warning" className="rounded-xl pr-10">
 								<BellRingIcon className="size-4" aria-hidden="true" />

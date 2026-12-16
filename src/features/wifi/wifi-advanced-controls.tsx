@@ -6,9 +6,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { WifiBandSteeringCard } from "@/features/wifi/wifi-band-steering-card";
 import { WifiChannelScanCard } from "@/features/wifi/wifi-channel-scan-card";
 import { WifiRadioCard } from "@/features/wifi/wifi-radio-card";
 import { WifiRadioConfirmDialog } from "@/features/wifi/wifi-radio-confirm-dialog";
+import { WifiRadioScheduleCard } from "@/features/wifi/wifi-radio-schedule-card";
 import { getRouterErrorGuidance } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
@@ -131,6 +133,10 @@ export function WifiAdvancedControls() {
 					onRequestDisableRadio={setRadioToDisable}
 				/>
 
+				<WifiRadioScheduleCard disabled={isBusy} />
+			</div>
+
+			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
 				<Card className="gap-0 rounded-xl border-border bg-card py-0 shadow-none">
 					<CardHeader className="border-b border-border px-5 py-4">
 						<CardTitle>
@@ -200,6 +206,8 @@ export function WifiAdvancedControls() {
 						</div>
 					</CardContent>
 				</Card>
+
+				<WifiBandSteeringCard disabled={isBusy} />
 			</div>
 
 			<WifiChannelScanCard

@@ -4,13 +4,16 @@ import { CheckIcon, ChevronDownIcon, CopyIcon, EthernetPortIcon, GlobeIcon } fro
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { LocalThroughputStrip } from "@/features/overview/local-throughput-strip";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { formatUptime } from "@/lib/formatters";
+import type { TelemetryHistory } from "@/lib/telemetry-history";
 import { cn } from "@/lib/utils";
 import type { LanPortStatus, NetworkTelemetry, WanConnectionStatus } from "@/types/router";
 
 export interface WanLanTelemetryCardProps {
 	telemetry: NetworkTelemetry | null;
+	telemetryHistory?: TelemetryHistory;
 }
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
@@ -161,7 +164,7 @@ function WanConnectionPanel({ connection, copiedKey, onCopy }: WanConnectionPane
 	);
 }
 
-export function WanLanTelemetryCard({ telemetry }: WanLanTelemetryCardProps) {
+export function WanLanTelemetryCard({ telemetry, telemetryHistory }: WanLanTelemetryCardProps) {
 	const { copiedKey, copy } = useCopyToClipboard();
 	const [showSecondaryWan, setShowSecondaryWan] = useState(false);
 	const secondaryWanId = useId();
@@ -329,6 +332,7 @@ export function WanLanTelemetryCard({ telemetry }: WanLanTelemetryCardProps) {
 					</div>
 				</section>
 			</div>
+			{telemetryHistory ? <LocalThroughputStrip telemetryHistory={telemetryHistory} /> : null}
 			<span className="sr-only" role="status" aria-live="polite">
 				{copiedKey ? "IP address copied to clipboard." : ""}
 			</span>

@@ -1,5 +1,6 @@
 import {
 	getUtf8ByteLength,
+	validateMaxClients,
 	validateSsid,
 	validateWifiUpdate,
 	validateWpaPassphrase,
@@ -11,6 +12,8 @@ export interface WifiDraft {
 	password: string;
 	enabled: boolean;
 	hidden: boolean;
+	vapIsolationEnabled?: boolean | null;
+	maxClients?: number | null;
 }
 
 export interface WifiChangeItem {
@@ -26,6 +29,7 @@ export interface WifiDraftEvaluation {
 	ssidBytes: number;
 	ssidError: string | null;
 	passwordError: string | null;
+	maxClientsError: string | null;
 	validatedPayload: WifiUpdatePayload | null;
 	validationError: string | null;
 }
@@ -37,6 +41,18 @@ export interface PartitionedWifiNetworks {
 }
 
 const AP_INDEX_PATTERN = /(?:^|\.)AP(\d+)$/i;
+const SIGNED_INT_PATTERN = /^-?\d+$/;
+
+export function sanitizeSignedIntInput(raw: string): string {
+	const trimmed = raw.trim();
+	const negative = trimmed.startsWith("-");
+	const digits = trimmed.replace(/[^\d]/g, "").slice(0, 3);
+	return negative ? `-${digits}` : digits;
+}
+
+export function parseStrictSignedInt(text: string): number {
+	return SIGNED_INT_PATTERN.test(text) ? Number(text) : Number.NaN;
+}
 
 export function parseWifiApIndex(networkId: string): number | null {
 	const match = AP_INDEX_PATTERN.exec(networkId.trim());
@@ -47,13 +63,35 @@ export function parseWifiApIndex(networkId: string): number | null {
 	return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
+function hasVapIsolationSupport(network: WifiNetwork): network is WifiNetwork & {
+	vapIsolationEnabled: boolean;
+} {
+	return network.vapIsolationEnabled !== undefined && network.vapIsolationEnabled !== null;
+}
+
+function hasMaxClientsSupport(network: WifiNetwork): network is WifiNetwork & {
+	maxClients: number;
+} {
+	return network.maxClients !== undefined && network.maxClients !== null;
+}
+
 export function draftFromNetwork(network: WifiNetwork): WifiDraft {
-	return {
+	const draft: WifiDraft = {
 		ssid: network.ssid,
 		password: network.password ?? "",
 		enabled: network.enabled,
 		hidden: network.hidden,
 	};
+
+	if (hasVapIsolationSupport(network)) {
+		draft.vapIsolationEnabled = network.vapIsolationEnabled;
+	}
+
+	if (hasMaxClientsSupport(network)) {
+		draft.maxClients = network.maxClients;
+	}
+
+	return draft;
 }
 
 export function computeWifiChanges(network: WifiNetwork, draft: WifiDraft): WifiChangeItem[] {
@@ -90,15 +128,57 @@ export function computeWifiChanges(network: WifiNetwork, draft: WifiDraft): Wifi
 		});
 	}
 
+	if (
+		hasVapIsolationSupport(network) &&
+		draft.vapIsolationEnabled !== undefined &&
+		draft.vapIsolationEnabled !== null &&
+		network.vapIsolationEnabled !== draft.vapIsolationEnabled
+	) {
+		changes.push({
+			field: "Client Isolation",
+			before: network.vapIsolationEnabled ? "On" : "Off",
+			after: draft.vapIsolationEnabled ? "On" : "Off",
+		});
+	}
+
+	if (
+		hasMaxClientsSupport(network) &&
+		draft.maxClients !== undefined &&
+		!Object.is(network.maxClients, draft.maxClients)
+	) {
+		const afterLabel =
+			draft.maxClients !== null && Number.isFinite(draft.maxClients)
+				? String(draft.maxClients)
+				: "—";
+		changes.push({
+			field: "Max Clients",
+			before: String(network.maxClients),
+			after: afterLabel,
+		});
+	}
+
 	return changes;
 }
 
 export function hasWifiChanges(network: WifiNetwork, draft: WifiDraft): boolean {
+	const vapChanged =
+		hasVapIsolationSupport(network) &&
+		draft.vapIsolationEnabled !== undefined &&
+		draft.vapIsolationEnabled !== null &&
+		network.vapIsolationEnabled !== draft.vapIsolationEnabled;
+
+	const maxClientsChanged =
+		hasMaxClientsSupport(network) &&
+		draft.maxClients !== undefined &&
+		!Object.is(network.maxClients, draft.maxClients);
+
 	return (
 		network.ssid.trim() !== draft.ssid.trim() ||
 		(network.password ?? "") !== draft.password ||
 		network.enabled !== draft.enabled ||
-		network.hidden !== draft.hidden
+		network.hidden !== draft.hidden ||
+		vapChanged ||
+		maxClientsChanged
 	);
 }
 
@@ -108,7 +188,7 @@ export function updateWifiOverrides<K extends keyof WifiDraft>(
 	key: K,
 	value: WifiDraft[K],
 ): Partial<WifiDraft> {
-	if (value === draftFromNetwork(network)[key]) {
+	if (Object.is(value, draftFromNetwork(network)[key])) {
 		if (!(key in prev)) {
 			return prev;
 		}
@@ -124,6 +204,9 @@ export function evaluateWifiDraft(
 	overrides: Partial<WifiDraft>,
 ): WifiDraftEvaluation {
 	const base = draftFromNetwork(network);
+	const supportsVapIsolation = hasVapIsolationSupport(network);
+	const supportsMaxClients = hasMaxClientsSupport(network);
+
 	const draft: WifiDraft = {
 		ssid: overrides.ssid ?? base.ssid,
 		password: overrides.password ?? base.password,
@@ -131,13 +214,49 @@ export function evaluateWifiDraft(
 		hidden: overrides.hidden ?? base.hidden,
 	};
 
+	if (supportsVapIsolation) {
+		draft.vapIsolationEnabled =
+			overrides.vapIsolationEnabled !== undefined
+				? overrides.vapIsolationEnabled
+				: base.vapIsolationEnabled;
+	}
+
+	if (supportsMaxClients) {
+		draft.maxClients = overrides.maxClients !== undefined ? overrides.maxClients : base.maxClients;
+	}
+
 	const isDirty = hasWifiChanges(network, draft);
 	const changes = isDirty ? computeWifiChanges(network, draft) : [];
 	const ssidBytes = getUtf8ByteLength(draft.ssid.trim());
 
 	const ssidResult = validateSsid(draft.ssid);
 	const passwordResult = validateWpaPassphrase(draft.password);
-	const updateResult = validateWifiUpdate({ id: network.id, ...draft });
+	const maxClientsResult = supportsMaxClients
+		? validateMaxClients(draft.maxClients ?? Number.NaN)
+		: null;
+
+	const payloadCandidate: WifiUpdatePayload = {
+		id: network.id,
+		ssid: draft.ssid,
+		password: draft.password,
+		enabled: draft.enabled,
+		hidden: draft.hidden,
+	};
+
+	if (
+		supportsVapIsolation &&
+		draft.vapIsolationEnabled !== undefined &&
+		draft.vapIsolationEnabled !== null &&
+		draft.vapIsolationEnabled !== network.vapIsolationEnabled
+	) {
+		payloadCandidate.vapIsolationEnabled = draft.vapIsolationEnabled;
+	}
+
+	if (supportsMaxClients && !Object.is(draft.maxClients, network.maxClients)) {
+		payloadCandidate.maxClients = draft.maxClients ?? Number.NaN;
+	}
+
+	const updateResult = validateWifiUpdate(payloadCandidate);
 
 	return {
 		draft,
@@ -149,6 +268,12 @@ export function evaluateWifiDraft(
 		passwordError:
 			(overrides.password !== undefined || isDirty) && !passwordResult.valid
 				? passwordResult.error
+				: null,
+		maxClientsError:
+			maxClientsResult !== null &&
+			(overrides.maxClients !== undefined || isDirty) &&
+			!maxClientsResult.valid
+				? maxClientsResult.error
 				: null,
 		validatedPayload: updateResult.valid ? updateResult.value : null,
 		validationError: updateResult.valid ? null : updateResult.error,

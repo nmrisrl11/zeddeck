@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 
 import { AppShell } from "@/components/layout";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { APP_CONFIG } from "@/config/app";
 import { ConnectScreen } from "@/features/connect";
+import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useRouterPolling } from "@/hooks/use-router-polling";
 import { useUnknownDeviceAlerts } from "@/hooks/use-unknown-device-alerts";
 import { setMinimizeToTray, updateTrayStatus } from "@/lib/tauri-api";
@@ -23,18 +24,26 @@ function formatTrayStatusLabel(isConnected: boolean, totalDevices: number | null
 export default function App() {
 	const isConnected = useRouterStore((state) => state.connection.status === "connected");
 	const totalDevices = useRouterStore((state) => state.dashboard?.status.totalDevices ?? null);
-	const loadSavedProfile = useRouterStore((state) => state.loadSavedProfile);
+	const loadSavedProfiles = useRouterStore((state) => state.loadSavedProfiles);
+	const setActiveView = useRouterStore((state) => state.setActiveView);
+	const refreshDashboard = useRouterStore((state) => state.refreshDashboard);
+	const checkForAppUpdate = useRouterStore((state) => state.checkForAppUpdate);
 
 	useEffect(() => {
-		void loadSavedProfile();
-	}, [loadSavedProfile]);
+		void loadSavedProfiles();
+	}, [loadSavedProfiles]);
 
 	useEffect(() => {
-		const initialMinimizeToTray = useRouterStore.getState().minimizeToTray;
-		void setMinimizeToTray(initialMinimizeToTray).catch(() => {
+		const { minimizeToTray, autoCheckUpdates } = useRouterStore.getState();
+		void setMinimizeToTray(minimizeToTray).catch(() => {
 			// Ignore tray IPC errors when running outside the Tauri desktop shell.
 		});
-	}, []);
+
+		// Strictly opt-in update check on launch (default is false -> zero outbound network requests).
+		if (autoCheckUpdates) {
+			void checkForAppUpdate();
+		}
+	}, [checkForAppUpdate]);
 
 	useEffect(() => {
 		const label = formatTrayStatusLabel(isConnected, totalDevices);
@@ -42,6 +51,16 @@ export default function App() {
 			// Ignore tray IPC errors when running outside the Tauri desktop shell.
 		});
 	}, [isConnected, totalDevices]);
+
+	const handleShortcutRefresh = useCallback(() => {
+		void refreshDashboard();
+	}, [refreshDashboard]);
+
+	useKeyboardShortcuts({
+		enabled: isConnected,
+		onSelectView: setActiveView,
+		onRefresh: handleShortcutRefresh,
+	});
 
 	useRouterPolling();
 	useUnknownDeviceAlerts();

@@ -1,22 +1,24 @@
 import { useEffect } from "react";
 
-import { APP_CONFIG } from "@/config/app";
 import { useRouterStore } from "@/stores/router-store";
 
 /**
  * Periodically refreshes router dashboard state while connected and
- * `autoRefresh` is enabled. Automatically pauses while the window/document is
- * hidden and cleans up timers on unmount or disconnect.
+ * `autoRefresh` is enabled, using the user's configured `pollingIntervalMs`
+ * from the store (or an explicit override). Automatically pauses while the
+ * window/document is hidden and resets timers cleanly on interval change,
+ * disconnect, or unmount.
  */
-export function useRouterPolling(
-	intervalMs: number = APP_CONFIG.desktop.autoRefreshIntervalMs,
-): void {
+export function useRouterPolling(intervalMsOverride?: number): void {
 	const isConnected = useRouterStore((state) => state.connection.status === "connected");
 	const autoRefresh = useRouterStore((state) => state.autoRefresh);
+	const storePollingIntervalMs = useRouterStore((state) => state.pollingIntervalMs);
 	const refreshDashboard = useRouterStore((state) => state.refreshDashboard);
 
+	const effectiveIntervalMs = intervalMsOverride ?? storePollingIntervalMs;
+
 	useEffect(() => {
-		if (!isConnected || !autoRefresh || intervalMs <= 0) {
+		if (!isConnected || !autoRefresh || effectiveIntervalMs <= 0) {
 			return;
 		}
 
@@ -34,7 +36,7 @@ export function useRouterPolling(
 			if (document.visibilityState !== "hidden") {
 				timerId = window.setInterval(() => {
 					void refreshDashboard();
-				}, intervalMs);
+				}, effectiveIntervalMs);
 			}
 		};
 
@@ -53,5 +55,5 @@ export function useRouterPolling(
 			stopTimer();
 			document.removeEventListener("visibilitychange", handleVisibilityChange);
 		};
-	}, [isConnected, autoRefresh, intervalMs, refreshDashboard]);
+	}, [isConnected, autoRefresh, effectiveIntervalMs, refreshDashboard]);
 }

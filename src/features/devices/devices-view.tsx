@@ -1,11 +1,16 @@
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
-import { LaptopIcon, SearchXIcon } from "lucide-react";
+import { AlertCircleIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DeviceActivityPanel } from "@/features/devices/device-activity-panel";
+import { DeviceDetailsDialog } from "@/features/devices/device-details-dialog";
+import { downloadLocalTextFile, formatLocalDateStamp } from "@/features/devices/device-metrics";
 import { DeviceRow } from "@/features/devices/device-row";
+import { DevicesEmptyState } from "@/features/devices/devices-empty-state";
 import { type DeviceBandCounts, DevicesToolbar } from "@/features/devices/devices-toolbar";
+import { useQuickWakeOnLan } from "@/features/devices/use-quick-wake-on-lan";
 import {
 	buildActiveWlanBanRulesByMac,
 	buildAllWlanRulesByMac,
@@ -16,8 +21,9 @@ import {
 } from "@/features/parental";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { exportDevicesToCsv, exportDevicesToJson } from "@/lib/device-events";
 import { getDeviceLabel, normalizeMac, useDeviceLabels } from "@/lib/device-labels";
-import { formatCount } from "@/lib/formatters";
+import { formatCount, getRouterErrorGuidance } from "@/lib/formatters";
 import { useRouterStore } from "@/stores/router-store";
 import type {
 	ConnectedDevice,
@@ -42,18 +48,28 @@ export function DevicesView() {
 	const wifiNetworks = useRouterStore((s) => s.dashboard?.wifi ?? EMPTY_WIFI);
 	const parentalControls = useRouterStore((s) => s.dashboard?.parentalControls ?? EMPTY_RULES);
 	const wlanMacFilter = useRouterStore((s) => s.wlanMacFilter);
+	const deviceEvents = useRouterStore((s) => s.deviceEvents);
 	const deviceBandFilter = useRouterStore((s) => s.deviceBandFilter);
 	const setDeviceBandFilter = useRouterStore((s) => s.setDeviceBandFilter);
 	const saveParentalControl = useRouterStore((s) => s.saveParentalControl);
 	const saveWlanMacFilterRule = useRouterStore((s) => s.saveWlanMacFilterRule);
 	const deleteWlanMacFilterRule = useRouterStore((s) => s.deleteWlanMacFilterRule);
 	const setWlanMacFilterPolicy = useRouterStore((s) => s.setWlanMacFilterPolicy);
+	const sendWakeOnLan = useRouterStore((s) => s.sendWakeOnLan);
+	const clearDeviceActivityEvents = useRouterStore((s) => s.clearDeviceActivityEvents);
 
 	const { labels, setLabel } = useDeviceLabels();
 	const { copiedKey, copy } = useCopyToClipboard();
 	const [searchQuery, setSearchQuery] = useState("");
 	const [blockTarget, setBlockTarget] = useState<QuickBlockTarget | null>(null);
+	const [inspectedDeviceId, setInspectedDeviceId] = useState<string | null>(null);
+	const [statusAnnouncement, setStatusAnnouncement] = useState("");
 	const deferredQuery = useDeferredValue(useDebouncedValue(searchQuery, 180));
+
+	const { wolPendingId, wolSentId, wolError, triggerQuickWol } = useQuickWakeOnLan({
+		sendWakeOnLan,
+		onSent: setStatusAnnouncement,
+	});
 
 	const rulesByMac = useMemo(() => buildMacRuleMap(parentalControls), [parentalControls]);
 	const activeWlanBanByMac = useMemo(
@@ -81,6 +97,10 @@ export function DevicesView() {
 		[labels, allWlanRulesByMac],
 	);
 
+	const handleInspectDevice = useCallback((deviceId: string) => {
+		setInspectedDeviceId(deviceId);
+	}, []);
+
 	const bandCounts = useMemo<DeviceBandCounts>(() => {
 		const counts = { all: devices.length, wifi_5g: 0, wifi_24g: 0, lan: 0 };
 		for (const d of devices) counts[d.interface] += 1;
@@ -102,6 +122,32 @@ export function DevicesView() {
 		});
 	}, [devices, deviceBandFilter, deferredQuery, labels]);
 
+	const handleExportCsv = useCallback(() => {
+		if (filteredDevices.length === 0) return;
+		downloadLocalTextFile(
+			`zeddeck-devices-${formatLocalDateStamp()}.csv`,
+			exportDevicesToCsv(filteredDevices, labels),
+			"text/csv;charset=utf-8",
+		);
+		setStatusAnnouncement(`Exported ${formatDeviceCount(filteredDevices.length)} as CSV.`);
+	}, [filteredDevices, labels]);
+
+	const handleExportJson = useCallback(() => {
+		if (filteredDevices.length === 0) return;
+		downloadLocalTextFile(
+			`zeddeck-devices-${formatLocalDateStamp()}.json`,
+			exportDevicesToJson(filteredDevices, labels),
+			"application/json;charset=utf-8",
+		);
+		setStatusAnnouncement(`Exported ${formatDeviceCount(filteredDevices.length)} as JSON.`);
+	}, [filteredDevices, labels]);
+
+	const inspectedDevice = useMemo(
+		() => (inspectedDeviceId ? (devices.find((d) => d.id === inspectedDeviceId) ?? null) : null),
+		[devices, inspectedDeviceId],
+	);
+	const inspectedNormalizedMac = inspectedDevice ? normalizeMac(inspectedDevice.macAddress) : "";
+	const wolErrorGuidance = wolError ? getRouterErrorGuidance(wolError) : null;
 	const hasActiveFilters = searchQuery.trim().length > 0 || deviceBandFilter !== "all";
 	const hasDevices = devices.length > 0;
 
@@ -113,40 +159,28 @@ export function DevicesView() {
 				activeBand={deviceBandFilter}
 				onBandChange={setDeviceBandFilter}
 				counts={bandCounts}
+				canExport={filteredDevices.length > 0}
+				onExportCsv={handleExportCsv}
+				onExportJson={handleExportJson}
 			/>
 
+			{wolErrorGuidance ? (
+				<Alert variant="destructive">
+					<AlertCircleIcon aria-hidden="true" />
+					<AlertTitle>{wolErrorGuidance.title}</AlertTitle>
+					<AlertDescription>{wolErrorGuidance.description}</AlertDescription>
+				</Alert>
+			) : null}
+
 			{filteredDevices.length === 0 ? (
-				<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
-					<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
-						{hasDevices ? (
-							<SearchXIcon className="size-5" aria-hidden="true" />
-						) : (
-							<LaptopIcon className="size-5" aria-hidden="true" />
-						)}
-					</div>
-					<h2 className="text-sm font-semibold text-foreground">
-						{hasDevices ? "No matching devices" : "No connected devices"}
-					</h2>
-					<p className="mt-1 max-w-sm text-xs text-muted-foreground">
-						{hasDevices
-							? "No connected clients match your current search or band filter."
-							: "Your router is not reporting any active Wi-Fi or wired LAN clients right now."}
-					</p>
-					{hasDevices && hasActiveFilters ? (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={() => {
-								setSearchQuery("");
-								setDeviceBandFilter("all");
-							}}
-							className="mt-4"
-						>
-							Clear filters
-						</Button>
-					) : null}
-				</Card>
+				<DevicesEmptyState
+					hasDevices={hasDevices}
+					hasActiveFilters={hasActiveFilters}
+					onClearFilters={() => {
+						setSearchQuery("");
+						setDeviceBandFilter("all");
+					}}
+				/>
 			) : (
 				<Card className="gap-0 overflow-hidden rounded-xl border-border bg-card py-0 shadow-none">
 					<Table>
@@ -174,8 +208,12 @@ export function DevicesView() {
 										wlanBanRules={activeWlanBanByMac.get(normalized)}
 										isIpCopied={copiedKey === `ip:${device.id}`}
 										isMacCopied={copiedKey === `mac:${device.id}`}
+										isWolPending={wolPendingId === device.id}
+										isWolSent={wolSentId === device.id}
 										onSaveNickname={setLabel}
 										onCopy={copy}
+										onInspect={handleInspectDevice}
+										onWakeOnLan={triggerQuickWol}
 										onToggleBlock={handleToggleBlock}
 									/>
 								);
@@ -197,13 +235,29 @@ export function DevicesView() {
 				</Card>
 			)}
 
+			<DeviceActivityPanel
+				events={deviceEvents}
+				labels={labels}
+				onClear={clearDeviceActivityEvents}
+			/>
+
 			<span className="sr-only" role="status" aria-live="polite">
 				{copiedKey?.startsWith("ip:")
 					? "IP address copied to clipboard."
 					: copiedKey?.startsWith("mac:")
 						? "MAC address copied to clipboard."
-						: ""}
+						: statusAnnouncement}
 			</span>
+
+			<DeviceDetailsDialog
+				device={inspectedDevice}
+				nickname={inspectedDevice ? getDeviceLabel(labels, inspectedDevice.macAddress) : undefined}
+				parentalRule={inspectedDevice ? rulesByMac.get(inspectedNormalizedMac) : undefined}
+				wlanBanRules={inspectedDevice ? activeWlanBanByMac.get(inspectedNormalizedMac) : undefined}
+				onOpenChange={(nextOpen) => !nextOpen && setInspectedDeviceId(null)}
+				onToggleBlock={handleToggleBlock}
+				onSendWakeOnLan={sendWakeOnLan}
+			/>
 
 			<QuickBlockDialog
 				target={blockTarget}

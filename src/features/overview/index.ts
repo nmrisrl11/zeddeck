@@ -1,3 +1,7 @@
+export {
+	LocalThroughputStrip,
+	type LocalThroughputStripProps,
+} from "@/features/overview/local-throughput-strip";
 export { MetricCards, type MetricCardsProps } from "@/features/overview/metric-cards";
 export { OverviewView } from "@/features/overview/overview-view";
 export {

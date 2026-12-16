@@ -1,10 +1,25 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const mockTauriApi = vi.hoisted(() => ({
+	isTauriRuntime: vi.fn(() => false),
+	getNativeNotificationStatus: vi.fn(),
+	sendNativeNotification: vi.fn(),
+}));
+
+vi.mock("@/lib/tauri-api", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/tauri-api")>();
+	return {
+		...actual,
+		...mockTauriApi,
+	};
+});
+
 import {
 	clearKnownMacs,
 	KNOWN_MACS_STORAGE_KEY,
 	readKnownMacs,
+	sendDesktopNotification,
 	useUnknownDeviceAlerts,
 	writeKnownMacs,
 } from "@/hooks/use-unknown-device-alerts";
@@ -82,6 +97,8 @@ function mockNotificationClass(permission: NotificationPermission): ReturnType<t
 
 beforeEach(() => {
 	clearKnownMacs();
+	vi.clearAllMocks();
+	mockTauriApi.isTauriRuntime.mockReturnValue(false);
 	useRouterStore.setState({
 		connection: { status: "idle" },
 		dashboard: null,
@@ -229,5 +246,28 @@ describe("useUnknownDeviceAlerts", () => {
 			});
 		});
 		expect(useRouterStore.getState().recentUnknownDevices).toEqual([deviceB]);
+	});
+
+	it("uses Rust sendNativeNotification IPC inside Tauri runtime and falls back to browser Notification on failure", async () => {
+		const notificationSpy = mockNotificationClass("granted");
+		mockTauriApi.isTauriRuntime.mockReturnValue(true);
+		mockTauriApi.sendNativeNotification.mockResolvedValueOnce(true);
+
+		const sentNative = await sendDesktopNotification("WAN alert", "Connection restored");
+		expect(sentNative).toBe(true);
+		expect(mockTauriApi.sendNativeNotification).toHaveBeenCalledWith(
+			"WAN alert",
+			"Connection restored",
+		);
+		expect(notificationSpy).not.toHaveBeenCalled();
+
+		// Graceful fallback when native IPC throws
+		mockTauriApi.sendNativeNotification.mockRejectedValueOnce(new Error("native unavailable"));
+		const sentFallback = await sendDesktopNotification("WAN alert", "Connection lost", "wan-tag");
+		expect(sentFallback).toBe(true);
+		expect(notificationSpy).toHaveBeenCalledWith(
+			"WAN alert",
+			expect.objectContaining({ body: "Connection lost", tag: "wan-tag" }),
+		);
 	});
 });

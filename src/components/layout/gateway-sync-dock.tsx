@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { APP_CONFIG } from "@/config/app";
 import { formatLastSynced } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
@@ -54,9 +53,11 @@ export function GatewaySyncDock() {
 	const isRefreshing = useRouterStore((state) => state.isRefreshing);
 	const hasRefreshError = useRouterStore((state) => state.refreshError !== null);
 	const autoRefresh = useRouterStore((state) => state.autoRefresh);
+	const pollingIntervalMs = useRouterStore((state) => state.pollingIntervalMs);
 	const setAutoRefresh = useRouterStore((state) => state.setAutoRefresh);
 	const refreshDashboard = useRouterStore((state) => state.refreshDashboard);
 	const lastSyncedAt = useRouterStore((state) => state.dashboard?.status.lastSyncedAt ?? null);
+	const intervalSeconds = Math.max(1, Math.round(pollingIntervalMs / 1000));
 	const gatewayUrl = useRouterStore((state) => {
 		if (state.dashboard?.info.gatewayUrl) {
 			return state.dashboard.info.gatewayUrl;
@@ -78,10 +79,10 @@ export function GatewaySyncDock() {
 				<LastSyncedText lastSyncedAt={lastSyncedAt} isRefreshing={isRefreshing} />
 			</div>
 
-			<div className="mt-2.5 flex items-center justify-between gap-2 border-t border-sidebar-border pt-2">
+			<div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-sidebar-border pt-2">
 				<Tooltip>
 					<TooltipTrigger asChild>
-						<div className="flex items-center gap-1.5">
+						<div className="flex min-w-0 items-center gap-1.5">
 							<Switch
 								id={autoRefreshId}
 								size="sm"
@@ -91,14 +92,18 @@ export function GatewaySyncDock() {
 							/>
 							<Label
 								htmlFor={autoRefreshId}
-								className="cursor-pointer text-xs font-medium text-muted-foreground select-none"
+								className="cursor-pointer truncate text-[11px] font-medium whitespace-nowrap text-muted-foreground select-none"
 							>
-								Auto
+								<span>Auto</span>
+								<span aria-hidden="true" className="mx-1 text-border">
+									·
+								</span>
+								<span className="font-mono tabular-nums">{intervalSeconds}s</span>
 							</Label>
 						</div>
 					</TooltipTrigger>
 					<TooltipContent side="top" align="start" sideOffset={6}>
-						Automatically refresh router data every {APP_CONFIG.desktop.autoRefreshSeconds} seconds
+						Automatically refresh router data every {intervalSeconds} seconds
 					</TooltipContent>
 				</Tooltip>
 
@@ -110,7 +115,7 @@ export function GatewaySyncDock() {
 					onClick={() => {
 						void refreshDashboard();
 					}}
-					className="h-7"
+					className="h-7 shrink-0"
 				>
 					<RefreshCwIcon
 						className={cn("size-3", isRefreshing && "animate-spin motion-reduce:animate-none")}

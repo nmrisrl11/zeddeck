@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShieldCheckIcon } from "lucide-react";
 
 import { ZedDeckLogo } from "@/components/brand/zeddeck-logo";
@@ -38,16 +38,40 @@ function getShortKeychainLabel(): string {
 export function ConnectScreen() {
 	const connection = useRouterStore((state) => state.connection);
 	const savedProfile = useRouterStore((state) => state.savedProfile);
+	const savedProfiles = useRouterStore((state) => state.savedProfiles);
+	const savedProfilesLoaded = useRouterStore((state) => state.savedProfilesLoaded);
+	const loadSavedProfiles = useRouterStore((state) => state.loadSavedProfiles);
 
 	const [attemptSource, setAttemptSource] = useState<ConnectAttemptSource>(null);
-	const [isForgetting, setIsForgetting] = useState(false);
+	const [connectingProfileId, setConnectingProfileId] = useState<string | null>(null);
+	const [forgettingProfileId, setForgettingProfileId] = useState<string | null>(null);
+
+	useEffect(() => {
+		if (!savedProfilesLoaded) {
+			void loadSavedProfiles();
+		}
+	}, [savedProfilesLoaded, loadSavedProfiles]);
 
 	const isConnecting = connection.status === "connecting";
+	const isForgetting = forgettingProfileId !== null;
 	const isBusy = isConnecting || isForgetting;
-	const hasSavedProfile = Boolean(savedProfile?.hasSavedPassword);
-	const savedGatewayHost = savedProfile?.gatewayUrl
-		? formatGatewayHost(savedProfile.gatewayUrl)
-		: undefined;
+
+	const visibleProfiles =
+		savedProfiles.profiles.length > 1
+			? savedProfiles.profiles
+			: savedProfiles.profiles.filter((profile) => profile.hasSavedPassword);
+	const hasSavedProfiles = visibleProfiles.length > 0;
+
+	const activeProfile =
+		(savedProfiles.activeProfileId
+			? savedProfiles.profiles.find((p) => p.id === savedProfiles.activeProfileId)
+			: undefined) ??
+		savedProfiles.profiles[0] ??
+		null;
+
+	const defaultGatewayUrl = activeProfile?.gatewayUrl ?? savedProfile?.gatewayUrl;
+	const defaultUsername = activeProfile?.username ?? savedProfile?.username;
+	const savedGatewayHost = defaultGatewayUrl ? formatGatewayHost(defaultGatewayUrl) : undefined;
 
 	const datasheetSpecs: readonly DatasheetSpec[] = [
 		{ id: "lan", label: "Direct LAN", value: "RFC1918 only" },
@@ -63,20 +87,26 @@ export function ConnectScreen() {
 
 	const handleManualSubmit = (payload: ConnectRouterPayload) => {
 		setAttemptSource("manual");
+		setConnectingProfileId(null);
 		void useRouterStore.getState().connect(payload);
 	};
 
-	const handleConnectSaved = () => {
+	const handleConnectProfile = (profileId: string) => {
 		setAttemptSource("saved");
-		void useRouterStore.getState().connectSaved();
+		setConnectingProfileId(profileId);
+		if (visibleProfiles.length === 1) {
+			void useRouterStore.getState().connectSaved();
+		} else {
+			void useRouterStore.getState().connectSavedProfile(profileId);
+		}
 	};
 
-	const handleForgetSaved = () => {
-		setIsForgetting(true);
+	const handleForgetProfile = (profileId: string) => {
+		setForgettingProfileId(profileId);
 		void useRouterStore
 			.getState()
-			.forgetSavedProfile()
-			.finally(() => setIsForgetting(false));
+			.deleteRouterProfile(profileId)
+			.finally(() => setForgettingProfileId(null));
 	};
 
 	return (
@@ -169,21 +199,24 @@ export function ConnectScreen() {
 								<ConnectErrorAlert error={connection.error} />
 							) : null}
 
-							{savedProfile?.hasSavedPassword ? (
+							{hasSavedProfiles ? (
 								<SavedProfileBanner
-									profile={savedProfile}
-									isConnecting={isConnecting && attemptSource === "saved"}
-									isForgetting={isForgetting}
+									profiles={visibleProfiles}
+									activeProfileId={savedProfiles.activeProfileId}
+									connectingProfileId={
+										isConnecting && attemptSource === "saved" ? connectingProfileId : null
+									}
+									forgettingProfileId={forgettingProfileId}
 									disabled={isBusy}
-									onConnectSaved={handleConnectSaved}
-									onForget={handleForgetSaved}
+									onConnectProfile={handleConnectProfile}
+									onForgetProfile={handleForgetProfile}
 								/>
 							) : null}
 
 							<ConnectForm
-								defaultGatewayUrl={savedProfile?.gatewayUrl}
-								defaultUsername={savedProfile?.username}
-								hasSavedProfile={hasSavedProfile}
+								defaultGatewayUrl={defaultGatewayUrl}
+								defaultUsername={defaultUsername}
+								hasSavedProfile={hasSavedProfiles}
 								isConnecting={isConnecting && attemptSource === "manual"}
 								disabled={isBusy}
 								onFieldEdit={handleFieldEdit}

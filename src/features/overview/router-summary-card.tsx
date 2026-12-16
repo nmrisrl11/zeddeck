@@ -1,5 +1,6 @@
 import { ArrowRightIcon, EyeOffIcon, RouterIcon, WifiIcon } from "lucide-react";
 
+import { Sparkline, type SparklineTone } from "@/components/sparkline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,11 +8,13 @@ import { Progress } from "@/components/ui/progress";
 import { APP_CONFIG } from "@/config/app";
 import { getWifiBandMeta } from "@/lib/device-display";
 import { formatGatewayHost, formatUptime } from "@/lib/formatters";
+import type { TelemetryHistory } from "@/lib/telemetry-history";
 import { cn } from "@/lib/utils";
 import type { DashboardState } from "@/types/router";
 
 export interface RouterSummaryCardProps {
 	dashboard: DashboardState | null;
+	telemetryHistory?: TelemetryHistory;
 	onOpenWifi: () => void;
 }
 
@@ -25,14 +28,28 @@ interface TelemetryField {
 interface ResourceMeter {
 	readonly label: string;
 	readonly percent: number;
+	readonly history: readonly number[];
+	readonly tone: SparklineTone;
 }
+
+const EMPTY_HISTORY: readonly number[] = [];
 
 function clampPercent(value: number): number {
 	if (!Number.isFinite(value)) return 0;
 	return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardProps) {
+function getMeterTone(percent: number): SparklineTone {
+	if (percent >= 90) return "destructive";
+	if (percent >= 75) return "warning";
+	return "neutral";
+}
+
+export function RouterSummaryCard({
+	dashboard,
+	telemetryHistory,
+	onOpenWifi,
+}: RouterSummaryCardProps) {
 	const info = dashboard?.info ?? null;
 	const status = dashboard?.status ?? null;
 	const activeWifi = dashboard ? dashboard.wifi.filter((network) => network.enabled) : [];
@@ -74,15 +91,21 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 
 	const resourceMeters: ResourceMeter[] = [];
 	if (status?.cpuUsagePercent != null) {
+		const percent = clampPercent(status.cpuUsagePercent);
 		resourceMeters.push({
 			label: "CPU Usage",
-			percent: clampPercent(status.cpuUsagePercent),
+			percent,
+			history: telemetryHistory?.cpuHistory ?? EMPTY_HISTORY,
+			tone: getMeterTone(percent),
 		});
 	}
 	if (status?.memoryUsagePercent != null) {
+		const percent = clampPercent(status.memoryUsagePercent);
 		resourceMeters.push({
 			label: "Memory Usage",
-			percent: clampPercent(status.memoryUsagePercent),
+			percent,
+			history: telemetryHistory?.memoryHistory ?? EMPTY_HISTORY,
+			tone: getMeterTone(percent),
 		});
 	}
 
@@ -138,6 +161,30 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 											aria-label={`${meter.label}: ${meter.percent}%`}
 											indicatorClassName="bg-foreground/65"
 										/>
+										{telemetryHistory ? (
+											<div className="space-y-1 pt-0.5">
+												<div className="rounded-md border border-border/70 bg-muted/25 px-1.5 py-1">
+													<Sparkline
+														data={meter.history}
+														min={0}
+														max={100}
+														height={24}
+														tone={meter.tone}
+														showEndDot={meter.history.length >= 2}
+														label={
+															meter.history.length >= 2
+																? `${meter.label} history, currently ${meter.percent}%`
+																: `${meter.label} history, collecting samples, currently ${meter.percent}%`
+														}
+													/>
+												</div>
+												<p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+													{meter.history.length < 2
+														? "Collecting samples…"
+														: `${meter.history.length} samples`}
+												</p>
+											</div>
+										) : null}
 									</div>
 								))}
 							</div>

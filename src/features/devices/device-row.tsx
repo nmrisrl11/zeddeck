@@ -1,10 +1,18 @@
 import { memo } from "react";
-import { CheckIcon, CopyIcon, ShieldBanIcon, ShieldCheckIcon } from "lucide-react";
+import {
+	CheckIcon,
+	InfoIcon,
+	Loader2Icon,
+	ShieldBanIcon,
+	ShieldCheckIcon,
+	ZapIcon,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { CopyableAddress } from "@/features/devices/copyable-address";
 import { DeviceNicknameEditor } from "@/features/devices/device-nickname-editor";
 import { areParentalRulesEqual } from "@/features/parental/parental-schedule";
 import {
@@ -23,56 +31,17 @@ export interface DeviceRowProps {
 	wlanBanRules: readonly WlanMacFilterRule[] | undefined;
 	isIpCopied: boolean;
 	isMacCopied: boolean;
+	isWolPending?: boolean;
+	isWolSent?: boolean;
 	onSaveNickname: (macAddress: string, nextLabel: string) => void;
 	onCopy: (key: string, text: string) => Promise<boolean>;
+	onInspect: (deviceId: string) => void;
+	onWakeOnLan?: (deviceId: string, macAddress: string, displayName: string) => void;
 	onToggleBlock: (
 		d: ConnectedDevice,
 		p: ParentalControlRule | undefined,
 		w: readonly WlanMacFilterRule[] | undefined,
 	) => void;
-}
-
-function CopyableAddress(props: {
-	value: string;
-	copyKey: string;
-	label: "IP" | "MAC";
-	isCopied: boolean;
-	toneClass: string;
-	onCopy: (key: string, text: string) => Promise<boolean>;
-}) {
-	const { value, copyKey, label, isCopied, toneClass, onCopy } = props;
-	if (!value) {
-		return <span className={cn("font-mono text-xs tabular-nums", toneClass)}>—</span>;
-	}
-	return (
-		<div className="flex min-w-0 items-center gap-1">
-			<span
-				title={value}
-				className={cn("max-w-40 truncate font-mono text-xs tabular-nums", toneClass)}
-			>
-				{value}
-			</span>
-			<Tooltip>
-				<TooltipTrigger asChild>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-xs"
-						aria-label={`Copy ${label} address ${value}`}
-						onClick={() => void onCopy(copyKey, value)}
-						className="shrink-0"
-					>
-						{isCopied ? (
-							<CheckIcon className="size-3.5 text-status-online" aria-hidden="true" />
-						) : (
-							<CopyIcon className="size-3.5" aria-hidden="true" />
-						)}
-					</Button>
-				</TooltipTrigger>
-				<TooltipContent side="top">{isCopied ? `Copied ${label}` : `Copy ${label}`}</TooltipContent>
-			</Tooltip>
-		</div>
-	);
 }
 
 function areDeviceRowPropsEqual(a: DeviceRowProps, b: DeviceRowProps): boolean {
@@ -82,8 +51,12 @@ function areDeviceRowPropsEqual(a: DeviceRowProps, b: DeviceRowProps): boolean {
 		a.nickname === b.nickname &&
 		a.isIpCopied === b.isIpCopied &&
 		a.isMacCopied === b.isMacCopied &&
+		a.isWolPending === b.isWolPending &&
+		a.isWolSent === b.isWolSent &&
 		a.onSaveNickname === b.onSaveNickname &&
 		a.onCopy === b.onCopy &&
+		a.onInspect === b.onInspect &&
+		a.onWakeOnLan === b.onWakeOnLan &&
 		a.onToggleBlock === b.onToggleBlock &&
 		areParentalRulesEqual(a.parentalRule, b.parentalRule) &&
 		areWlanRulesEqual(a.wlanBanRules, b.wlanBanRules) &&
@@ -106,8 +79,12 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 		wlanBanRules,
 		isIpCopied,
 		isMacCopied,
+		isWolPending = false,
+		isWolSent = false,
 		onSaveNickname,
 		onCopy,
+		onInspect,
+		onWakeOnLan,
 		onToggleBlock,
 	} = props;
 	const interfaceMeta = getDeviceInterfaceMeta(device.interface);
@@ -116,10 +93,12 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 		device.interface === "lan" ? device.lanPort?.trim() : device.ssidName?.trim();
 	const isBlocked = isDeviceBlockedByAny(parentalRule, wlanBanRules);
 	const displayName = nickname || device.hostname.trim() || device.macAddress || "this device";
+	const hasMac = device.macAddress.trim().length > 0;
+	const showQuickWol = Boolean(onWakeOnLan && device.interface === "lan" && hasMac);
 
 	return (
 		<TableRow className="border-border hover:bg-muted/40">
-			<TableCell className="max-w-48 min-w-36 px-3 py-2.5 whitespace-normal">
+			<TableCell className="max-w-44 min-w-32 px-3 py-2.5 whitespace-normal">
 				<DeviceNicknameEditor
 					macAddress={device.macAddress}
 					hostname={device.hostname}
@@ -138,7 +117,7 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 						</Badge>
 						{device.interface === "lan" && subInterface ? (
 							<span
-								className="max-w-24 truncate font-mono text-xs text-muted-foreground"
+								className="max-w-20 truncate font-mono text-xs text-muted-foreground"
 								title={subInterface}
 							>
 								{subInterface}
@@ -155,7 +134,7 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 					</div>
 					{device.interface !== "lan" && subInterface ? (
 						<p
-							className="max-w-32 truncate font-mono text-xs text-muted-foreground"
+							className="max-w-28 truncate font-mono text-xs text-muted-foreground"
 							title={subInterface}
 						>
 							{subInterface}
@@ -184,14 +163,55 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 				/>
 			</TableCell>
 			<TableCell className="px-3 py-2.5 text-right">
-				<div className="flex items-center justify-end gap-2">
+				<div className="flex items-center justify-end gap-1.5">
 					{isBlocked ? (
 						<Badge variant="destructive" className="shrink-0 font-medium">
 							<ShieldBanIcon className="size-3" aria-hidden="true" />
 							<span>Blocked</span>
 						</Badge>
 					) : null}
-					{device.macAddress.trim() ? (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								aria-label={`Inspect ${displayName}`}
+								onClick={() => onInspect(device.id)}
+								className="shrink-0"
+							>
+								<InfoIcon className="size-3.5" aria-hidden="true" />
+							</Button>
+						</TooltipTrigger>
+						<TooltipContent side="top">Device details</TooltipContent>
+					</Tooltip>
+					{showQuickWol && onWakeOnLan ? (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									disabled={isWolPending}
+									aria-label={`Send Wake-on-LAN to ${displayName}`}
+									onClick={() => onWakeOnLan(device.id, device.macAddress, displayName)}
+									className="shrink-0"
+								>
+									{isWolPending ? (
+										<Loader2Icon className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+									) : isWolSent ? (
+										<CheckIcon className="size-3.5 text-status-online" aria-hidden="true" />
+									) : (
+										<ZapIcon className="size-3.5" aria-hidden="true" />
+									)}
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent side="top">
+								{isWolSent ? "Wake-on-LAN sent" : "Wake-on-LAN"}
+							</TooltipContent>
+						</Tooltip>
+					) : null}
+					{hasMac ? (
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button

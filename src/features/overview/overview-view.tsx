@@ -12,6 +12,7 @@ import { useRouterStore } from "@/stores/router-store";
 export function OverviewView() {
 	const dashboard = useRouterStore((state) => state.dashboard);
 	const networkTelemetry = useRouterStore((state) => state.networkTelemetry);
+	const telemetryHistory = useRouterStore((state) => state.telemetryHistory);
 	const openDevicesWithBand = useRouterStore((state) => state.openDevicesWithBand);
 	const setActiveView = useRouterStore((state) => state.setActiveView);
 
@@ -23,9 +24,13 @@ export function OverviewView() {
 		<div className="space-y-4">
 			<MetricCards status={dashboard?.status ?? null} onSelectBand={openDevicesWithBand} />
 
-			<RouterSummaryCard dashboard={dashboard} onOpenWifi={() => setActiveView("wifi")} />
+			<RouterSummaryCard
+				dashboard={dashboard}
+				telemetryHistory={telemetryHistory}
+				onOpenWifi={() => setActiveView("wifi")}
+			/>
 
-			<WanLanTelemetryCard telemetry={networkTelemetry} />
+			<WanLanTelemetryCard telemetry={networkTelemetry} telemetryHistory={telemetryHistory} />
 
 			<section
 				aria-label="Router power"

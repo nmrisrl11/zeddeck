@@ -1,0 +1,175 @@
+import { useEffect, useRef } from "react";
+
+import type { NavView } from "@/stores/router-store";
+
+export const DEFAULT_REFRESH_SHORTCUT_THROTTLE_MS = 1_500;
+
+export const NAV_VIEW_SHORTCUTS: Readonly<Record<string, NavView>> = {
+	"1": "overview",
+	"2": "devices",
+	"3": "wifi",
+	"4": "parental",
+	"5": "system",
+};
+
+export interface UseKeyboardShortcutsOptions {
+	/** Enables or disables global keyboard shortcut handling (e.g., only when connected). */
+	readonly enabled: boolean;
+	/** Switches the active workspace view (`1`–`5`). */
+	readonly onSelectView: (view: NavView) => void;
+	/** Triggers a router refresh (`Ctrl/Cmd+R`). */
+	readonly onRefresh: () => void;
+	/** Optional custom search focus handler (`/` or `Ctrl/Cmd+K`). */
+	readonly onFocusSearch?: () => void;
+	/** Minimum interval in ms between consecutive `Ctrl/Cmd+R` refresh invocations. */
+	readonly refreshThrottleMs?: number;
+}
+
+function isEditableElement(node: EventTarget | Element | null): boolean {
+	if (!node || typeof (node as Element).tagName !== "string") {
+		return false;
+	}
+	const el = node as HTMLElement;
+	const tag = el.tagName.toUpperCase();
+	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+		return true;
+	}
+	if (el.isContentEditable) {
+		return true;
+	}
+	const contentEditableAttr = el.getAttribute("contenteditable");
+	if (contentEditableAttr !== null && contentEditableAttr.toLowerCase() !== "false") {
+		return true;
+	}
+	return (
+		typeof el.closest === "function" &&
+		el.closest("[contenteditable]:not([contenteditable='false'])") !== null
+	);
+}
+
+function isDialogOpen(): boolean {
+	if (typeof document === "undefined") {
+		return false;
+	}
+	return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+}
+
+/**
+ * Focuses the first visible search input on the current screen, returning `true`
+ * if a search field was located and focused.
+ */
+export function focusActiveSearchInput(): boolean {
+	if (typeof document === "undefined") {
+		return false;
+	}
+	const input = document.querySelector<HTMLElement>(
+		'input[role="searchbox"], [role="searchbox"], input[type="search"], [data-shortcut-search]',
+	);
+	if (!input) {
+		return false;
+	}
+	input.focus();
+	if (input instanceof HTMLInputElement) {
+		input.select();
+	}
+	return true;
+}
+
+/**
+ * Global desktop keyboard shortcuts while connected to the router:
+ * - `/` or `Ctrl/Cmd+K`: focus the search input (switches to Devices if none is mounted)
+ * - `Ctrl/Cmd+R`: prevent WebView reload and trigger a throttled router refresh
+ * - `1`–`5`: switch between Overview, Devices, Wi-Fi, Access Control, and System
+ *
+ * Strictly ignores keystrokes when focus is in an editable field (`<input>`,
+ * `<textarea>`, `<select>`, `[contenteditable]`) or while any modal dialog
+ * (`[role="dialog"]` / `[role="alertdialog"]`) is open.
+ */
+export function useKeyboardShortcuts({
+	enabled,
+	onSelectView,
+	onRefresh,
+	onFocusSearch,
+	refreshThrottleMs = DEFAULT_REFRESH_SHORTCUT_THROTTLE_MS,
+}: UseKeyboardShortcutsOptions): void {
+	const lastRefreshAtRef = useRef<number>(0);
+
+	useEffect(() => {
+		if (!enabled || typeof window === "undefined") {
+			return;
+		}
+
+		let pendingFocusFrame: number | null = null;
+
+		const handleKeyDown = (event: KeyboardEvent): void => {
+			if (event.defaultPrevented || event.isComposing) {
+				return;
+			}
+
+			if (
+				isDialogOpen() ||
+				isEditableElement(event.target) ||
+				isEditableElement(document.activeElement)
+			) {
+				return;
+			}
+
+			const hasPrimaryModifier = event.ctrlKey || event.metaKey;
+			const key = event.key;
+			const lowerKey = key.toLowerCase();
+
+			// Ctrl/Cmd+R -> throttled router refresh (prevent full WebView reload)
+			if (hasPrimaryModifier && !event.altKey && !event.shiftKey && lowerKey === "r") {
+				event.preventDefault();
+				const now = Date.now();
+				if (now - lastRefreshAtRef.current < refreshThrottleMs) {
+					return;
+				}
+				lastRefreshAtRef.current = now;
+				onRefresh();
+				return;
+			}
+
+			// `/` or Ctrl/Cmd+K -> focus search input
+			const isSlashShortcut = key === "/" && !hasPrimaryModifier && !event.altKey;
+			const isCmdKShortcut =
+				hasPrimaryModifier && !event.altKey && !event.shiftKey && lowerKey === "k";
+
+			if (isSlashShortcut || isCmdKShortcut) {
+				event.preventDefault();
+				if (onFocusSearch) {
+					onFocusSearch();
+					return;
+				}
+				if (!focusActiveSearchInput()) {
+					onSelectView("devices");
+					if (pendingFocusFrame !== null) {
+						window.cancelAnimationFrame(pendingFocusFrame);
+					}
+					pendingFocusFrame = window.requestAnimationFrame(() => {
+						pendingFocusFrame = null;
+						focusActiveSearchInput();
+					});
+				}
+				return;
+			}
+
+			// 1-5 -> switch views (no modifiers)
+			if (!hasPrimaryModifier && !event.altKey && !event.shiftKey) {
+				const targetView = NAV_VIEW_SHORTCUTS[key];
+				if (targetView) {
+					event.preventDefault();
+					onSelectView(targetView);
+				}
+			}
+		};
+
+		window.addEventListener("keydown", handleKeyDown);
+		return () => {
+			window.removeEventListener("keydown", handleKeyDown);
+			if (pendingFocusFrame !== null) {
+				window.cancelAnimationFrame(pendingFocusFrame);
+			}
+		};
+	}, [enabled, onSelectView, onRefresh, onFocusSearch, refreshThrottleMs]);
+}

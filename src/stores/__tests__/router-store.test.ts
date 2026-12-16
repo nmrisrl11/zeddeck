@@ -12,8 +12,12 @@ import type {
 const mockApi = vi.hoisted(() => ({
 	connectRouter: vi.fn(),
 	connectSavedRouter: vi.fn(),
+	connectSavedProfile: vi.fn(),
 	disconnectRouter: vi.fn(),
 	getSavedProfile: vi.fn(),
+	getSavedProfiles: vi.fn(),
+	saveRouterProfile: vi.fn(),
+	deleteRouterProfile: vi.fn(),
 	clearSavedProfile: vi.fn(),
 	fetchDashboardState: vi.fn(),
 	getWlanMacFilterState: vi.fn(),
@@ -23,7 +27,9 @@ const mockApi = vi.hoisted(() => ({
 	updateWifiNetwork: vi.fn(),
 	getWifiAdvancedSettings: vi.fn(),
 	setWifiRadioEnabled: vi.fn(),
+	setWifiRadioSchedule: vi.fn(),
 	setBandSteeringEnabled: vi.fn(),
+	updateBandSteeringConfig: vi.fn(),
 	setIsolateAllSsid: vi.fn(),
 	setWpsEnabled: vi.fn(),
 	triggerChannelRefresh: vi.fn(),
@@ -33,6 +39,14 @@ const mockApi = vi.hoisted(() => ({
 	saveParentalControl: vi.fn(),
 	deleteParentalControl: vi.fn(),
 	setMinimizeToTray: vi.fn(),
+	getNativeNotificationStatus: vi.fn(),
+	sendNativeNotification: vi.fn(),
+	getAutostartEnabled: vi.fn(),
+	setAutostartEnabled: vi.fn(),
+	checkForAppUpdate: vi.fn(),
+	installAppUpdate: vi.fn(),
+	sendWakeOnLan: vi.fn(),
+	runLocalDiagnostic: vi.fn(),
 	rebootRouter: vi.fn(),
 }));
 
@@ -45,7 +59,13 @@ vi.mock("@/lib/tauri-api", async (importOriginal) => {
 });
 
 import { RouterApiError } from "@/lib/tauri-api";
-import { useRouterStore } from "@/stores/router-store";
+import {
+	PREF_AUTO_CHECK_UPDATES_KEY,
+	PREF_POLLING_INTERVAL_MS_KEY,
+	PREF_WAN_ALERTS_KEY,
+	REFRESH_THROTTLE_MS,
+	useRouterStore,
+} from "@/stores/router-store";
 
 function createDeferred<T>() {
 	let resolve!: (value: T | PromiseLike<T>) => void;
@@ -175,6 +195,19 @@ function setupHealthyConnectMocks(): void {
 	mockApi.connectSavedRouter.mockResolvedValue(sampleInfo);
 	mockApi.disconnectRouter.mockResolvedValue(undefined);
 	mockApi.getSavedProfile.mockResolvedValue(sampleSavedProfile);
+	mockApi.getSavedProfiles.mockResolvedValue({
+		activeProfileId: "profile-1",
+		profiles: [
+			{
+				id: "profile-1",
+				name: "Home Router",
+				gatewayUrl: sampleSavedProfile.gatewayUrl,
+				username: sampleSavedProfile.username,
+				hasSavedPassword: sampleSavedProfile.hasSavedPassword,
+				lastConnectedAt: 1_700_000_000,
+			},
+		],
+	});
 	mockApi.fetchDashboardState.mockResolvedValue(sampleDashboard);
 	mockApi.getWlanMacFilterState.mockResolvedValue(sampleMacFilter);
 	mockApi.getNetworkTelemetry.mockResolvedValue(sampleTelemetry);
@@ -188,9 +221,16 @@ beforeEach(async () => {
 	useRouterStore.setState({
 		savedProfile: null,
 		savedProfileLoaded: false,
+		savedProfiles: { activeProfileId: null, profiles: [] },
+		savedProfilesLoaded: false,
 		autoRefresh: true,
+		pollingIntervalMs: 15_000,
 		minimizeToTray: false,
 		unknownDeviceAlerts: false,
+		wanAlertsEnabled: false,
+		wanAlert: null,
+		autoCheckUpdates: false,
+		deviceEvents: [],
 	});
 	window.localStorage.clear();
 });
@@ -388,5 +428,206 @@ describe("useRouterStore", () => {
 		});
 		expect(useRouterStore.getState().connection.status).toBe("error");
 		expect(useRouterStore.getState().dashboard).toBeNull();
+	});
+
+	it("persists pollingIntervalMs, wanAlertsEnabled, and opt-in autoCheckUpdates preferences", async () => {
+		expect(useRouterStore.getState().pollingIntervalMs).toBe(15_000);
+		expect(useRouterStore.getState().autoCheckUpdates).toBe(false);
+
+		useRouterStore.getState().setPollingIntervalMs(30_000);
+		expect(useRouterStore.getState().pollingIntervalMs).toBe(30_000);
+		expect(window.localStorage.getItem(PREF_POLLING_INTERVAL_MS_KEY)).toBe("30000");
+
+		await useRouterStore.getState().setWanAlertsEnabled(true);
+		expect(useRouterStore.getState().wanAlertsEnabled).toBe(true);
+		expect(window.localStorage.getItem(PREF_WAN_ALERTS_KEY)).toBe("true");
+
+		useRouterStore.getState().setAutoCheckUpdates(true);
+		expect(useRouterStore.getState().autoCheckUpdates).toBe(true);
+		expect(window.localStorage.getItem(PREF_AUTO_CHECK_UPDATES_KEY)).toBe("true");
+	});
+
+	it("coalesces rapid manual refreshDashboard calls within the 1.5s throttle guard", async () => {
+		setupHealthyConnectMocks();
+		let now = 50_000;
+		const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+		try {
+			await useRouterStore.getState().connectSaved();
+			vi.clearAllMocks();
+			setupHealthyConnectMocks();
+
+			// First manual refresh runs
+			await useRouterStore.getState().refreshDashboard();
+			expect(mockApi.fetchDashboardState).toHaveBeenCalledTimes(1);
+
+			// Second manual refresh 500ms later is throttled
+			now += 500;
+			await useRouterStore.getState().refreshDashboard();
+			expect(mockApi.fetchDashboardState).toHaveBeenCalledTimes(1);
+
+			// After 1.5s window elapses, refresh runs again
+			now += REFRESH_THROTTLE_MS;
+			await useRouterStore.getState().refreshDashboard();
+			expect(mockApi.fetchDashboardState).toHaveBeenCalledTimes(2);
+		} finally {
+			nowSpy.mockRestore();
+		}
+	});
+
+	it("tracks telemetry history, device activity events, and WAN online->offline->online alerts", async () => {
+		setupHealthyConnectMocks();
+		await useRouterStore.getState().setWanAlertsEnabled(true);
+
+		let now = 100_000;
+		const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+		try {
+			await useRouterStore.getState().connectSaved();
+			expect(useRouterStore.getState().telemetryHistory.cpuHistory).toEqual([12]);
+			expect(useRouterStore.getState().wanAlert).toBeNull();
+			expect(useRouterStore.getState().deviceEvents).toEqual([]);
+
+			// Next poll: WAN drops offline, LAN counters increase, new device joins
+			now += 10_000;
+			mockApi.fetchDashboardState.mockResolvedValueOnce({
+				...sampleDashboard,
+				status: { ...sampleDashboard.status, cpuUsagePercent: 28, memoryUsagePercent: 52 },
+				devices: [
+					...sampleDashboard.devices,
+					{
+						...sampleDashboard.devices[0],
+						id: "dev-2",
+						hostname: "new-phone",
+						ipAddress: "192.168.1.99",
+						macAddress: "AA:BB:CC:DD:EE:02",
+					},
+				],
+			});
+			mockApi.getNetworkTelemetry.mockResolvedValueOnce({
+				wanConnections: [{ ...sampleTelemetry.wanConnections[0], status: "Disconnected" }],
+				lanPorts: [
+					{
+						...sampleTelemetry.lanPorts[0],
+						rxBytes: 11_024,
+						txBytes: 7_048,
+					},
+				],
+			});
+
+			await useRouterStore.getState().refreshDashboard({ force: true });
+			expect(useRouterStore.getState().telemetryHistory.cpuHistory).toEqual([12, 28]);
+			expect(useRouterStore.getState().telemetryHistory.lanRxBpsHistory).toEqual([1_000]);
+			expect(useRouterStore.getState().deviceEvents).toHaveLength(1);
+			expect(useRouterStore.getState().deviceEvents[0]?.type).toBe("joined");
+			expect(useRouterStore.getState().wanAlert?.status).toBe("offline");
+
+			// Next poll: WAN recovers online
+			now += 10_000;
+			mockApi.fetchDashboardState.mockResolvedValueOnce(sampleDashboard);
+			mockApi.getNetworkTelemetry.mockResolvedValueOnce(sampleTelemetry);
+			await useRouterStore.getState().refreshDashboard({ force: true });
+			expect(useRouterStore.getState().wanAlert?.status).toBe("restored");
+		} finally {
+			nowSpy.mockRestore();
+		}
+	});
+
+	it("wires multi-profile, radio schedule, Band Steering config, WoL, diagnostics, autostart, notifications, and updater actions", async () => {
+		setupHealthyConnectMocks();
+		await useRouterStore.getState().connectSaved();
+
+		mockApi.saveRouterProfile.mockResolvedValueOnce({
+			id: "profile-2",
+			name: "Office",
+			gatewayUrl: "https://192.168.100.1",
+			username: "admin",
+			hasSavedPassword: true,
+			lastConnectedAt: null,
+		});
+		expect(
+			await useRouterStore.getState().saveRouterProfile({
+				name: "Office",
+				gatewayUrl: "https://192.168.100.1",
+				username: "admin",
+				password: "SecretPassword123",
+				savePassword: true,
+			}),
+		).toBeNull();
+		expect(mockApi.saveRouterProfile).toHaveBeenCalledTimes(1);
+
+		mockApi.setWifiRadioSchedule.mockResolvedValueOnce(undefined);
+		expect(
+			await useRouterStore.getState().setWifiRadioSchedule({
+				enabled: true,
+				startTime: "23:00",
+				endTime: "06:00",
+			}),
+		).toBeNull();
+		expect(mockApi.setWifiRadioSchedule).toHaveBeenCalledTimes(1);
+
+		mockApi.updateBandSteeringConfig.mockResolvedValueOnce(undefined);
+		expect(
+			await useRouterStore.getState().updateBandSteeringConfig({
+				enabled: true,
+				loadBalanceEnabled: true,
+				rssiLimit24g: -75,
+				rssiLimit5g: -68,
+			}),
+		).toBeNull();
+		expect(mockApi.updateBandSteeringConfig).toHaveBeenCalledTimes(1);
+
+		mockApi.sendWakeOnLan.mockResolvedValueOnce({
+			macAddress: "AA:BB:CC:DD:EE:01",
+			broadcastAddress: "255.255.255.255",
+			sentAt: 1_700_000_000_000,
+		});
+		const wolRes = await useRouterStore.getState().sendWakeOnLan("AA:BB:CC:DD:EE:01");
+		expect(wolRes.error).toBeNull();
+		expect(wolRes.result?.macAddress).toBe("AA:BB:CC:DD:EE:01");
+
+		mockApi.runLocalDiagnostic.mockResolvedValueOnce({
+			kind: "ping",
+			target: "1.1.1.1",
+			success: true,
+			summary: "4/4 replies",
+			output: "PING 1.1.1.1",
+			latencyMs: 3.2,
+			ranAt: 1_700_000_000_000,
+		});
+		expect(
+			await useRouterStore.getState().runLocalDiagnostic({ kind: "ping", target: "1.1.1.1" }),
+		).toBeNull();
+		expect(useRouterStore.getState().diagnosticResult?.success).toBe(true);
+
+		mockApi.setAutostartEnabled.mockResolvedValueOnce(true);
+		expect(await useRouterStore.getState().setAutostartEnabled(true)).toBeNull();
+		expect(useRouterStore.getState().autostartEnabled).toBe(true);
+
+		mockApi.getNativeNotificationStatus.mockResolvedValueOnce({
+			supported: true,
+			permission: "granted",
+		});
+		await useRouterStore.getState().loadNativeNotificationStatus();
+		expect(useRouterStore.getState().notificationStatus).toEqual({
+			supported: true,
+			permission: "granted",
+		});
+
+		mockApi.checkForAppUpdate.mockResolvedValueOnce({
+			configured: true,
+			updateAvailable: true,
+			currentVersion: "1.0.0",
+			latestVersion: "1.1.0",
+			releaseNotes: "Group 1 updates",
+			pubDate: "2026-12-16T00:00:00Z",
+			message: "Update available",
+		});
+		expect(await useRouterStore.getState().checkForAppUpdate()).toBeNull();
+		expect(useRouterStore.getState().appUpdateStatus?.updateAvailable).toBe(true);
+
+		mockApi.installAppUpdate.mockResolvedValueOnce(undefined);
+		expect(await useRouterStore.getState().installAppUpdate()).toBeNull();
+		expect(mockApi.installAppUpdate).toHaveBeenCalledTimes(1);
 	});
 });

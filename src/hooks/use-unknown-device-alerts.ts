@@ -1,6 +1,11 @@
 import { useEffect, useRef } from "react";
 
 import { normalizeMac } from "@/lib/device-labels";
+import {
+	getNativeNotificationStatus,
+	isTauriRuntime,
+	sendNativeNotification,
+} from "@/lib/tauri-api";
 import { useRouterStore } from "@/stores/router-store";
 import type { ConnectedDevice } from "@/types/router";
 
@@ -88,11 +93,28 @@ export function clearKnownMacs(): void {
 }
 
 /**
- * Requests browser / WebView Notification permission if supported and not yet decided.
+ * Requests desktop notification permission.
+ * Uses native OS notification status when running inside Tauri, falling back
+ * to the browser/WebView `Notification` API outside the desktop shell.
  */
 export async function requestNotificationPermission(): Promise<
 	NotificationPermission | "unsupported"
 > {
+	if (isTauriRuntime()) {
+		try {
+			const status = await getNativeNotificationStatus();
+			if (!status.supported) {
+				return "unsupported";
+			}
+			if (status.permission === "granted" || status.permission === "denied") {
+				return status.permission;
+			}
+			return "default";
+		} catch {
+			// Fall through to WebView Notification API if native check fails.
+		}
+	}
+
 	if (
 		typeof window === "undefined" ||
 		!("Notification" in window) ||
@@ -112,14 +134,51 @@ export async function requestNotificationPermission(): Promise<
 	}
 }
 
-function sendUnknownDeviceNotification(devices: readonly ConnectedDevice[]): void {
+function sendWebViewNotification(title: string, body: string, tag?: string): boolean {
 	if (
-		devices.length === 0 ||
 		typeof window === "undefined" ||
 		!("Notification" in window) ||
 		typeof window.Notification !== "function" ||
 		window.Notification.permission !== "granted"
 	) {
+		return false;
+	}
+
+	try {
+		new window.Notification(title, {
+			body,
+			...(tag ? { tag } : {}),
+		});
+		return true;
+	} catch {
+		// Some WebView runtimes disallow Notification construction even when exposed.
+		return false;
+	}
+}
+
+/**
+ * Dispatches a local desktop notification.
+ * Prefers the Rust `send_native_notification` IPC command when running in Tauri,
+ * gracefully falling back to the browser `Notification` API in non-Tauri / E2E mode.
+ */
+export async function sendDesktopNotification(
+	title: string,
+	body: string,
+	tag?: string,
+): Promise<boolean> {
+	if (isTauriRuntime()) {
+		try {
+			return await sendNativeNotification(title, body);
+		} catch {
+			// Fall back to WebView Notification API if native dispatch fails.
+		}
+	}
+
+	return sendWebViewNotification(title, body, tag);
+}
+
+function notifyUnknownDevices(devices: readonly ConnectedDevice[]): void {
+	if (devices.length === 0) {
 		return;
 	}
 
@@ -135,14 +194,7 @@ function sendUnknownDeviceNotification(devices: readonly ConnectedDevice[]): voi
 			? `${firstName} (${first.macAddress})`
 			: `${firstName} and ${devices.length - 1} more (${devices.map((d) => d.macAddress).join(", ")})`;
 
-	try {
-		new window.Notification(title, {
-			body,
-			tag: "zeddeck-unknown-device",
-		});
-	} catch {
-		// Some WebView runtimes disallow Notification construction even when exposed.
-	}
+	void sendDesktopNotification(title, body, "zeddeck-unknown-device");
 }
 
 /**
@@ -155,7 +207,7 @@ function sendUnknownDeviceNotification(devices: readonly ConnectedDevice[]): voi
  * - On subsequent snapshots within the session, any brand-new MAC addresses are
  *   added to `zeddeck.knownMacs.v1`. When `unknownDeviceAlerts` is enabled, they
  *   are recorded in the router store for the in-app banner and trigger a native
- *   WebView `Notification` if permission is granted.
+ *   OS desktop notification (via Rust IPC in Tauri, falling back to browser Notification).
  */
 export function useUnknownDeviceAlerts(): void {
 	const isConnected = useRouterStore((state) => state.connection.status === "connected");
@@ -214,7 +266,7 @@ export function useUnknownDeviceAlerts(): void {
 
 		if (unknownDeviceAlerts) {
 			recordUnknownDevices(unseenDevices);
-			sendUnknownDeviceNotification(unseenDevices);
+			notifyUnknownDevices(unseenDevices);
 		}
 	}, [isConnected, dashboard, unknownDeviceAlerts, recordUnknownDevices]);
 }

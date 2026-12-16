@@ -41,6 +41,17 @@ export interface ConnectedDevice {
 	signalStrength: number | null;
 	txRateMbps: number | null;
 	rxRateMbps: number | null;
+	currentMode?: string | null;
+	channelWidth?: string | null;
+	snr?: number | null;
+	noise?: number | null;
+	mcs?: number | null;
+	connectTime?: string | null;
+	linkTimeSeconds?: number | null;
+	rxBytes?: number | null;
+	txBytes?: number | null;
+	rxPackets?: number | null;
+	txPackets?: number | null;
 }
 
 export type WifiBand = "2.4G" | "5G";
@@ -55,6 +66,8 @@ export interface WifiNetwork {
 	securityMode: string;
 	password: string | null;
 	hidden: boolean;
+	vapIsolationEnabled?: boolean | null;
+	maxClients?: number | null;
 }
 
 export interface WifiUpdatePayload {
@@ -63,6 +76,8 @@ export interface WifiUpdatePayload {
 	password: string;
 	enabled: boolean;
 	hidden: boolean;
+	vapIsolationEnabled?: boolean | null;
+	maxClients?: number | null;
 }
 
 export type ParentalControlAction = "block_internet" | "url_blacklist" | "url_whitelist";
@@ -151,6 +166,25 @@ export interface WifiRadioState {
 }
 
 /**
+ * Wi-Fi radio sleep / timer schedule (`HH:MM` 24-hour clock; overnight allowed).
+ */
+export interface WifiRadioSchedule {
+	enabled: boolean;
+	startTime: string;
+	endTime: string;
+}
+
+/**
+ * Wi-Fi Band Steering tuning configuration (`-95..=-30` dBm RSSI thresholds).
+ */
+export interface BandSteeringConfig {
+	enabled: boolean;
+	loadBalanceEnabled: boolean;
+	rssiLimit24g: number;
+	rssiLimit5g: number;
+}
+
+/**
  * Aggregated Wi-Fi radio power and advanced toggle settings.
  */
 export interface WifiAdvancedSettings {
@@ -159,6 +193,8 @@ export interface WifiAdvancedSettings {
 	ssidSyncEnabled: boolean | null;
 	isolateAllSsid: boolean | null;
 	wpsEnabled: boolean | null;
+	radioSchedule?: WifiRadioSchedule | null;
+	bandSteeringConfig?: BandSteeringConfig | null;
 }
 
 /**
@@ -233,6 +269,29 @@ export interface SavedProfile {
 	hasSavedPassword: boolean;
 }
 
+export interface SavedRouterProfile {
+	id: string;
+	name: string;
+	gatewayUrl: string;
+	username: string;
+	hasSavedPassword: boolean;
+	lastConnectedAt: number | null;
+}
+
+export interface SavedProfilesStore {
+	activeProfileId: string | null;
+	profiles: SavedRouterProfile[];
+}
+
+export interface SaveRouterProfilePayload {
+	id?: string;
+	name: string;
+	gatewayUrl: string;
+	username: string;
+	password?: string;
+	savePassword?: boolean;
+}
+
 export type ProjectLinkTarget = "github" | "support";
 
 export interface ConnectRouterPayload {
@@ -240,6 +299,47 @@ export interface ConnectRouterPayload {
 	username: string;
 	password: string;
 	save: boolean;
+	profileId?: string;
+	profileName?: string;
+}
+
+export interface NotificationStatus {
+	supported: boolean;
+	permission: string;
+}
+
+export interface AppUpdateStatus {
+	configured: boolean;
+	updateAvailable: boolean;
+	currentVersion: string;
+	latestVersion: string | null;
+	releaseNotes: string | null;
+	pubDate: string | null;
+	message: string;
+}
+
+export interface WakeOnLanResult {
+	macAddress: string;
+	broadcastAddress: string;
+	sentAt: number;
+}
+
+export type DiagnosticKind = "ping" | "dnsLookup" | "traceroute" | "gatewayLatency";
+
+export interface DiagnosticRequest {
+	kind: DiagnosticKind;
+	target: string;
+	count?: number;
+}
+
+export interface DiagnosticResult {
+	kind: DiagnosticKind;
+	target: string;
+	success: boolean;
+	summary: string;
+	output: string;
+	latencyMs: number | null;
+	ranAt: number;
 }
 
 export const ROUTER_ERROR_CODES = [
