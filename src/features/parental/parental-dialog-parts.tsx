@@ -60,23 +60,18 @@ export function applyScheduleMode(
 
 export interface SelfBlockWarningProps {
 	description: string;
-	separated?: boolean;
 }
 
-export function SelfBlockWarning({ description, separated = true }: SelfBlockWarningProps) {
-	const notice = (
-		<Alert variant="caution">
-			<AlertTriangleIcon aria-hidden="true" />
-			<AlertTitle>Avoid blocking your own computer</AlertTitle>
-			<AlertDescription>{description}</AlertDescription>
-		</Alert>
+export function SelfBlockWarning({ description }: SelfBlockWarningProps) {
+	return (
+		<div className="border-t border-border/70 pt-3">
+			<Alert variant="caution">
+				<AlertTriangleIcon aria-hidden="true" />
+				<AlertTitle>Avoid blocking your own computer</AlertTitle>
+				<AlertDescription>{description}</AlertDescription>
+			</Alert>
+		</div>
 	);
-
-	if (!separated) {
-		return notice;
-	}
-
-	return <div className="border-t border-border/70 pt-3">{notice}</div>;
 }
 
 export interface QuickDevicePickerProps {
