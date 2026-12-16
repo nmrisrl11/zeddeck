@@ -1,0 +1,39 @@
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+
+	html {
+		color-scheme: dark;
+		scroll-behavior: smooth;
+		scrollbar-gutter: stable;
+		overscroll-behavior: none;
+	}
+
+	body {
+		@apply min-h-dvh bg-background font-sans text-foreground antialiased;
+		overscroll-behavior: none;
+	}
+
+	::selection {
+		background-color: rgba(16, 185, 129, 0.28);
+		color: var(--foreground);
+	}
+
+	button:not(:disabled),
+	[role="button"]:not(:disabled) {
+		cursor: pointer;
+	}
+
+	button,
+	[role="button"] {
+		user-select: none;
+		-webkit-user-select: none;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		html {
+			scroll-behavior: auto;
+		}
+	}
+}
