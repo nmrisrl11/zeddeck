@@ -1,10 +1,11 @@
 # ZEDDECK — Session Handoff
 
-> Live project context snapshot for **`zeddeck`** entering final **Phase 6 (UI/UX Polishing, Custom Brand Icon/Logo, Privacy Audit & Release Packaging)**.
+> Live project context snapshot for **`zeddeck` v1.0.0** after completing **Phase 6 (UI/UX Polish, Privacy Audit, CSP Hardening, Dark-Mode Screenshots & Release Workflow Prep)**.
 >
 > **Updated:** 2026-12-16  
+> **Version:** `1.0.0` (`package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`)  
 > **Project Path:** `C:\Users\NOMER ISRAEL\OneDrive\Desktop\Projects\zeddeck`  
-> **Git State:** `main` synced to `origin/main` (`https://github.com/nmrisrl11/zeddeck.git`, private until `v1.0.0` release)  
+> **Git State:** `main` (`https://github.com/nmrisrl11/zeddeck.git`, private until `v1.0.0` public launch)  
 > **Target Router (v1.0):** PLDT ZTE F670L (`https://192.168.1.1`, ZTE copyright `2008–2023`)
 
 ---
@@ -27,6 +28,7 @@
 3. **Windows PowerShell Notes:**
    - PowerShell execution policy blocks `.ps1` shims (`npm.ps1`, `pnpm.ps1`), so always invoke **`pnpm.cmd`** / **`npx.cmd`** in Windows PowerShell.
    - If `cargo` isn't in `PATH`, prepend `"$env:USERPROFILE\.cargo\bin"`.
+   - Before running `cargo clean` while the IDE is open, restart `rust-analyzer` (or `Stop-Process -Name rust-analyzer-proc-macro-srv -Force`) so Windows doesn't leave locked proc-macro `.dll`s causing `LNK1104` on the next build.
 
 ---
 
@@ -36,7 +38,7 @@
 
 - **Rust Core, System Tray & Verified ZTE F670L Protocol (`src-tauri/`):**
   - `ZteF670lAdapter` (`adapters/zte_f670l/{mod,auth,controls,crypto,xml}.rs`) with `menuView` priming, `SessionTimeout` auto-relogin, exact live-verified `getEncode` (AES-256-CBC `ZeroPadding`), `setEncode` (AES-256-CBC + RSA-2048 PKCS#1 v1.5 `encode` field), and `IntegCheck` (`Check` POST integrity header).
-  - Full live control suite: **#1 WLAN MAC Filtering** (`wlan_macfilteraclpolicy_lua.lua`, `wlan_macfilterrule_lua.lua`), **#2 Wi-Fi Radio & Advanced** (`wlan_wlanbasiconoff_lua.lua`, `wlan_BandSteering_lua.lua`, `isolation_model.lua`, `wlan_wps_lua.lua`, `wlan_chanel_refresh_lua.lua`), **#3 Surrounding Wi-Fi Scanner** (`wlan_sta_wlan_profile_lua.lua`), **#4 WAN & LAN Port Telemetry** (`wan_internetstatus_lua.lua`, `status_lan_info_lua.lua`), **#5 Admin Account Password Change** (`devauth_accountmgr_lua.lua` with AES/RSA encoding & OS keychain sync), plus **Parental Controls** (`firewall_parentctrl_lua.lua`) and **16 anonymized XML fixtures** (68 passing Rust unit tests).
+  - Full live control suite: **#1 WLAN MAC Filtering** (`wlan_macfilteraclpolicy_lua.lua`, `wlan_macfilterrule_lua.lua`), **#2 Wi-Fi Radio & Advanced** (`wlan_wlanbasiconoff_lua.lua`, `wlan_BandSteering_lua.lua`, `isolation_model.lua`, `wlan_wps_lua.lua`, `wlan_chanel_refresh_lua.lua`), **#3 Surrounding Wi-Fi Scanner** (`wlan_sta_wlan_profile_lua.lua`), **#4 WAN & LAN Port Telemetry** (`wan_internetstatus_lua.lua`, `status_lan_info_lua.lua`), **#5 Admin Account Password Change** (`devauth_accountmgr_lua.lua` with AES/RSA encoding & OS keychain sync), plus **Parental Controls** (`firewall_parentctrl_lua.lua`) and **16 anonymized XML fixtures** (69 passing Rust unit tests).
   - **#7 Cross-Platform System Tray** (`src-tauri/src/tray.rs`): live status tooltip/menu label, `minimize_to_tray` close interception, and clean `Quit ZedDeck` invoking `RunEvent::Exit` best-effort logout.
   - **26 Tauri IPC commands** registered 1:1 with `src/lib/tauri-api.ts` + cross-platform OS keychain (`windows-native`, `apple-native`, `sync-secret-service` + `crypto-rust`).
 - **Frontend & Desktop UX (`src/`):**
@@ -44,12 +46,15 @@
   - **App Shell Integration (`src/App.tsx`, `src/components/layout/{app-shell,sidebar}.tsx`):** Live `useUnknownDeviceAlerts()` hook, persisted `minimizeToTray` sync on mount, live tray status label (`ZedDeck — Connected (N devices)`), dismissible inline amber unknown-device alert banner with **View Devices**, and updated **Access Control** badge counting active WLAN MAC filter rules + enabled scheduled rules.
 - **Brand Identity, Native Icons & README Covers:**
   - Finalized `#3F` Tactile Ceramic Pill brand mark extracted with supersampled Apple superellipse transparency; generated desktop `src-tauri/icons/*` bundle (`icon.ico`, `icon.icns`, `32x32`–`128x128@2x`, `icon.png`, Windows Store logos, and automatic system tray icon), wired `<ZedDeckLogo />` (`src/assets/zeddeck-logo.webp`) into Connect & Sidebar, replaced starter `public/vite.svg` & `public/tauri.svg` with `public/favicon.png` & `public/zeddeck-icon.png`, and added paired Dark/Light `docs/assets/cover-{dark,light}.webp` covers in `README.md`.
-- **Testing, Git Hooks, CI & Docs:**
-  - **68/68** Rust unit tests (`cargo test`), **59/59** frontend unit tests (`pnpm.cmd test:coverage`, 90–100% on core business logic), **12/12** parallel Playwright Chromium E2E specs (`pnpm.cmd test:e2e`, dedicated port `127.0.0.1:1422` with `--bypass-lock`), and Lefthook parallel `pre-commit`/`pre-push` Git hooks (`lefthook.yml`, installed in `.git/hooks/`, `LEFTHOOK=0` escape hatch).
-  - Parallel cached GitHub Actions CI (`.github/workflows/ci.yml`: 5 parallel groups + `ci-pass` gate with pnpm store, Playwright Chromium, and `swatinem/rust-cache` caching), `README.md`, `LICENSE` (MIT), `CONTRIBUTING.md`, and synchronized `docs/*`.
+- **Testing, Git Hooks, CI & Release Prep:**
+  - **69/69** Rust unit tests (`cargo test`), **60/60** frontend unit tests (`vitest` with `pool: "vmThreads"`), **14/14** parallel Playwright Chromium E2E specs (`pnpm.cmd test:e2e`, including `e2e/stress-and-a11y.spec.ts` at `900×620` worst-case & empty states), and Lefthook parallel `pre-commit`/`pre-push` Git hooks (`lefthook.yml`, `LEFTHOOK=0` escape hatch).
+  - **UI/UX Craft & Accessibility Polish (`emil-design-eng`, `break-ui`, `frontend-a11y`):** Zero `transition-all` in `src/`, dark-first contrast fixes across primitives, fixed Radix `ScrollArea` horizontal blowout in Devices, strict `h1 -> h2 -> h3` hierarchy, arrow-key radiogroup nav, and 4 dark-mode screenshots (`docs/assets/screenshots/{overview,devices,wifi,access-control}.webp`) showcased in `README.md`.
+  - **Pre-Release Privacy & Security Audit (`$audit-privacy` — PASSED):** Hardened strict local-only Tauri v2 CSP in `src-tauri/tauri.conf.json`, added `.no_proxy()` to `build_lan_http_client()` in `src-tauri/src/security.rs`, redacted `Debug` on `ZteXmlDocument` and `AccountUserRaw`, and verified zero-cloud, zero-plaintext-credential, and zero-secret-logging guarantees.
+  - **CI & Cross-Platform Release Workflows:** 5-job parallel cached CI (`.github/workflows/ci.yml`) plus tag-driven/manual cross-platform release workflow (`.github/workflows/release.yml`) building Windows (`.exe` NSIS / `.msi`), macOS (`aarch64` & `x86_64` `.dmg`), and Linux (`.deb` & `.AppImage`) draft releases via `tauri-apps/tauri-action@v1`.
+  - **Local `v1.0.0` Build & Live Dev Verified:** Verified full production `pnpm.cmd tauri build` (`ZedDeck_1.0.0_x64-setup.exe` `2.65 MiB` + `ZedDeck_1.0.0_x64_en-US.msi` `3.62 MiB`), live `pnpm run tauri dev` with hardened CSP & `#3F` icon, and workspace/dev-cache disk cleanup.
 
-### Remaining Final Release Phase Tasks (Immediate Next Steps)
+### Remaining Final Launch Steps (User-Authorized)
 
-1. **UI/UX Craft, Stress Test & Small DX Cleanups:** Run a polish pass across all 5 views + Connect using `emil-design-eng`, `break-ui`, and `frontend-a11y`; consider Vitest `pool: "vmThreads"` to speed up `pre-push` unit tests.
-2. **Pre-Release Privacy & Security Audit:** Run `$audit-privacy` end-to-end check (zero-cloud, zero-plaintext-credential, zero-log-leak, RFC1918 LAN boundaries, and tighten `app.security.csp`).
-3. **Release Packaging & v1.0.0 Launch:** Add `.github/workflows/release.yml` (cross-platform Windows `.exe`/`.msi`, macOS `.dmg`, Linux `.AppImage`/`.deb` builds on `v*` tags), verify local `pnpm.cmd tauri build`, capture dark-mode screenshots for `README.md`, switch repo to Public, and tag `v1.0.0`.
+1. **Optional Final Visual Check / README Cover Refresh:** Inspect GitHub Actions CI run on `main` (`.github/workflows/ci.yml`), optionally refresh `docs/assets/cover-{dark,light}.webp` or `README.md` copy before public launch.
+2. **Switch Repo Public & Cut `v1.0.0` Release:** Switch `nmrisrl11/zeddeck` visibility from Private to Public on GitHub, then tag and push `v1.0.0` (`git tag v1.0.0 && git push origin v1.0.0`) to trigger `.github/workflows/release.yml`, verify all 3 OS draft release bundles, and publish the GitHub Release.
+3. **Post-v1.0 Backlog (`docs/roadmap.md`):** Optional pruning of unused `tauri-plugin-opener` / `@tauri-apps/plugin-opener` / `@testing-library/user-event`, Port Forwarding / DMZ / Firewall editor, and multi-router adapters.

@@ -109,7 +109,9 @@
   - Playwright Chromium E2E suite (`pnpm test:e2e`) with stateful mock Tauri IPC harness covering Connect, Overview, Devices, Access Control, Wi-Fi, and System flows
   - Lefthook parallel `pre-commit` (`oxlint`, `tailwind-lint`, `oxfmt`, `rustfmt`) and `pre-push` (`typecheck`, `pnpm test`, `cargo test`, `cargo clippy`) Git hooks (`lefthook.yml`, bypassable via `LEFTHOOK=0`)
   - 5-job parallel cached GitHub Actions CI (`frontend-quality`, `frontend-unit`, `frontend-build`, `frontend-e2e`, and 3-OS `rust-core` matrix) + `ci-pass` aggregate gate (`.github/workflows/ci.yml`) with pnpm store, Playwright Chromium, and `swatinem/rust-cache` caching
-- [ ] Perform final UI/UX visual & interaction polish pass across all views.
+- [x] Perform final UI/UX visual & interaction polish pass across all 6 views (`emil-design-eng`, `break-ui` worst-case stress test + `e2e/stress-and-a11y.spec.ts`, `frontend-a11y` heading/keyboard/contrast fixes, zero `transition-all`, Vitest `pool: "vmThreads"`, 60 frontend unit tests, 14 Playwright E2E tests).
 - [x] Design custom ZedDeck brand icon/logo (`#3F` Tactile Ceramic Pill), generate Tauri icon bundle (`pnpm.cmd tauri icon`), wire `<ZedDeckLogo />` into Connect & Sidebar, and replace starter `public/vite.svg` & `public/tauri.svg`.
-- [ ] Run `$audit-privacy` end-to-end check (zero-cloud, zero-plaintext-credential, zero-log-leak verification).
-- [ ] Capture app screenshots for `README.md`, run final verification + release packaging (`pnpm.cmd tauri build`), and publish `v1.0.0` on GitHub.
+- [x] Run `$audit-privacy` end-to-end check (zero-cloud, zero-plaintext-credential, zero-log-leak verification, strict local-only Tauri v2 CSP in `src-tauri/tauri.conf.json`, `.no_proxy()` LAN proxy guardrail in `src-tauri/src/security.rs`, redacted `Debug` on `ZteXmlDocument` & `AccountUserRaw`, 69 Rust unit tests).
+- [x] Capture dark-mode app screenshots (`docs/assets/screenshots/{overview,devices,wifi,access-control}.webp`), add Screenshots gallery to `README.md`, create cross-platform `.github/workflows/release.yml`, and bump version to `1.0.0` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`.
+- [x] Verify local `v1.0.0` desktop packaging (`pnpm.cmd tauri build` — NSIS `.exe` + `.msi`), live `pnpm run tauri dev`, and post-build workspace cleanup.
+- [ ] Switch repository visibility to Public and push `v1.0.0` tag to publish cross-platform GitHub Release bundles via `.github/workflows/release.yml`.

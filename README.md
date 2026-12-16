@@ -32,6 +32,16 @@ Checking who is connected to your home network, blocking a device, or updating y
 
 ---
 
+## Screenshots
+
+|                                                             Overview & WAN/LAN Telemetry                                                              |                                                                Connected Devices                                                                 |
+| :---------------------------------------------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------------------------------: |
+|       ![ZedDeck Overview dashboard showing connected device counts, WAN uplink, and LAN1–LAN4 telemetry](docs/assets/screenshots/overview.webp)       | ![ZedDeck Connected Devices table with band filters, signal strength, nicknames, and quick block controls](docs/assets/screenshots/devices.webp) |
+|                                                        **Wi-Fi Networks, Radio & Offline QR**                                                         |                                                 **Access Control (WLAN MAC Filter & Schedules)**                                                 |
+| ![ZedDeck Wi-Fi Networks view with 2.4 GHz and 5 GHz SSID cards, passphrase controls, and offline QR code sharing](docs/assets/screenshots/wifi.webp) |       ![ZedDeck Access Control workspace showing per-SSID WLAN MAC filter policies and rules](docs/assets/screenshots/access-control.webp)       |
+
+---
+
 ## Features
 
 - **Fast Local Connection & Session Management**
@@ -162,10 +172,11 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-### Git Hooks & Parallel CI
+### Git Hooks, CI & Release Workflows
 
 - **Lefthook (`lefthook.yml`):** Installed automatically via `pnpm install` (`prepare` script). Runs parallel `pre-commit` checks (`oxlint`, `tailwind-lint`, `oxfmt`, `rustfmt` on staged files) and parallel `pre-push` checks (`pnpm typecheck`, `pnpm test`, `cargo test`, `cargo clippy`). Bypass once if needed with `LEFTHOOK=0 git commit ...` (or `--no-verify`).
 - **GitHub Actions CI (`.github/workflows/ci.yml`):** Runs 5 parallel cached job groups (`frontend-quality`, `frontend-unit`, `frontend-build`, `frontend-e2e`, and 3-OS `rust-core` matrix across `windows-latest`, `macos-latest`, and `ubuntu-latest`) with pnpm store, Playwright Chromium, and Cargo (`swatinem/rust-cache`) caching, gated by a single `ci-pass` summary check.
+- **GitHub Actions Release (`.github/workflows/release.yml`):** Triggered on `v*` tag pushes or manual `workflow_dispatch`. Runs frontend + Rust verification gates first, creates a draft GitHub Release with auto-generated release notes, and builds cross-platform bundles via `tauri-apps/tauri-action` for **Windows x64** (`.exe` NSIS & `.msi`), **macOS Apple Silicon & Intel** (`.dmg`), and **Linux x64** (`.deb` & `.AppImage`).
 
 ---
 
