@@ -3,12 +3,12 @@ import {
 	LayoutDashboardIcon,
 	LogOutIcon,
 	type LucideIcon,
-	RouterIcon,
 	SettingsIcon,
 	ShieldBanIcon,
 	WifiIcon,
 } from "lucide-react";
 
+import { ZedDeckLogo } from "@/components/brand/zeddeck-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -79,9 +79,7 @@ export function Sidebar() {
 			className="flex w-55 shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
 		>
 			<div className="flex h-14 items-center gap-2.5 border-b border-sidebar-border px-4">
-				<div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-muted text-primary">
-					<RouterIcon className="size-4" aria-hidden="true" />
-				</div>
+				<ZedDeckLogo size="sm" />
 				<div className="min-w-0">
 					<p className="truncate text-sm font-semibold tracking-tight text-foreground">ZedDeck</p>
 					<p className="truncate font-mono text-xs text-muted-foreground">{model}</p>

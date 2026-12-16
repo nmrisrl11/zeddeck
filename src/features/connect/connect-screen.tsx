@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { RouterIcon, ShieldCheckIcon } from "lucide-react";
+import { ShieldCheckIcon } from "lucide-react";
 
+import { ZedDeckLogo } from "@/components/brand/zeddeck-logo";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConnectErrorAlert } from "@/features/connect/connect-error-alert";
 import { ConnectForm } from "@/features/connect/connect-form";
@@ -50,9 +51,7 @@ export function ConnectScreen() {
 				<Card className="gap-5 rounded-xl border-border bg-card py-6 shadow-none">
 					<CardHeader className="gap-3">
 						<div className="flex items-center gap-3">
-							<div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-primary">
-								<RouterIcon className="size-4" aria-hidden="true" />
-							</div>
+							<ZedDeckLogo size="md" />
 							<div className="min-w-0">
 								<CardTitle className="text-lg tracking-tight">
 									<h1>Connect to your router</h1>
