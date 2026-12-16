@@ -1,19 +1,29 @@
 import type { Page } from "@playwright/test";
 import type {
 	AdminPasswordPayload,
+	AppUpdateStatus,
+	BandSteeringConfig,
 	ConnectedDevice,
 	ConnectRouterPayload,
 	DashboardState,
+	DiagnosticRequest,
+	DiagnosticResult,
 	NearbyWifiNetwork,
 	NetworkTelemetry,
+	NotificationStatus,
 	ParentalControlPayload,
 	ParentalControlRule,
 	RouterErrorCode,
 	RouterInfo,
 	SavedProfile,
+	SavedProfilesStore,
+	SavedRouterProfile,
+	SaveRouterProfilePayload,
+	WakeOnLanResult,
 	WifiAdvancedSettings,
 	WifiBand,
 	WifiNetwork,
+	WifiRadioSchedule,
 	WifiUpdatePayload,
 	WlanMacFilterMode,
 	WlanMacFilterRule,
@@ -28,6 +38,7 @@ export interface RecordedInvocation {
 
 export interface MockTauriOptions {
 	savedProfile?: SavedProfile | null;
+	savedProfiles?: SavedProfilesStore;
 	failConnectWith?: Extract<
 		RouterErrorCode,
 		"invalidCredentials" | "sessionLocked" | "unreachable"
@@ -42,10 +53,14 @@ export interface MockTauriOptions {
 	nearby24g?: NearbyWifiNetwork[];
 	nearby5g?: NearbyWifiNetwork[];
 	networkTelemetry?: NetworkTelemetry;
+	autostartEnabled?: boolean;
+	notificationStatus?: NotificationStatus;
+	appUpdateStatus?: AppUpdateStatus;
 }
 
 interface MockRuntimeState {
 	savedProfile: SavedProfile | null;
+	savedProfiles: SavedProfilesStore;
 	failConnectWith: MockTauriOptions["failConnectWith"] | null;
 	rebootUnsupported: boolean;
 	info: RouterInfo;
@@ -59,6 +74,9 @@ interface MockRuntimeState {
 	networkTelemetry: NetworkTelemetry;
 	minimizeToTray: boolean;
 	trayStatus: string;
+	autostartEnabled: boolean;
+	notificationStatus: NotificationStatus;
+	appUpdateStatus: AppUpdateStatus;
 }
 
 declare global {
@@ -101,6 +119,17 @@ export const DEFAULT_DEVICES: ConnectedDevice[] = [
 		signalStrength: -54,
 		txRateMbps: 866,
 		rxRateMbps: 780,
+		currentMode: "802.11ac",
+		channelWidth: "80MHz",
+		snr: 38,
+		noise: -92,
+		mcs: 9,
+		connectTime: "2h 15m",
+		linkTimeSeconds: 8_100,
+		rxBytes: 420_000_000,
+		txBytes: 185_000_000,
+		rxPackets: 310_000,
+		txPackets: 140_000,
 	},
 	{
 		id: "dev-2",
@@ -116,6 +145,17 @@ export const DEFAULT_DEVICES: ConnectedDevice[] = [
 		signalStrength: -62,
 		txRateMbps: 433,
 		rxRateMbps: 390,
+		currentMode: "802.11ac",
+		channelWidth: "40MHz",
+		snr: 30,
+		noise: -92,
+		mcs: 7,
+		connectTime: "5h 40m",
+		linkTimeSeconds: 20_400,
+		rxBytes: 980_000_000,
+		txBytes: 64_000_000,
+		rxPackets: 720_000,
+		txPackets: 58_000,
 	},
 	{
 		id: "dev-3",
@@ -131,6 +171,17 @@ export const DEFAULT_DEVICES: ConnectedDevice[] = [
 		signalStrength: -71,
 		txRateMbps: 72,
 		rxRateMbps: 65,
+		currentMode: "802.11n",
+		channelWidth: "20MHz",
+		snr: 21,
+		noise: -92,
+		mcs: 5,
+		connectTime: "1d 3h",
+		linkTimeSeconds: 97_200,
+		rxBytes: 42_000_000,
+		txBytes: 11_000_000,
+		rxPackets: 38_000,
+		txPackets: 12_000,
 	},
 	{
 		id: "dev-4",
@@ -146,6 +197,17 @@ export const DEFAULT_DEVICES: ConnectedDevice[] = [
 		signalStrength: null,
 		txRateMbps: 1000,
 		rxRateMbps: 1000,
+		currentMode: null,
+		channelWidth: null,
+		snr: null,
+		noise: null,
+		mcs: null,
+		connectTime: null,
+		linkTimeSeconds: null,
+		rxBytes: null,
+		txBytes: null,
+		rxPackets: null,
+		txPackets: null,
 	},
 ];
 
@@ -160,6 +222,8 @@ export const DEFAULT_WIFI_NETWORKS: WifiNetwork[] = [
 		securityMode: "WPA2-PSK-AES",
 		password: "SyntheticPass24",
 		hidden: false,
+		vapIsolationEnabled: false,
+		maxClients: 32,
 	},
 	{
 		id: "DEV.WIFI.AP5",
@@ -171,6 +235,8 @@ export const DEFAULT_WIFI_NETWORKS: WifiNetwork[] = [
 		securityMode: "WPA2-PSK-AES",
 		password: "SyntheticPass5G",
 		hidden: false,
+		vapIsolationEnabled: false,
+		maxClients: 32,
 	},
 ];
 
@@ -213,6 +279,17 @@ export const DEFAULT_WIFI_ADVANCED: WifiAdvancedSettings = {
 	ssidSyncEnabled: false,
 	isolateAllSsid: false,
 	wpsEnabled: false,
+	radioSchedule: {
+		enabled: false,
+		startTime: "23:00",
+		endTime: "06:00",
+	},
+	bandSteeringConfig: {
+		enabled: false,
+		loadBalanceEnabled: false,
+		rssiLimit24g: -75,
+		rssiLimit5g: -70,
+	},
 };
 
 export const DEFAULT_NEARBY_24G: NearbyWifiNetwork[] = [
@@ -323,9 +400,66 @@ export const DEFAULT_NETWORK_TELEMETRY: NetworkTelemetry = {
 	],
 };
 
+export const DEFAULT_NOTIFICATION_STATUS: NotificationStatus = {
+	supported: true,
+	permission: "granted",
+};
+
+export const DEFAULT_APP_UPDATE_STATUS: AppUpdateStatus = {
+	configured: true,
+	updateAvailable: false,
+	currentVersion: "1.0.0",
+	latestVersion: "1.0.0",
+	releaseNotes: null,
+	pubDate: null,
+	message: "You are running the latest version of ZedDeck.",
+};
+
+function buildInitialProfiles(options: MockTauriOptions): SavedProfilesStore {
+	if (options.savedProfiles) {
+		return {
+			activeProfileId: options.savedProfiles.activeProfileId,
+			profiles: options.savedProfiles.profiles.map((p) => ({ ...p })),
+		};
+	}
+	if (options.savedProfile) {
+		const id = "profile-default";
+		return {
+			activeProfileId: id,
+			profiles: [
+				{
+					id,
+					name: options.savedProfile.gatewayUrl.replace(/^https?:\/\//i, ""),
+					gatewayUrl: options.savedProfile.gatewayUrl,
+					username: options.savedProfile.username,
+					hasSavedPassword: options.savedProfile.hasSavedPassword,
+					lastConnectedAt: Math.floor(Date.now() / 1000) - 300,
+				},
+			],
+		};
+	}
+	return { activeProfileId: null, profiles: [] };
+}
+
 function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
+	const savedProfiles = buildInitialProfiles(options);
+	const activeProfile =
+		(savedProfiles.activeProfileId
+			? savedProfiles.profiles.find((p) => p.id === savedProfiles.activeProfileId)
+			: undefined) ?? savedProfiles.profiles[0];
+
 	return {
-		savedProfile: options.savedProfile ?? null,
+		savedProfile:
+			options.savedProfile !== undefined
+				? options.savedProfile
+				: activeProfile
+					? {
+							gatewayUrl: activeProfile.gatewayUrl,
+							username: activeProfile.username,
+							hasSavedPassword: activeProfile.hasSavedPassword,
+						}
+					: null,
+		savedProfiles,
 		failConnectWith: options.failConnectWith ?? null,
 		rebootUnsupported: options.rebootUnsupported ?? false,
 		info: options.info ? { ...options.info } : { ...DEFAULT_ROUTER_INFO },
@@ -362,6 +496,18 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 				options.wifiAdvanced && "wpsEnabled" in options.wifiAdvanced
 					? options.wifiAdvanced.wpsEnabled
 					: DEFAULT_WIFI_ADVANCED.wpsEnabled,
+			radioSchedule:
+				options.wifiAdvanced && "radioSchedule" in options.wifiAdvanced
+					? (options.wifiAdvanced.radioSchedule ?? null)
+					: DEFAULT_WIFI_ADVANCED.radioSchedule
+						? { ...DEFAULT_WIFI_ADVANCED.radioSchedule }
+						: null,
+			bandSteeringConfig:
+				options.wifiAdvanced && "bandSteeringConfig" in options.wifiAdvanced
+					? (options.wifiAdvanced.bandSteeringConfig ?? null)
+					: DEFAULT_WIFI_ADVANCED.bandSteeringConfig
+						? { ...DEFAULT_WIFI_ADVANCED.bandSteeringConfig }
+						: null,
 		},
 		nearby24g: (options.nearby24g ?? DEFAULT_NEARBY_24G).map((n) => ({ ...n })),
 		nearby5g: (options.nearby5g ?? DEFAULT_NEARBY_5G).map((n) => ({ ...n })),
@@ -375,12 +521,21 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 		},
 		minimizeToTray: false,
 		trayStatus: "ZedDeck — Disconnected",
+		autostartEnabled: options.autostartEnabled ?? false,
+		notificationStatus: options.notificationStatus
+			? { ...options.notificationStatus }
+			: { ...DEFAULT_NOTIFICATION_STATUS },
+		appUpdateStatus: options.appUpdateStatus
+			? { ...options.appUpdateStatus }
+			: { ...DEFAULT_APP_UPDATE_STATUS },
 	};
 }
 
 /**
- * Injects a stateful mock `window.__TAURI_INTERNALS__` bridge supporting all 27
- * ZedDeck IPC commands and records every command invocation for assertions.
+ * Injects a stateful mock `window.__TAURI_INTERNALS__` bridge supporting all
+ * ZedDeck IPC commands (including Group 1 multi-profile, radio schedule,
+ * Band Steering config, WoL, diagnostics, notifications, autostart, and updater)
+ * and records every command invocation for assertions.
  */
 export async function installMockTauri(page: Page, options: MockTauriOptions = {}): Promise<void> {
 	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -393,9 +548,24 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 		let nextCallbackId = 1;
 		let nextParentalId = 100;
 		let nextWlanRuleId = 100;
+		let nextProfileId = 100;
 
 		function clone<T>(value: T): T {
 			return structuredClone(value);
+		}
+
+		function syncLegacySavedProfile(): void {
+			const active =
+				(state.savedProfiles.activeProfileId
+					? state.savedProfiles.profiles.find((p) => p.id === state.savedProfiles.activeProfileId)
+					: undefined) ?? state.savedProfiles.profiles[0];
+			state.savedProfile = active
+				? {
+						gatewayUrl: active.gatewayUrl,
+						username: active.username,
+						hasSavedPassword: active.hasSavedPassword,
+					}
+				: null;
 		}
 
 		function buildDashboard(): DashboardState {
@@ -446,6 +616,54 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 				case "get_saved_profile":
 					return state.savedProfile ? clone(state.savedProfile) : null;
 
+				case "get_saved_profiles":
+					return clone(state.savedProfiles);
+
+				case "save_router_profile": {
+					const payload = args.payload as SaveRouterProfilePayload;
+					const existingIdx = payload.id
+						? state.savedProfiles.profiles.findIndex((p) => p.id === payload.id)
+						: state.savedProfiles.profiles.findIndex(
+								(p) => p.gatewayUrl === payload.gatewayUrl && p.username === payload.username,
+							);
+					const id =
+						existingIdx >= 0
+							? state.savedProfiles.profiles[existingIdx].id
+							: payload.id || `profile-${nextProfileId++}`;
+					const previous = existingIdx >= 0 ? state.savedProfiles.profiles[existingIdx] : undefined;
+					const saved: SavedRouterProfile = {
+						id,
+						name: payload.name.trim(),
+						gatewayUrl: payload.gatewayUrl.trim(),
+						username: payload.username.trim(),
+						hasSavedPassword:
+							payload.savePassword === false
+								? false
+								: Boolean(payload.password) || Boolean(previous?.hasSavedPassword),
+						lastConnectedAt: previous?.lastConnectedAt ?? null,
+					};
+					if (existingIdx >= 0) {
+						state.savedProfiles.profiles[existingIdx] = saved;
+					} else {
+						state.savedProfiles.profiles.push(saved);
+					}
+					state.savedProfiles.activeProfileId = saved.id;
+					syncLegacySavedProfile();
+					return clone(saved);
+				}
+
+				case "delete_router_profile": {
+					const profileId = String(args.profileId ?? "");
+					state.savedProfiles.profiles = state.savedProfiles.profiles.filter(
+						(p) => p.id !== profileId,
+					);
+					if (state.savedProfiles.activeProfileId === profileId) {
+						state.savedProfiles.activeProfileId = state.savedProfiles.profiles[0]?.id ?? null;
+					}
+					syncLegacySavedProfile();
+					return undefined;
+				}
+
 				case "connect_router": {
 					const payload = args.payload as ConnectRouterPayload;
 					if (state.failConnectWith) {
@@ -456,11 +674,32 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 						gatewayUrl: payload.gateway,
 					};
 					if (payload.save) {
-						state.savedProfile = {
+						const profileId = payload.profileId || `profile-${nextProfileId++}`;
+						const profile: SavedRouterProfile = {
+							id: profileId,
+							name: payload.profileName?.trim() || payload.gateway.replace(/^https?:\/\//i, ""),
 							gatewayUrl: payload.gateway,
 							username: payload.username,
 							hasSavedPassword: true,
+							lastConnectedAt: Math.floor(Date.now() / 1000),
 						};
+						const idx = state.savedProfiles.profiles.findIndex(
+							(p) =>
+								p.id === profileId ||
+								(p.gatewayUrl === payload.gateway && p.username === payload.username),
+						);
+						if (idx >= 0) {
+							state.savedProfiles.profiles[idx] = {
+								...state.savedProfiles.profiles[idx],
+								...profile,
+								id: state.savedProfiles.profiles[idx].id,
+							};
+							state.savedProfiles.activeProfileId = state.savedProfiles.profiles[idx].id;
+						} else {
+							state.savedProfiles.profiles.push(profile);
+							state.savedProfiles.activeProfileId = profile.id;
+						}
+						syncLegacySavedProfile();
 					}
 					return clone(state.info);
 				}
@@ -479,11 +718,38 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 					return clone(state.info);
 				}
 
+				case "connect_saved_profile": {
+					if (state.failConnectWith) {
+						throw makeConnectError(state.failConnectWith);
+					}
+					const profileId = String(args.profileId ?? "");
+					const profile = state.savedProfiles.profiles.find((p) => p.id === profileId);
+					if (!profile) {
+						throw { code: "keychainError", message: "Saved router profile not found." };
+					}
+					profile.lastConnectedAt = Math.floor(Date.now() / 1000);
+					state.savedProfiles.activeProfileId = profile.id;
+					syncLegacySavedProfile();
+					state.info = {
+						...state.info,
+						gatewayUrl: profile.gatewayUrl,
+					};
+					return clone(state.info);
+				}
+
 				case "disconnect_router":
 					return undefined;
 
 				case "clear_saved_profile":
-					state.savedProfile = null;
+					if (state.savedProfiles.activeProfileId) {
+						state.savedProfiles.profiles = state.savedProfiles.profiles.filter(
+							(p) => p.id !== state.savedProfiles.activeProfileId,
+						);
+						state.savedProfiles.activeProfileId = state.savedProfiles.profiles[0]?.id ?? null;
+					} else {
+						state.savedProfiles.profiles = [];
+					}
+					syncLegacySavedProfile();
 					return undefined;
 
 				case "fetch_dashboard_state":
@@ -499,6 +765,10 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 									password: payload.password,
 									enabled: payload.enabled,
 									hidden: payload.hidden,
+									...(payload.vapIsolationEnabled !== undefined
+										? { vapIsolationEnabled: payload.vapIsolationEnabled }
+										: {}),
+									...(payload.maxClients !== undefined ? { maxClients: payload.maxClients } : {}),
 								}
 							: network,
 					);
@@ -630,10 +900,38 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 					return undefined;
 				}
 
-				case "set_band_steering_enabled": {
+				case "set_wifi_radio_schedule": {
+					const schedule = args.schedule as WifiRadioSchedule;
 					state.wifiAdvanced = {
 						...state.wifiAdvanced,
-						bandSteeringEnabled: Boolean(args.enabled),
+						radioSchedule: clone(schedule),
+					};
+					return undefined;
+				}
+
+				case "set_band_steering_enabled": {
+					const enabled = Boolean(args.enabled);
+					state.wifiAdvanced = {
+						...state.wifiAdvanced,
+						bandSteeringEnabled: enabled,
+						bandSteeringConfig: state.wifiAdvanced.bandSteeringConfig
+							? { ...state.wifiAdvanced.bandSteeringConfig, enabled }
+							: {
+									enabled,
+									loadBalanceEnabled: false,
+									rssiLimit24g: -75,
+									rssiLimit5g: -70,
+								},
+					};
+					return undefined;
+				}
+
+				case "update_band_steering_config": {
+					const config = args.config as BandSteeringConfig;
+					state.wifiAdvanced = {
+						...state.wifiAdvanced,
+						bandSteeringEnabled: config.enabled,
+						bandSteeringConfig: clone(config),
 					};
 					return undefined;
 				}
@@ -680,6 +978,50 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 				case "update_tray_status":
 					state.trayStatus = String(args.label ?? "");
 					return undefined;
+
+				case "get_native_notification_status":
+					return clone(state.notificationStatus);
+
+				case "send_native_notification":
+					return true;
+
+				case "get_autostart_enabled":
+					return state.autostartEnabled;
+
+				case "set_autostart_enabled":
+					state.autostartEnabled = Boolean(args.enabled);
+					return state.autostartEnabled;
+
+				case "check_for_app_update":
+					return clone(state.appUpdateStatus);
+
+				case "install_app_update":
+					return undefined;
+
+				case "send_wake_on_lan": {
+					const macAddress = String(args.macAddress ?? "").toUpperCase();
+					const broadcastAddress = String(args.broadcastIp ?? "255.255.255.255");
+					const result: WakeOnLanResult = {
+						macAddress,
+						broadcastAddress,
+						sentAt: Date.now(),
+					};
+					return result;
+				}
+
+				case "run_local_diagnostic": {
+					const request = args.request as DiagnosticRequest;
+					const result: DiagnosticResult = {
+						kind: request.kind,
+						target: request.target,
+						success: true,
+						summary: `${request.kind} succeeded for ${request.target}`,
+						output: `Mock diagnostic output for ${request.kind} -> ${request.target}\nAverage latency: 1.8 ms`,
+						latencyMs: 1.8,
+						ranAt: Date.now(),
+					};
+					return result;
+				}
 
 				case "open_project_link":
 					return undefined;
