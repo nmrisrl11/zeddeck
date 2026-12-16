@@ -10,7 +10,7 @@ Every pull request must preserve ZedDeck's core guarantees (see [docs/security.m
 
 1. **100% Local-Only & Zero Telemetry:** No external servers, analytics, crash uploads, or outbound router control requests. All router HTTP calls run strictly from the Rust backend (`src-tauri/`).
 2. **OS Keychain Only for Passwords:** Saved router passwords must use the host OS native credential store via Cargo target-specific `keyring` features (**Windows Credential Manager**, **macOS Keychain**, or **Linux Secret Service**). Never store passwords in `localStorage`, plaintext JSON, `.env`, or app config files, and never return saved passwords to the WebView.
-3. **Zero Secret Logging:** Never log or serialize `Password`, `KeyPassphrase`, `login_token`, `_sessionTOKEN`, `_sessionTmpToken`, `encode`, or `SID`/`Set-Cookie` headers in Rust logs, `Debug` output, or UI error messages.
+3. **Zero Secret Logging:** Never log or serialize `Password`, `NewPassword`, `KeyPassphrase`, `login_token`, `_sessionTOKEN`, `_sessionTmpToken`, `encode`, or `SID`/`Set-Cookie` headers in Rust logs, `Debug` output, or UI error messages.
 4. **RFC1918 LAN-Only TLS & Proxy Scoping:** Self-signed router certificates may only be accepted after strict RFC1918 private-IPv4 (or loopback) validation, with system/env HTTP proxies (`.no_proxy()`) and off-LAN redirects disabled, under the strict local-only Tauri v2 CSP.
 5. **Dual Validation & Anonymized Fixtures:** Validate Wi-Fi and MAC/parental-control mutations on both frontend and Rust, and never commit real MAC addresses, serial numbers, passwords, or session tokens in XML fixtures or docs.
 
@@ -87,6 +87,14 @@ cargo check
 cargo test
 cargo clippy --all-targets -- -D warnings
 ```
+
+---
+
+## Release Signing (Minisign)
+
+Official GitHub Releases built by `.github/workflows/release.yml` sign updater bundles and publish `latest.json` using Tauri's minisign updater keys stored exclusively in GitHub Actions secrets (`TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and `ZEDDECK_UPDATER_PUBKEY`). Local/unsigned builds omit those secrets and remain cleanly unconfigured with zero update network requests.
+
+For keypair generation commands, encrypted backup rules, proactive bridge-release rotation, and emergency loss recovery, see [docs/security.md — Section 5.1 (Minisign Updater Key Setup, Backup & Rotation)](docs/security.md#51-minisign-updater-key-setup-backup--rotation).
 
 ---
 

@@ -34,15 +34,15 @@ A sharp compound word pairing **Zed** (a subtle nod to ZTE GPON routers without 
 
 ## Product Positioning
 
-| Attribute             | Value                                                                                                                                                                                                            |
-| :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **App Name**          | ZedDeck                                                                                                                                                                                                          |
-| **Window Title**      | `ZedDeck`                                                                                                                                                                                                        |
-| **Tagline / Slogan**  | `Your router, without the 2008 web panel.`                                                                                                                                                                       |
-| **Secondary Slogan**  | `Local-first desktop control for ZTE F670L routers.`                                                                                                                                                             |
-| **Short Description** | An open-source, 100% local desktop control center for ZTE F670L (PLDT) routers. Inspect connected devices, manage Wi-Fi & access controls, and monitor WAN/LAN telemetry—all without leaving your desktop.       |
-| **Audience**          | PLDT Fibr / ZTE F670L home users, developers, and power users who want a clean, private, browser-free desktop UI for their router.                                                                               |
-| **Privacy Model**     | 100% local LAN-only. Zero cloud servers, zero telemetry, zero external requests. Credentials stored exclusively in the native OS keychain (Windows Credential Manager, macOS Keychain, or Linux Secret Service). |
+| Attribute             | Value                                                                                                                                                                                                                                        |
+| :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **App Name**          | ZedDeck                                                                                                                                                                                                                                      |
+| **Window Title**      | `ZedDeck`                                                                                                                                                                                                                                    |
+| **Tagline / Slogan**  | `Your router, without the 2008 web panel.`                                                                                                                                                                                                   |
+| **Secondary Slogan**  | `Local-first desktop control for ZTE F670L routers.`                                                                                                                                                                                         |
+| **Short Description** | An open-source, 100% local desktop control center for ZTE F670L (PLDT) routers. Inspect connected devices, manage Wi-Fi & access controls, and monitor WAN/LAN telemetry—all without leaving your desktop.                                   |
+| **Audience**          | PLDT Fibr / ZTE F670L home users, developers, and power users who want a clean, private, browser-free desktop UI for their router.                                                                                                           |
+| **Privacy Model**     | 100% local LAN-only for router operations. Zero cloud servers, zero telemetry, zero background phoning home. Credentials stored exclusively in the native OS keychain (Windows Credential Manager, macOS Keychain, or Linux Secret Service). |
 
 ---
 

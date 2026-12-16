@@ -6,14 +6,14 @@
 
 ## 1. Zero-Cloud, Local-Only Architecture & Hardened CSP
 
-- **No external servers:** ZedDeck never sends router IPs, connected device lists, MAC addresses, SSIDs, or passwords to any remote server.
+- **No external servers for router operations:** ZedDeck never sends router IPs, connected device lists, MAC addresses, SSIDs, or passwords to any remote server.
 - **No analytics or telemetry:** Zero tracking scripts, zero crash-reporting uploads, zero background phoning home.
 - **Rust-side networking only:** All HTTP communication with the router occurs strictly inside `src-tauri/` (Rust), never from WebView `fetch()`.
 - **Strict Local-Only Tauri v2 CSP (`src-tauri/tauri.conf.json`):**
   - Enforces `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'; frame-ancestors 'none'`.
-  - Blocks all external network fetches, external scripts, embedded frames, and remote assets from the WebView while allowing Tauri IPC and local `data:`/`blob:` QR code PNG export.
-- **Zero Arbitrary External URL Surface (`open_project_link`):**
-  - `src-tauri/capabilities/default.json` grants **only** `core:default` (never `opener:default`), so the WebView cannot open arbitrary URLs or local files.
+  - Blocks all external network fetches, external scripts, embedded frames, and remote assets from the WebView while allowing Tauri IPC and local `data:`/`blob:` QR code PNG, CSV/JSON device inventory, and local backup exports.
+- **Minimal WebView Capability Surface (`capabilities/default.json`):**
+  - `src-tauri/capabilities/default.json` grants **only** `["core:default"]`—never `opener:default`, `notification:default`, `autostart:default`, or `updater:default`. All 4 Tauri plugins (`opener`, `notification`, `autostart`, `updater`) are invoked strictly through validated Rust `#[tauri::command]` guards.
   - Opening the project's GitHub repository (`https://github.com/nmrisrl11/zeddeck`) or Support page (`https://buymeacoffee.com/nmrisrl11`) passes a strictly typed enum (`ProjectLink::GitHub | ProjectLink::Support`) to the Rust `open_project_link` IPC command, which maps exclusively to those two hardcoded HTTPS URLs via `tauri-plugin-opener`.
 
 ---
@@ -40,16 +40,20 @@ Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certi
   - **macOS:** macOS Keychain (`features = ["apple-native"]`)
   - **Linux:** Secret Service / Linux Keyring (`features = ["sync-secret-service", "crypto-rust"]`)
 - **Non-sensitive local preferences & metadata (zero secrets):**
-  - Saved connection profile metadata (only gateway URL and username in `profile.json`) is stored in Tauri's per-OS local app config directory (`%APPDATA%/com.zeddeck.app/` on Windows, `~/Library/Application Support/com.zeddeck.app/` on macOS, `~/.config/com.zeddeck.app/` on Linux).
+  - Multi-router saved profile metadata (`SavedProfilesStore` / `SavedRouterProfile` — profile name, gateway URL, username, `hasSavedPassword` flag, and last-connected timestamp; **zero password fields**) is stored in `<app_config_dir>/profiles.json` (`%APPDATA%/com.zeddeck.app/` on Windows, `~/Library/Application Support/com.zeddeck.app/` on macOS, `~/.config/com.zeddeck.app/` on Linux), with automatic one-way migration from legacy `profile.json`. Deleting a profile removes its OS keychain credential only when no other saved profile shares the same `<gateway>|<username>` account.
   - Non-sensitive WebView `localStorage` keys:
     - `zeddeck.theme.v1` — `"dark" | "light"` UI theme preference (`src/hooks/use-theme.ts` & `index.html`).
     - `zeddeck.deviceLabels.v1` — custom local device nicknames keyed by MAC address (`src/lib/device-labels.ts`).
     - `zeddeck.knownMacs.v1` — non-sensitive baseline of seen MAC addresses for Unknown-Device Alerts (`src/hooks/use-unknown-device-alerts.ts`).
-    - `zeddeck.pref.minimizeToTray.v1` & `zeddeck.pref.unknownDeviceAlerts.v1` — local desktop preference toggles (`src/stores/router-store.ts`).
+    - `zeddeck.deviceEvents.v1` — bounded local device join/leave/IP-change activity log (capped at 100 events, `src/lib/device-events.ts`).
+    - `zeddeck.pref.minimizeToTray.v1` & `zeddeck.pref.unknownDeviceAlerts.v1` — tray and new-device alert preference toggles (`src/stores/router-store.ts`).
+    - `zeddeck.pref.pollingIntervalMs.v1` — auto-refresh polling cadence (`10_000 | 15_000 | 30_000 | 60_000`, default `15_000`, `src/stores/router-store.ts`).
+    - `zeddeck.pref.wanAlerts.v1` — WAN outage/restoration alert toggle (default `false`, `src/stores/router-store.ts`).
+    - `zeddeck.pref.autoCheckUpdates.v1` — explicit opt-in startup update check toggle (default `false`, `src/stores/router-store.ts`).
 - **Never store or expose secrets in the frontend:**
-  - Never write the router password to `localStorage`, `sessionStorage`, or plaintext JSON.
-  - When auto-connecting via saved credentials, the frontend calls `invoke("connect_saved_router")`—Rust reads the password from the OS keychain directly and **never returns the password back to the WebView**.
-- **Log & `Debug` Redaction:** Never print `Password`, `NewPassword`, `KeyPassphrase`, `login_token`, `_sessionTOKEN`, `_sessionTmpToken`, `encode`, or `Set-Cookie` / `SID` values in logs, `Debug` output (including redacted `Debug` on `AppState`, `ZteXmlDocument`, `AccountUserRaw`, `ConnectRouterPayload`, `WifiNetwork`, `WifiUpdatePayload`, and `AdminPasswordPayload`), or serialized `RouterError` messages.
+  - Never write the router password to `localStorage`, `sessionStorage`, `profiles.json`, backup JSON, or plaintext files.
+  - When auto-connecting via saved credentials (`connect_saved_router` or `connect_saved_profile`), Rust reads the password from the OS keychain directly and **never returns the password back to the WebView**.
+- **Log & `Debug` Redaction:** Never print `Password`, `NewPassword`, `KeyPassphrase`, `login_token`, `_sessionTOKEN`, `_sessionTmpToken`, `encode`, or `Set-Cookie` / `SID` values in logs, `Debug` output (including redacted `Debug` on `AppState`, `ZteXmlDocument`, `AccountUserRaw`, `ConnectRouterPayload`, `SaveRouterProfilePayload`, `WifiNetwork`, `WifiUpdatePayload`, and `AdminPasswordPayload`), or serialized `RouterError` messages.
 
 ---
 
@@ -57,32 +61,82 @@ Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certi
 
 Changing router settings can temporarily disconnect or lock out the user's own device:
 
-1. **Client + Rust Validation for Wi-Fi Updates (`src/lib/validators.ts` & `src-tauri/src/security.rs`):**
+1. **Client + Rust Validation for Wi-Fi, Schedule & Band Steering (`src/lib/validators.ts` & `src-tauri/src/security.rs`):**
    - SSID: `1–32` UTF-8 bytes, control-character stripped and clamped live with `N/32B` byte counter, trimmed, non-empty.
    - WPA2/WPA3 Password: `8–63` printable ASCII characters (`0x20–0x7E`, `maxLength={63}` with live `N / 63 (min 8)` counter and immediate non-ASCII feedback), matching ZTE F670L requirements.
+   - Per-SSID `maxClients`: validated to `1..=64` when provided.
+   - Wi-Fi Radio Sleep Schedule (`set_wifi_radio_schedule`): valid 24-hour `HH:MM` times (`validate_time_hhmm`), overnight windows supported, identical start/end rejected when enabled.
+   - Band Steering tuning (`update_band_steering_config`): `rssiLimit24g` and `rssiLimit5g` validated to `-95..=-30` dBm (`validate_rssi_limit`).
 2. **Client + Rust Validation for Access Control (WLAN MAC Filter & Scheduled Blocking):**
    - **MAC address (`formatMacAddressInput` + `validate_mac_address` / `validateMacAddress`):** Auto-formats typed/pasted hex into uppercase colon-separated `AA:BB:CC:DD:EE:FF` (`maxLength={17}`, `N/12 hex` counter), strips non-hex characters, and rejects malformed, incomplete, all-zero (`00:00:00:00:00:00`), or broadcast (`FF:FF:FF:FF:FF:FF`) addresses.
    - **Scheduled rule payload (`validate_parental_control_payload` / `validateParentalControlPayload`):** Rule name `1–32` UTF-8 bytes (control-character stripped, `N/32B` counter), `daysMask` `1..=127` (7-bit Sun–Sat bitmask), valid 24-hour `HH:MM` clock bounds with `startTime < endTime`.
    - **WLAN MAC filter rule (`validate_wlan_mac_filter_rule_payload`):** Non-empty SSID ID, valid rule name (`1–32` UTF-8 bytes), normalized non-broadcast MAC.
    - **Rule deletion (`delete_parental_control` / `delete_wlan_mac_filter_rule`):** Rejects blank, control-character, or sentinel rule IDs.
-3. **Client + Rust Validation for Admin Password, Login & Local Nicknames:**
+3. **Client + Rust Validation for Admin Password, Login, Profiles & Local Nicknames:**
    - **Admin password (`change_admin_password`):** Enforces `8–63` printable ASCII (`maxLength={63}`), ZTE complexity (`>= 15` chars or `>= 3` character classes), confirmation match, and new != current; encrypts both fields using verified firmware AES-256-CBC + RSA-2048 encoding, updates the active in-memory session, and syncs the OS keychain when credentials are saved.
-   - **Connect manual form & device nicknames:** Normalizes bare private RFC1918 / `127.0.0.1` IPs on blur (`192.168.1.1` → `https://192.168.1.1`, `maxLength={64}`), validates usernames (`1–64` chars, no control chars), and caps local device nicknames at `32` chars (`MAX_DEVICE_LABEL_LENGTH`) with control-character stripping.
+   - **Connect manual form, profiles & device nicknames:** Normalizes bare private RFC1918 / `127.0.0.1` IPs on blur (`192.168.1.1` → `https://192.168.1.1`, `maxLength={64}`), validates usernames (`1–64` chars, no control chars), validates profile names (`1–40` chars, trimmed, no control chars), and caps local device nicknames at `32` chars (`MAX_DEVICE_NICKNAME_LENGTH`) with control-character stripping.
 4. **Explicit Confirmation Dialogs:**
    - **Save Wi-Fi Settings / Toggle Radio Power:** Display a clear modal showing a redacted diff or affected band warning that active Wi-Fi clients will disconnect briefly.
    - **Enable White List / Quick Block / Delete Rule:** Warn before enabling WLAN MAC `White List` mode (which drops all non-listed Wi-Fi clients) and warn users not to block their own workstation's MAC address.
-   - **Change Admin Password & Reboot Router:** Require explicit confirmation before mutating router auth credentials or restarting the gateway (1–2 minutes downtime).
+   - **Change Admin Password, Reboot Router & Install App Update:** Require explicit confirmation before mutating router auth credentials, restarting the gateway (1–2 minutes downtime), or logging out and restarting ZedDeck for an update.
 5. **Graceful Disconnect Handling:**
    - If the user saves new Wi-Fi settings while connected over Wi-Fi, the router may drop the HTTP response mid-flight as it restarts the radio. Handle connection-reset after a valid Wi-Fi apply gracefully (_"Settings sent—reconnecting to router..."_).
-6. **Clean Logout on Exit:**
-   - Attempt a bounded best-effort router logout (`2s` timeout) when the user clicks **Disconnect**, selects **Quit ZedDeck** from the system tray, or exits ZedDeck (`RunEvent::Exit`) so the F670L's single admin session slot isn't left locked.
+6. **Clean Logout on Exit & Before Update Install:**
+   - Attempt a bounded best-effort router logout (`2s` timeout) when the user clicks **Disconnect**, selects **Quit ZedDeck** from the system tray, installs an app update (`updater::install_app_update`), or exits ZedDeck (`RunEvent::Exit`) so the F670L's single admin session slot isn't left locked.
 
 ---
 
-## 5. Planned Privacy-First Desktop Auto-Updates (Post-v1.0 Contract)
+## 5. Desktop Utilities, Local Networking & Privacy-First Updates (Implemented in v1.0)
 
-v1.0 ships with zero outbound update checks. When in-app desktop updates are added in `v1.0.x` / `v1.1` (paired with Phase 3 signed bundles in [docs/roadmap.md](roadmap.md)), they must uphold ZedDeck's local-first privacy guarantees:
+1. **Privacy-First In-App Desktop Updates (`src-tauri/src/updater.rs` & `.github/workflows/release.yml`):**
+   - **Explicit Consent Only (Zero Surprise Phoning Home):** Update checks (`check_for_app_update`) run strictly when **user-triggered ("Check for updates")** or behind the explicit **opt-in** preference `zeddeck.pref.autoCheckUpdates.v1` (**default `false`**). Rust never schedules or runs automatic update checks on boot.
+   - **Minisign Cryptographic Verification:** Resolves the embedded minisign public key (`ZEDDECK_UPDATER_PUBKEY` compile-time env or `plugins.updater.pubkey`) and fetches only the static HTTPS release manifest (`https://github.com/nmrisrl11/zeddeck/releases/latest/download/latest.json`). Local/unsigned builds without a signing key return `{ configured: false, updateAvailable: false }` immediately with **zero network requests**. Before installing, `install_app_update` downloads and verifies the minisign signature, executes a bounded best-effort router logout (`2s`), installs, and restarts via core `app.request_restart()`.
+   - **Zero Router or User Telemetry:** Update requests never transmit router IPs, device inventories, credentials, or unique machine identifiers.
 
-- **Explicit Consent Only (Zero Surprise Phoning Home):** Update checks use `tauri-plugin-updater` + `tauri-plugin-process` strictly when **user-triggered ("Check for updates")** or behind an explicit **opt-in** preference—never silent background polling on launch by default.
-- **Minisign Cryptographic Verification:** Releases publish a minisign-signed GitHub Releases `latest.json` manifest and signed platform bundles; the Rust updater verifies the embedded public key signature before extracting or installing any update.
-- **Zero Router or User Telemetry:** Update requests fetch only the static release manifest from GitHub Releases and never transmit router IPs, device inventories, credentials, or unique machine identifiers.
+### 5.1 Minisign Updater Key Setup, Backup & Rotation
+
+> **Never commit private keys or passwords to Git.** Only the minisign **public key** is safe to embed in release binaries; the private key and its passphrase belong exclusively in an encrypted password manager and GitHub Actions repository secrets.
+
+1. **Creating a Keypair (If None Exists):**
+   - **Windows (PowerShell):**
+     ```powershell
+     pnpm.cmd tauri signer generate -w "$env:USERPROFILE\.tauri\zeddeck.key"
+     ```
+   - **macOS / Linux:**
+     ```bash
+     pnpm tauri signer generate -w ~/.tauri/zeddeck.key
+     ```
+   - This creates two files outside the repository:
+     - `zeddeck.key` — the **private signing key** (never commit; back up encrypted in a password manager alongside the key password you chose).
+     - `zeddeck.key.pub` — the **public verification key** embedded into signed builds so installed clients can verify future updates.
+2. **GitHub Actions Secrets Wiring (`.github/workflows/release.yml`):**
+   - Configure three repository secrets under **Settings → Secrets and variables → Actions**:
+     - `TAURI_SIGNING_PRIVATE_KEY` — full contents of `zeddeck.key` (placeholder: `untrusted comment: ...`).
+     - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — password protecting `zeddeck.key` (optional; omit or leave blank only if the key was generated without a password).
+     - `ZEDDECK_UPDATER_PUBKEY` — full contents of `zeddeck.key.pub` (placeholder: `dW50cnVzdGVkIGNvbW1lbnQ6...`).
+   - When `TAURI_SIGNING_PRIVATE_KEY` is present in GitHub Actions, `.github/workflows/release.yml` writes a temporary `src-tauri/target/updater-signing.conf.json` `--config` override setting `bundle.createUpdaterArtifacts: true` and `plugins.updater.pubkey: $ZEDDECK_UPDATER_PUBKEY`, passes `ZEDDECK_UPDATER_PUBKEY` to Rust compile-time `option_env!("ZEDDECK_UPDATER_PUBKEY")`, signs all platform updater bundles via `tauri-apps/tauri-action`, and uploads `latest.json` (`includeUpdaterJson: true`).
+   - Local developer builds and forks without signing secrets keep `createUpdaterArtifacts: false` and `pubkey: ""` in `src-tauri/tauri.conf.json`, so `check_for_app_update` returns `{ configured: false, updateAvailable: false }` with zero network requests.
+3. **Safe Key Rotation & Loss Recovery:**
+   - **Proactive rotation (when you still have the old private key):**
+     1. Generate a new keypair (e.g., `zeddeck-v2.key` and `zeddeck-v2.key.pub`) and back it up in your password manager.
+     2. Update **only** `ZEDDECK_UPDATER_PUBKEY` to the **new** public key while keeping `TAURI_SIGNING_PRIVATE_KEY` (and its password) set to the **old** private key.
+     3. Publish a **bridge release** (signed with the old private key, embedding the new public key). Existing installations verify the bridge release against the old public key and install binaries pinned to the new public key.
+     4. After users have had time to upgrade to the bridge release, switch `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) to the **new** private key for the following release.
+   - **Emergency rotation (if the old private key is lost or compromised):**
+     1. Immediately generate a fresh keypair and replace all three GitHub Actions secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `ZEDDECK_UPDATER_PUBKEY`).
+     2. Publish a new release signed with the new keypair.
+     3. State clearly in the GitHub release notes that existing installations pinned to the old public key will reject the new signature by design and must download and install the new release manually once from GitHub Releases to re-anchor trust.
+
+### 5.2 Local Desktop & Host Utilities
+
+1. **Rust-Gated Native OS Notifications & Login Autostart (`src-tauri/src/notifications.rs` & `lib.rs`):**
+   - **Native Toasts (`tauri-plugin-notification`):** Sanitized in Rust (control characters stripped, title clamped to `80` chars, body clamped to `240` chars) and burst-throttled (`NotificationState` enforces a `2s` minimum interval) to prevent toast floods on noisy LANs.
+   - **Launch at OS Login (`tauri-plugin-autostart`):** Configured with `MacosLauncher::LaunchAgent` and `--minimized`, handled in `lib.rs` setup so login launches stay quietly minimized in the system tray.
+2. **Shell-Free Local Host Diagnostics (`src-tauri/src/diagnostics.rs`):**
+   - **Zero Shell Invocation:** Never invokes `cmd /c` or `sh -c`. Calls OS `ping` / `tracert` (Windows) / `traceroute` (Unix) directly via `tokio::process::Command::new(...)` with fixed argument arrays, and uses `tokio::net::lookup_host` for `DnsLookup`.
+   - **Strict Input Sanitization & Bounds:** Allows only valid IPv4/IPv6 addresses or RFC-compliant hostnames (`1..=253` chars, `[a-zA-Z0-9.-]`, rejecting leading `-` flag injection and all shell metacharacters). `GatewayLatency` enforces `validate_gateway_url` RFC1918 scoping. Enforces ping count `1..=4`, traceroute hops `1..=15`, `kill_on_drop(true)`, `15s` hard timeout, `16 KB` output cap, and a `1`-concurrent + `1s` cooldown `DiagnosticThrottle`. Non-RFC1918 targets display a UI caution banner noting the probe leaves the LAN on explicit click.
+3. **Local-Only Wake-on-LAN (`src-tauri/src/wol.rs`):**
+   - Builds a standard 102-byte magic packet (`6x 0xFF + 16x MAC`) after validating the target MAC (`validate_mac_address`, rejecting zero/broadcast MACs) and transmits over local UDP `:9` strictly to `255.255.255.255` or a validated RFC1918 LAN broadcast IPv4 address (plus `127.0.0.1` for local tests)—public IPs and hostnames are rejected.
+4. **Zero-Secrets Exports & Local JSON Backup (`src/lib/device-events.ts`):**
+   - **Device CSV/JSON Export:** Properly RFC-4180 escaped and neutralizes spreadsheet formula injection (prefixing cells starting with `=`, `+`, `-`, `@`).
+   - **Local Backup (`version: 1`):** Exports/imports only non-sensitive nicknames, known MACs, theme, and desktop preferences—strictly capped (`256 KB`, `500` labels, `1000` known MACs), control-character stripped, and explicitly rejecting any payload containing password, token, secret, credential, keychain, or cookie keys.

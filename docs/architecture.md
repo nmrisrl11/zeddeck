@@ -6,16 +6,17 @@
 
 ## 1. Tech Stack
 
-- **Desktop Runtime & Backend:** Tauri v2 (`2.13.x`, `tray-icon` feature, `tauri-plugin-opener` Rust-only via allowlisted `open_project_link` with zero WebView `opener:default` capability), Rust (`edition = "2024"`, `rustc 1.100+`), cross-platform (**Windows**, **macOS**, **Linux**)
+- **Desktop Runtime & Backend:** Tauri v2 (`2.13.x`, `tray-icon` feature, Rust-only `tauri-plugin-opener`, `tauri-plugin-notification`, `tauri-plugin-autostart`, and `tauri-plugin-updater`, while keeping `capabilities/default.json` strictly `["core:default"]` so the WebView has zero direct plugin surface), Rust (`edition = "2024"`, `rustc 1.100+`), cross-platform (**Windows**, **macOS**, **Linux**)
 - **Frontend:** React 19 (`19.3.x`), Vite 8 (`8.4.x`), TypeScript 6 (`6.0.x`), Zustand 5, `qrcode` (offline Wi-Fi QR rendering), `pnpm`
 - **Styling & UI:** Tailwind CSS v4 (`@tailwindcss/vite`), `shadcn/ui` (`new-york` / Radix UI `radix-ui`), `lucide-react` (strict `Icon` suffix), Dark (default) + Light themes (`zeddeck.theme.v1`)
 - **Rust Crates (`src-tauri/Cargo.toml`):**
+  - `tauri-plugin-opener`, `tauri-plugin-notification`, `tauri-plugin-autostart`, `tauri-plugin-updater` — Rust-gated OS launcher (allowlisted links only), native OS toast notifications, login autostart (`--minimized`), and privacy-first minisign-verified app updates (restarting via core `app.request_restart()`)
   - `reqwest` (`cookies`, `rustls-tls`, `json`) — local HTTPS client with cookie jar, `.no_proxy()`, and RFC1918 self-signed TLS support
   - `quick-xml` — zero-bloat XML parsing for ZTE `menuData` responses
   - `sha2` + `hex` — SHA-256 challenge-response login hashing & `Check` POST integrity digest
   - `aes` + `cbc` + `rsa` + `rand` + `base64` — pure-Rust ZTE F670L `getEncode`/`setEncode`/`IntegCheck` field encryption
   - `keyring` (target-specific features) — native OS credential storage: Windows Credential Manager (`windows-native`), macOS Keychain (`apple-native`), Linux Secret Service (`sync-secret-service`, `crypto-rust`)
-  - `tokio` — async runtime for non-blocking Tauri commands
+  - `tokio` (`sync`, `time`, `macros`, `rt`, `net`, `process`) — async runtime for non-blocking Tauri commands, DNS lookup, and shell-free local host diagnostics
   - `thiserror` — structured, typed Rust errors serialized cleanly to the frontend
   - `url` — strict RFC1918 private-LAN URL parsing & normalization
 
@@ -23,20 +24,22 @@
 
 ## 2. High-Level Architecture
 
-ZedDeck uses a strict **local two-layer architecture** with zero external servers and a hardened local-only WebView CSP (`src-tauri/tauri.conf.json`):
+ZedDeck uses a strict **local two-layer architecture** with zero external servers (and strictly user-triggered / explicit opt-in GitHub Releases manifest checks for signed app updates) under a hardened local-only WebView CSP (`src-tauri/tauri.conf.json`):
 
 ```text
 ┌────────────────────────────────────────────────────────────────┐
 │  React 19 + shadcn/ui Frontend (WebView — Dark & Light Modes)  │
 │  - Connect (2-col), Overview, Devices, Wi-Fi, Access, System   │
-│  - Calls 27 typed Tauri IPC commands via invoke()              │
-│  - Holds UI state + non-sensitive local prefs (theme, labels)  │
+│  - Calls 41 typed Tauri IPC commands via invoke()              │
+│  - Holds UI state + non-sensitive local prefs, events & labels │
 └────────────────────────────┬───────────────────────────────────┘
                              │  Tauri IPC (JSON over invoke)
 ┌────────────────────────────▼───────────────────────────────────┐
 │  Rust Core (src-tauri/)                                        │
-│  - Managed AppState (Arc<Mutex<SessionState>>) & TrayState     │
+│  - Managed AppState, TrayState, NotificationState & profiles   │
 │  - Native OS Keychain (Windows / macOS / Linux via keyring)    │
+│  - Local Utilities: WoL UDP (:9), Shell-Free Diagnostics,      │
+│    Rust-Gated Notifications, Autostart & Minisign Updater      │
 │  - RouterAdapter Trait (adapters/mod.rs)                       │
 │      └── ZteF670lAdapter (adapters/zte_f670l/)                 │
 │           - LAN-scoped reqwest client (.no_proxy(), cookie jar)│
@@ -54,33 +57,35 @@ ZedDeck uses a strict **local two-layer architecture** with zero external server
 
 ## 3. `RouterAdapter` Trait Contract
 
-All router operations flow through the object-safe `RouterAdapter` trait (`src-tauri/src/adapters/mod.rs`). Core methods (`login`, `logout`, `get_status`, `get_connected_devices`, `get_wifi_networks`, `update_wifi_network`, `reboot`) are required; extended capabilities provide default `UnsupportedPrivilege` implementations so new model adapters can start lean:
+All router operations flow through the object-safe `RouterAdapter` trait (`src-tauri/src/adapters/mod.rs`, 25 methods). Core methods (`login`, `logout`, `get_status`, `get_connected_devices`, `get_wifi_networks`, `update_wifi_network`, `reboot`) are required; extended capabilities provide default `UnsupportedPrivilege` implementations so new model adapters can start lean:
 
 - **Core session & telemetry:** `login`, `logout`, `get_status`, `get_connected_devices`, `get_wifi_networks`, `update_wifi_network`, `reboot`
 - **Access Control:** `get_parental_controls`, `save_parental_control`, `delete_parental_control`, `get_wlan_mac_filter_state`, `set_wlan_mac_filter_policy`, `save_wlan_mac_filter_rule`, `delete_wlan_mac_filter_rule`
-- **Wi-Fi Radio, Advanced & RF Scan:** `get_wifi_advanced_settings`, `set_wifi_radio_enabled`, `set_band_steering_enabled`, `set_isolate_all_ssid`, `set_wps_enabled`, `trigger_channel_refresh`, `scan_surrounding_wifi`
+- **Wi-Fi Radio, Schedule, Band Steering & RF Scan:** `get_wifi_advanced_settings`, `set_wifi_radio_enabled`, `set_wifi_radio_schedule`, `set_band_steering_enabled`, `update_band_steering_config`, `set_isolate_all_ssid`, `set_wps_enabled`, `trigger_channel_refresh`, `scan_surrounding_wifi`
 - **WAN/LAN Telemetry & Admin:** `get_network_telemetry`, `change_admin_password`
 
-### Normalized Domain Models (`src-tauri/src/models.rs` ↔ `src/types/router.ts`)
+### Normalized Domain Models (`src-tauri/src/models.rs` + platform modules ↔ `src/types/router.ts`)
 
-- `RouterInfo`, `RouterStatus`, `ConnectedDevice`, `WifiNetwork`, `WifiUpdatePayload`
+- `RouterInfo`, `RouterStatus`, `ConnectedDevice` (including optional `currentMode`, `channelWidth`, `snr`, `noise`, `mcs`, `connectTime`, `linkTimeSeconds`, `rxBytes`, `txBytes`, `rxPackets`, `txPackets`), `WifiNetwork` & `WifiUpdatePayload` (including optional `vapIsolationEnabled`, `maxClients`)
 - `ParentalControlAction`, `ParentalControlRule`, `ParentalControlPayload`
 - `WlanMacFilterMode`, `WlanMacFilterPolicy`, `WlanMacFilterRule`, `WlanMacFilterRulePayload`, `WlanMacFilterState`
-- `WifiRadioStatus`, `WifiAdvancedSettings`, `NearbyWifiNetwork`
-- `WanConnectionTelemetry`, `LanPortTelemetry`, `NetworkTelemetry`
-- `AdminPasswordPayload`, `SavedProfile`, `DashboardState` (`info`, `status`, `devices`, `wifi`, `parentalControls`, `wlanMacFilter`, `wifiAdvanced`, `telemetry`)
+- `WifiRadioState`, `WifiRadioSchedule`, `BandSteeringConfig`, `WifiAdvancedSettings`, `NearbyWifiNetwork`
+- `WanConnectionStatus`, `LanPortStatus`, `NetworkTelemetry`
+- `AdminPasswordPayload`, `SavedProfile`, `SavedRouterProfile`, `SavedProfilesStore`, `SaveRouterProfilePayload`, `DashboardState` (`info`, `status`, `devices`, `wifi`, `parentalControls`)
+- `NotificationStatus`, `AppUpdateStatus`, `WakeOnLanResult`, `DiagnosticKind`, `DiagnosticRequest`, `DiagnosticResult`
 
 ---
 
-## 4. Tauri IPC Command Surface (`src-tauri/src/commands.rs` — 27 Commands)
+## 4. Tauri IPC Command Surface (`src-tauri/src/commands.rs` — 41 Commands)
 
-| Group                                | Commands                                                                                                                                                                                                  | Notes                                                                                                                   |
-| :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Connection & Keychain (5)**        | `connect_router`, `connect_saved_router`, `disconnect_router`, `get_saved_profile`, `clear_saved_profile`                                                                                                 | RFC1918 + `.no_proxy()` validation, OS keychain password storage (never returned to WebView), bounded logout            |
-| **Dashboard & Telemetry (2)**        | `fetch_dashboard_state`, `get_network_telemetry`                                                                                                                                                          | Batched refresh (`info`, `status`, `devices`, `wifi`, access control, Wi-Fi advanced, WAN/LAN telemetry)                |
-| **Wi-Fi Networks, Radio & Scan (8)** | `update_wifi_network`, `get_wifi_advanced_settings`, `set_wifi_radio_enabled`, `set_band_steering_enabled`, `set_isolate_all_ssid`, `set_wps_enabled`, `trigger_channel_refresh`, `scan_surrounding_wifi` | Dual client/Rust validation, verified AES/RSA encryption, on-demand RF scan                                             |
-| **Access Control (7)**               | `get_parental_controls`, `save_parental_control`, `delete_parental_control`, `get_wlan_mac_filter_state`, `set_wlan_mac_filter_policy`, `save_wlan_mac_filter_rule`, `delete_wlan_mac_filter_rule`        | Per-SSID WLAN MAC filtering + scheduled MAC blocking with strict MAC/ID validation                                      |
-| **System, Tray & Project Links (5)** | `change_admin_password`, `set_minimize_to_tray`, `update_tray_status`, `reboot_router`, `open_project_link`                                                                                               | Encrypted admin password update + keychain sync, native tray state/tooltip, safe reboot, allowlisted GitHub/Support URL |
+| Group                                                     | Commands                                                                                                                                                                                                                                                                  | Notes                                                                                                                                             |
+| :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Connection, Profiles & Keychain (9)**                   | `connect_router`, `connect_saved_router`, `connect_saved_profile`, `disconnect_router`, `get_saved_profile`, `get_saved_profiles`, `save_router_profile`, `delete_router_profile`, `clear_saved_profile`                                                                  | RFC1918 + `.no_proxy()` validation, multi-router `profiles.json` (auto-migrating legacy `profile.json`), OS keychain passwords, bounded logout    |
+| **Dashboard & Telemetry (2)**                             | `fetch_dashboard_state`, `get_network_telemetry`                                                                                                                                                                                                                          | Batched core refresh (`info`, `status`, `devices`, `wifi`, `parentalControls`); `wlanMacFilter`, `wifiAdvanced`, and `telemetry` fetch separately |
+| **Wi-Fi Networks, Radio, Schedule & Band Steering (10)**  | `update_wifi_network`, `get_wifi_advanced_settings`, `set_wifi_radio_enabled`, `set_wifi_radio_schedule`, `set_band_steering_enabled`, `update_band_steering_config`, `set_isolate_all_ssid`, `set_wps_enabled`, `trigger_channel_refresh`, `scan_surrounding_wifi`       | Dual client/Rust validation, verified AES/RSA encryption, per-SSID isolation & max-clients (`1..=64`), sleep schedule, RSSI tuning, RF scan       |
+| **Access Control (7)**                                    | `get_parental_controls`, `save_parental_control`, `delete_parental_control`, `get_wlan_mac_filter_state`, `set_wlan_mac_filter_policy`, `save_wlan_mac_filter_rule`, `delete_wlan_mac_filter_rule`                                                                        | Per-SSID WLAN MAC filtering + scheduled MAC blocking with strict MAC/ID validation                                                                |
+| **Local Network Utilities (2)**                           | `send_wake_on_lan`, `run_local_diagnostic`                                                                                                                                                                                                                                | Pure-Rust 102-byte WoL UDP broadcast (`:9`, RFC1918/255.255.255.255 only); shell-free Ping/DNS/Traceroute/GatewayLatency with cooldown throttle   |
+| **System, Tray, Alerts, Autostart, Updates & Links (11)** | `change_admin_password`, `set_minimize_to_tray`, `update_tray_status`, `get_native_notification_status`, `send_native_notification`, `get_autostart_enabled`, `set_autostart_enabled`, `check_for_app_update`, `install_app_update`, `open_project_link`, `reboot_router` | Encrypted admin password + keychain sync, tray, Rust-gated native toasts, OS login `--minimized`, opt-in minisign updater, allowlisted links      |
 
 ### Session Expiry & Auto-Relogin
 
@@ -94,7 +99,7 @@ ZTE F670L web sessions time out after ~5 minutes of inactivity. Whenever a `menu
 zeddeck/
 ├── .github/workflows/
 │   ├── ci.yml                      # 5-job parallel cached CI (frontend + 3-OS Rust matrix)
-│   └── release.yml                 # Tag/manual cross-platform release workflow
+│   └── release.yml                 # Tag/manual cross-platform release workflow (+ conditional minisign signing & latest.json)
 ├── AGENTS.md
 ├── README.md
 ├── CONTRIBUTING.md
@@ -111,7 +116,7 @@ zeddeck/
 ├── src/
 │   ├── main.tsx
 │   ├── index.css                   # Ordered CSS entry importing src/styles/*
-│   ├── App.tsx                     # Root router state, tray sync & unknown-device alerts
+│   ├── App.tsx                     # Root router state, keyboard shortcuts, tray sync, opt-in update check & alerts
 │   ├── styles/
 │   │   ├── tokens.css              # @theme inline + Dark & Light neutral console tokens
 │   │   ├── base.css                # Base reset, color-scheme, selection, reduced-motion
@@ -122,52 +127,60 @@ zeddeck/
 │   │   └── router.ts               # Mirror of Rust IPC structs
 │   ├── hooks/
 │   │   ├── use-theme.ts            # Dark/Light external store + localStorage persistence
-│   │   ├── use-router-polling.ts   # Visibility-aware 15s polling lifecycle
-│   │   ├── use-unknown-device-alerts.ts # Seen-MAC baseline & alert dispatch
+│   │   ├── use-router-polling.ts   # Visibility-aware configurable polling lifecycle (10s/15s/30s/60s)
+│   │   ├── use-unknown-device-alerts.ts # Seen-MAC baseline & Rust native toast / browser fallback dispatch
+│   │   ├── use-keyboard-shortcuts.ts    # Global `/`, `Ctrl/Cmd+K`, `Ctrl/Cmd+R`, `1`–`5` shortcuts (input/dialog-safe)
 │   │   ├── use-debounced-value.ts
 │   │   └── use-copy-to-clipboard.ts
 │   ├── lib/
 │   │   ├── utils.ts                # shadcn cn() helper
-│   │   ├── tauri-api.ts            # 27 typed wrappers around invoke()
-│   │   ├── validators.ts           # MAC auto-format, gateway normalization, UTF-8 byte/ASCII & password guards
+│   │   ├── tauri-api.ts            # 41 typed wrappers around invoke()
+│   │   ├── validators.ts           # MAC auto-format, gateway normalization, UTF-8 byte/ASCII, schedule/RSSI/target & password guards
 │   │   ├── formatters.ts           # Uptime, counts, gateway host & actionable error guidance
 │   │   ├── platform.ts             # Cross-platform OS & keychain label detection
 │   │   ├── device-display.ts       # Quiet monochrome interface metadata & RSSI formatter
-│   │   └── device-labels.ts        # Local custom device nicknames (MAC -> label)
+│   │   ├── device-labels.ts        # Local custom device nicknames (MAC -> label)
+│   │   ├── device-events.ts        # Bounded local device activity log, RFC-4180 CSV/JSON export & validated local backup
+│   │   └── telemetry-history.ts    # Immutable 40-sample ring buffer for CPU/Mem & LAN/Wi-Fi RX/TX byte-rate sparklines
 │   ├── stores/
-│   │   └── router-store.ts         # Cross-feature Zustand session & dashboard state
+│   │   └── router-store.ts         # Cross-feature Zustand session, multi-profile, telemetry, alert & dashboard state
 │   ├── components/
 │   │   ├── project-links.tsx       # Allowlisted Open Source (GitHub) & Buy me a coffee links
+│   │   ├── sparkline.tsx           # Lightweight memoized SVG sparkline using semantic CSS tokens
 │   │   ├── theme-toggle.tsx        # Dark / Light segmented, icon & button theme switcher
 │   │   ├── brand/zeddeck-logo.tsx  # Custom ZedDeck ceramic pill brand mark
 │   │   ├── ui/                     # shadcn/ui (Radix) primitives ONLY (alert, badge, button, card, checkbox, dialog, input, label, progress, scroll-area, select, separator, switch, table, tabs, tooltip)
 │   │   └── layout/                 # Fixed h-dvh AppShell, grouped Sidebar (+ GatewaySyncDock), TopBar (+ ThemeToggle), pinned Footer
 │   └── features/
-│       ├── connect/                # 2-column split Login, hardware-console LAN schematic hero, Quick Connect, manual form
-│       ├── overview/               # Metric cards, Router Info/CPU/Mem, WAN/LAN telemetry, Router Power
-│       ├── devices/                # Device table, recessed band filter, nicknames & quick Block/Unblock
-│       ├── wifi/                   # 3-tab Wi-Fi workspace (Networks + offline QR, Radio/Advanced, Nearby Scan)
+│       ├── connect/                # 2-column split Login, hardware-console LAN schematic hero, multi-router Quick Connect, manual form
+│       ├── overview/               # Metric cards, Router Info + CPU/Mem sparklines, WAN/LAN + local RX/TX throughput strip, Router Power
+│       ├── devices/                # Device table, recessed band filter, CSV/JSON export, Inspect dialog + WoL, activity log, nicknames, Block/Unblock
+│       ├── wifi/                   # 3-tab Wi-Fi workspace (Networks + VAP isolation/max-clients + offline QR, Radio/Schedule/Band Steering Tuning, Nearby Scan)
 │       ├── parental/               # 2-tab Access Control workspace (WLAN MAC Filter & Scheduled Blocking)
-│       └── system/                 # Hardware info, session/keychain, Admin Password, Appearance/Tray prefs, Reboot
+│       └── system/                 # 3-tab System workspace (General: Hardware, 2-col Profiles & Admin Password, full-width 2-col Desktop Preferences, compact Power Control; Diagnostics; Updates & Backup)
 └── src-tauri/
-    ├── Cargo.toml                  # Tauri v2 (tray-icon, Rust-only opener), target-specific keyring, pure-Rust ZTE crypto
-    ├── tauri.conf.json             # Window geometry & strict local-only CSP
-    ├── capabilities/default.json   # Minimal core:default capability (zero opener:default surface)
+    ├── Cargo.toml                  # Tauri v2 (tray-icon + 4 Rust-only plugins), target-specific keyring, pure-Rust ZTE crypto
+    ├── tauri.conf.json             # Window geometry, strict local-only CSP & updater endpoint config
+    ├── capabilities/default.json   # Minimal core:default capability (zero direct WebView plugin surface)
     └── src/
         ├── main.rs
-        ├── lib.rs                  # Tauri Builder, 27 command registrations, tray setup & exit logout hook
-        ├── state.rs                # Managed AppState & non-sensitive profile.json store
+        ├── lib.rs                  # Tauri Builder, 5 plugin registrations, 41 commands, tray/--minimized setup & exit logout hook
+        ├── state.rs                # Managed AppState & multi-profile profiles.json store (auto-migrating legacy profile.json)
         ├── tray.rs                 # Native system tray menu, status label & minimize-to-tray state
+        ├── notifications.rs        # Rust-gated native OS toast notifications (sanitization + 2s burst throttle)
+        ├── updater.rs              # Privacy-first minisign-verified GitHub Releases updater (never auto-checks in Rust)
+        ├── wol.rs                  # Pure-Rust 102-byte Wake-on-LAN UDP magic packet sender (RFC1918/broadcast scoped)
+        ├── diagnostics.rs          # Shell-free local host Ping/DNS/Traceroute/GatewayLatency with validation & cooldown throttle
         ├── error.rs                # Typed RouterError enum
         ├── models.rs               # Normalized serde structs (redacted Debug)
         ├── security.rs             # RFC1918 + .no_proxy() HTTP client, OS keyring, input validators
-        ├── commands.rs             # 27 #[tauri::command] handlers (incl. allowlisted open_project_link)
+        ├── commands.rs             # 41 #[tauri::command] handlers
         └── adapters/
-            ├── mod.rs              # RouterAdapter trait
+            ├── mod.rs              # RouterAdapter trait (25 methods)
             └── zte_f670l/
                 ├── mod.rs          # ZteF670lAdapter (menuView priming, retry, core flows)
                 ├── auth.rs         # login_token, SHA-256, _sessionTOKEN, logout
-                ├── controls.rs     # WLAN MAC filter, Wi-Fi radio/advanced, RF scan, admin password
+                ├── controls.rs     # WLAN MAC filter, Wi-Fi radio/schedule/band steering/advanced, RF scan, admin password
                 ├── crypto.rs       # AES-256-CBC, RSA-2048 PKCS#1 v1.5, Check header
                 ├── xml.rs          # quick-xml parsers + unit tests (redacted Debug)
                 └── fixtures/       # 16 anonymized XML test fixtures

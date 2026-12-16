@@ -10,19 +10,19 @@
 
 Read the relevant blueprint before implementing any feature or changing protocol/security behavior:
 
-| Document                      | Purpose                                                                                                          |
-| :---------------------------- | :--------------------------------------------------------------------------------------------------------------- |
-| `docs/brand.md`               | Brand identity, naming rationale, voice, microcopy, open-source trademark notice, and icon direction             |
-| `docs/design-system.md`       | Neutral Dark & Light console palette, semantic tokens, typography, window geometry, and UI craft rules           |
-| `docs/architecture.md`        | Tauri v2 + React/Vite stack, Rust `RouterAdapter` trait, IPC commands, feature-first folder tree, session model  |
-| `docs/zte-protocol.md`        | ZTE F670L HTTP/XML protocol spec (`login_token`, SHA-256 auth, `_sessionTOKEN`, `menuView`/`menuData` endpoints) |
-| `docs/security.md`            | Local-only privacy guarantees, hardened CSP, RFC1918 + `.no_proxy()` TLS scoping, OS keychain & mutation guards  |
-| `docs/mvp.md`                 | v1.0 MVP scope, user flows, out-of-scope boundaries, and acceptance criteria                                     |
-| `docs/implementation-plan.md` | Phased build checklist from Phase 0 (scaffold) through Phase 6 (packaging & open-source release)                 |
-| `docs/roadmap.md`             | Post-v1.0 roadmap (Port Forwarding/DMZ/Firewall, DHCP reservations, multi-router ZTE/Huawei/FiberHome adapters)  |
-| `docs/references.md`          | Open-source ZTE protocol references, Tauri v2 patterns, and desktop network utility UX inspirations              |
-| `docs/handoff.md`             | Live session handoff snapshot (verified environment, completed work, preferences, and immediate next step)       |
-| `docs/TODO.local.md`          | Personal local checklist (gitignored via `*.local.md`)                                                           |
+| Document                      | Purpose                                                                                                                                                             |
+| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `docs/brand.md`               | Brand identity, naming rationale, voice, microcopy, open-source trademark notice, and icon direction                                                                |
+| `docs/design-system.md`       | Neutral Dark & Light console palette, semantic tokens, typography, window geometry, and UI craft rules                                                              |
+| `docs/architecture.md`        | Tauri v2 + React/Vite stack, Rust `RouterAdapter` trait, IPC commands, feature-first folder tree, session model                                                     |
+| `docs/zte-protocol.md`        | ZTE F670L HTTP/XML protocol spec (`login_token`, SHA-256 auth, `_sessionTOKEN`, `menuView`/`menuData` endpoints)                                                    |
+| `docs/security.md`            | Local-only privacy guarantees, hardened CSP, RFC1918 + `.no_proxy()` TLS scoping, OS keychain, mutation guards & minisign updater key setup/rotation                |
+| `docs/mvp.md`                 | v1.0 MVP scope, user flows, out-of-scope boundaries, and acceptance criteria                                                                                        |
+| `docs/implementation-plan.md` | Phased build checklist from Phase 0 (scaffold) through Phase 6 (packaging & open-source release)                                                                    |
+| `docs/roadmap.md`             | Post-v1.0 roadmap (Group 2 ZTE F670L capture backlog: DHCP leases, PON optical telemetry, Port Forwarding/DMZ/Firewall; multi-router ZTE/Huawei/FiberHome adapters) |
+| `docs/references.md`          | Open-source ZTE protocol references, Tauri v2 patterns, and desktop network utility UX inspirations                                                                 |
+| `docs/handoff.md`             | Live session handoff snapshot (verified environment, completed work, preferences, and immediate next step)                                                          |
+| `docs/TODO.local.md`          | Personal local checklist (gitignored via `*.local.md`)                                                                                                              |
 
 ### Installed Project Skills (`.agents/skills/` & `skills-lock.json`)
 
@@ -62,19 +62,20 @@ src/
 ├── components/
 │   ├── brand/            # ZedDeck ceramic pill logo mark
 │   ├── project-links.tsx # Allowlisted Open Source (GitHub) & Buy me a coffee links
+│   ├── sparkline.tsx     # Zero-dependency memoized SVG sparkline using semantic CSS tokens
 │   ├── theme-toggle.tsx  # Dark / Light theme switcher (segmented, icon, button)
 │   ├── ui/               # 16 shadcn/ui (Radix) primitives ONLY — no business logic
 │   └── layout/           # Shared app chrome (AppShell, Sidebar, GatewaySyncDock, TopBar, StatusPill)
 ├── config/               # Centralized APP_CONFIG identity, defaults, compatibility metadata & allowlisted links (app.ts)
 ├── features/             # Domain modules grouped by responsibility
-│   ├── connect/          # 2-column split login, Quick Connect banner, keychain toggle
-│   ├── overview/         # Summary metric cards, Router Info, WAN/LAN telemetry, Router Power
-│   ├── devices/          # Connected devices table, band filter, search, nickname editor, Block/Unblock
-│   ├── wifi/             # 2.4G / 5G SSID & password cards, offline QR, Radio/Advanced, Nearby Scan
+│   ├── connect/          # 2-column split login, multi-router Saved Profiles Quick Connect, keychain toggle
+│   ├── overview/         # Summary metric cards, Router Info + CPU/Mem sparklines, WAN/LAN + local RX/TX throughput sparklines, Router Power
+│   ├── devices/          # Connected devices table, band filter, search, Inspect dialog + WoL, CSV/JSON export, activity log, nicknames, Block/Unblock
+│   ├── wifi/             # 2.4G / 5G SSID & password + VAP isolation/max-clients cards, offline QR, Radio/Schedule/Band Steering Tuning, Nearby Scan
 │   ├── parental/         # Access Control (WLAN MAC Filter & Scheduled Blocking)
-│   └── system/           # Router metadata, Admin Password, Desktop Preferences, Reboot & Keychain
-├── hooks/                # Reusable React hooks (useTheme, useDebouncedValue, useCopyToClipboard, useRouterPolling, useUnknownDeviceAlerts)
-├── lib/                  # Pure TS helpers & Tauri IPC bridge (tauri-api.ts, validators.ts, formatters.ts, platform.ts, device-display.ts, device-labels.ts, utils.ts)
+│   └── system/           # General (Hardware, 2-col Profiles/Admin Password, full-width 2-col Preferences, compact Power Control), Diagnostics, Updates & Local Backup
+├── hooks/                # Reusable React hooks (useTheme, useDebouncedValue, useCopyToClipboard, useRouterPolling, useUnknownDeviceAlerts, useKeyboardShortcuts)
+├── lib/                  # Pure TS helpers & Tauri IPC bridge (tauri-api.ts, validators.ts, formatters.ts, platform.ts, device-display.ts, device-labels.ts, device-events.ts, telemetry-history.ts, utils.ts)
 ├── stores/               # Lightweight Zustand state (only for cross-feature app/session state)
 ├── styles/               # Modular CSS grouped by responsibility (tokens.css, base.css, scrollbars.css)
 └── types/                # Shared TypeScript interfaces mirroring src-tauri/src/models.rs

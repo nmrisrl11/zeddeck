@@ -8,30 +8,29 @@
 
 1. **Launch & Connect:**
    - User opens ZedDeck and sees a focused 2-column **Connect to your router** screen pre-filled with `https://192.168.1.1` and `admin`. Even the same router model (ZTE F670L) can live on non-default private subnets (e.g., `192.168.100.1`, `192.168.0.1`, `10.0.0.1` behind mesh or cascaded routers), so the gateway URL is editable while remaining strictly scoped to RFC1918 private IPv4 ranges + `127.0.0.1`. Paired with a top-right Dark/Light theme switcher and local-first privacy summary.
-   - Optional checkbox: **Save credentials** in the native OS keychain (**Windows Credential Manager**, **macOS Keychain**, or **Linux Keyring**).
-   - If saved credentials already exist, ZedDeck presents a dedicated **Saved router profile** banner with 1-click **Quick Connect** (and **Forget**) without ever exposing the password to the WebView, while manual login uses **Sign in to Router**.
+   - Optional checkbox: **Save credentials** (with an optional custom **Profile name** up to 40 chars) in the native OS keychain (**Windows Credential Manager**, **macOS Keychain**, or **Linux Keyring**).
+   - If saved credentials exist, ZedDeck presents a **Saved router profile** Quick Connect banner (for 1 profile) or a multi-router profile list (for multiple profiles) with 1-click **Quick Connect** and **Forget** without ever exposing passwords to the WebView, while manual login uses **Sign in to Router**.
 2. **Overview Dashboard (`Overview` view):**
    - Four click-through summary cards: **Total Connected**, **5 GHz Clients**, **2.4 GHz Clients**, and **Wired LAN** (`font-mono tabular-nums`).
-   - **Router Info & Active Wireless:** model (`ZTE F670L`), gateway IP, uptime, hardware/firmware versions, CPU/memory load meters, and broadcasting SSIDs.
-   - **WAN / Internet Uplink & Ethernet Ports (`LAN1`–`LAN4`):** primary uplink online status, IPv4/IPv6 with 1-click Copy, Gateway, DNS servers, WAN uptime, collapsible secondary ISP interfaces (e.g. VoIP/IPTV), and per-port link speed + cumulative RX/TX byte counters.
-   - Restrained **Router Power** strip with **Reboot Router** (confirmation modal), while live gateway status (`StatusPill`), ticking `Updated …` timestamp, `Auto` polling (`15s`), and zero-CLS `Refresh` live in the unified Sidebar **`GatewaySyncDock`**.
+   - **Router Info & Active Wireless:** model (`ZTE F670L`), gateway IP, uptime, hardware/firmware versions, CPU/memory load meters paired with compact rolling SVG **Sparklines**, and broadcasting SSIDs.
+   - **WAN / Internet Uplink, Local Throughput & Ethernet Ports (`LAN1`–`LAN4`):** primary uplink online status (with optional **WAN Outage Alerts**), IPv4/IPv6 with 1-click Copy, Gateway, DNS servers, WAN uptime, collapsible secondary ISP interfaces (e.g. VoIP/IPTV), live local **LAN & Wi-Fi RX/TX throughput sparklines**, and per-port link speed + cumulative RX/TX byte counters.
+   - Restrained **Router Power** strip with **Reboot Router** (confirmation modal), while live gateway status (`StatusPill`), ticking `Updated …` timestamp, configurable `Auto · 10s/15s/30s/60s` polling, and throttled zero-CLS `Refresh` live in the unified Sidebar **`GatewaySyncDock`**.
 3. **Connected Devices (`Devices` view):**
-   - Searchable, filterable table merging all connected Wi-Fi (`2.4G` / `5G`) and wired (`LAN`) clients with quiet monochrome band badges, SSID/LAN port info, and Wi-Fi signal strength (`RSSI`).
-   - Columns: **Device** (inline editable local nickname + router hostname; `"Unknown Device"` indicates a client whose DHCP lease did not report a hostname—distinct from **Unknown-Device Alerts**), **Interface**, **IP Address** (1-click Copy), **MAC Address** (1-click Copy), and **Access** (`Blocked` badge + bordered **Block / Unblock** actions supporting both immediate **Wi-Fi Blacklist** and **Scheduled Blocking**).
+   - Searchable (`/` or `Ctrl/Cmd+K`), filterable table merging all connected Wi-Fi (`2.4G` / `5G`) and wired (`LAN`) clients with quiet monochrome band badges, SSID/LAN port info, Wi-Fi signal strength (`RSSI`), and **CSV / JSON inventory export**.
+   - Columns: **Device** (inline editable local nickname + router hostname; `"Unknown Device"` indicates a client whose DHCP lease did not report a hostname—distinct from **Unknown-Device Alerts**), **Interface**, **IP Address** (1-click Copy), **MAC Address** (1-click Copy), and **Access** (`Blocked` badge, **Inspect** details button, quick **Wake-on-LAN** button on wired LAN rows, and bordered **Block / Unblock** actions supporting both immediate **Wi-Fi Blacklist** and **Scheduled Blocking**).
+   - **Device Details Dialog & Activity Log:** Inspect full router-reported client metrics (RSSI, SNR, noise, Wi-Fi mode, channel width, MCS, TX/RX link rates, connect/link time, cumulative RX/TX bytes & packets) and trigger local **Wake-on-LAN** (`UDP :9`); view recent local join/leave/IP-change events in the collapsible **Device Activity Log**.
    - **Local Device Nicknames:** Users assign friendly labels (e.g. `"Living Room TV"`) keyed by MAC address and persisted locally.
 4. **Wi-Fi Controls (`Wi-Fi` view — 3 tabs):**
-   - **Networks:** Dedicated **2.4 GHz** and **5 GHz** cards (with collapsible secondary SSID slots and Band Steering note) to view/edit SSID, WPA2/WPA3 passphrase (verified `getEncode`/`setEncode` AES-256-CBC + RSA-2048 crypto, show/hide, copy), **Enable Network**, and **Hide SSID**, backed by dual client + Rust validation, a redacted diff confirmation modal, and a **100% local offline Wi-Fi QR Code** modal with PNG download.
-   - **Radio & Advanced:** Master 2.4 GHz & 5 GHz **Radio Power** toggles (with disconnect confirmation), **WLAN Band Steering**, **Isolate All SSID (AP Isolation)**, **WPS**, and **Automatic Channel Scan**.
+   - **Networks:** Dedicated **2.4 GHz** and **5 GHz** cards (with collapsible secondary SSID slots and Band Steering note) to view/edit SSID, WPA2/WPA3 passphrase (verified `getEncode`/`setEncode` AES-256-CBC + RSA-2048 crypto, show/hide, copy), **Enable Network**, **Hide SSID**, per-SSID **Client Isolation (VAP Isolation)**, and **Max Clients (`1–64`)**, backed by dual client + Rust validation, a redacted diff confirmation modal, and a **100% local offline Wi-Fi QR Code** modal with PNG download.
+   - **Radio & Advanced:** Master 2.4 GHz & 5 GHz **Radio Power** toggles (with disconnect confirmation), **Wi-Fi Radio Sleep Schedule** (24-hour Radix `Select` pickers supporting overnight windows), **WLAN Band Steering** with **Load Balancing & 2.4G/5G RSSI Threshold Tuning (`-95` to `-30` dBm)**, **Isolate All SSID (AP Isolation)**, **WPS**, and **Automatic Channel Scan**.
    - **Nearby Scan:** On-demand surrounding 2.4 GHz / 5 GHz Wi-Fi RF analyzer sorted by RSSI.
 5. **Access Control (`Access Control` view — 2 tabs):**
    - **Wi-Fi MAC Filter (`wlanAdvanced`):** Per-SSID segmented `No Filter` / `Black List` / `White List` policies (with lockout confirmation before enabling `White List`) plus searchable MAC filter rules and dual-band (`2.4G + 5G`) creation.
    - **Scheduled Blocking (`parentCtrl`):** Create, edit, toggle, and delete MAC-based internet blocking rules (`firewall_parentctrl_lua.lua`) 24/7 or on custom day/time schedules with connected-device quick-picker and self-lockout guardrails.
-6. **System & Preferences (`System` view):**
-   - **Router Hardware:** model, gateway, uptime, hardware/firmware, and masked-by-default serial reveal/copy.
-   - **Session & Saved Credentials:** OS-aware **Forget Saved Credentials** and clean **Disconnect** (logs out of router).
-   - **Admin Account Security:** Guided **Change Admin Password** (`accountMgr`) with verified AES-256-CBC + RSA-2048 encryption and automatic OS keychain sync.
-   - **Desktop Preferences:** **Appearance** (`Dark` / `Light` theme toggle), **Minimize to System Tray** (with live connected-device tray status), **Unknown-Device Alerts** (baselines all connected MACs on first load or after reset and alerts via a dismissible top-of-`<main>` banner—plus best-effort WebView `Notification` when permitted—only when a brand-new MAC joins on a subsequent poll; distinct from `"Unknown Device"` rows caused by missing DHCP hostnames, with true native OS toast notifications planned via `tauri-plugin-notification` in v1.1), and **Reset known devices**.
-   - **Power Control:** Isolated **Reboot Router** action with confirmation dialog (supported on superadmin accounts; graceful privilege message on standard `admin`).
+6. **System & Preferences (`System` view — 3 tabs):**
+   - **General:** Stacked full-width workspace featuring **Router Hardware** (model, gateway, uptime, hardware/firmware, masked-by-default serial reveal/copy), a 2-column row pairing **Session & Saved Profiles** (multi-router profile list with **Save Current**, **Rename**, OS-aware **Forget**, and clean **Disconnect**) with **Admin Account Security** (guided **Change Admin Password** via `accountMgr` with verified AES-256-CBC + RSA-2048 encryption & OS keychain sync), a full-width 2-column **Desktop Preferences** grid (**Appearance** Dark/Light toggle, **Auto-Refresh Interval** `10s`/`15s`/`30s`/`60s`, **Minimize to System Tray**, **Launch at OS Login** starting `--minimized` to tray, **WAN Outage Alerts** & **Unknown-Device Alerts** dispatched via **Native OS Toast Notifications** + in-app banner, and **Reset known devices**), and a compact full-width **Power Control** card (**Reboot Router**).
+   - **Diagnostics:** Read-only local host **Gateway Latency**, **Ping**, **DNS Lookup**, and **Traceroute** executed directly from Rust (zero shell invocation, strict target validation, cooldown throttling, monospace copyable output).
+   - **Updates & Backup:** Privacy-first **App Updates** (user-triggered **Check for updates** and opt-in startup check—default OFF—backed by minisign-verified GitHub Releases `latest.json` with clean router logout before restart) and schema-validated **Local Backup Export & Import** (`.json` for nicknames, known MACs, theme, and preferences—never includes passwords or tokens).
 
 ---
 
@@ -39,24 +38,21 @@
 
 ### Supported in v1.0
 
-- **Overview & WAN/LAN Telemetry:** Live device counts, router uptime/CPU/memory, WAN IPv4/IPv6/Gateway/DNS/uptime, and `LAN1`–`LAN4` link speed & RX/TX counters
-- **Connected Devices:** Wi-Fi/LAN monitoring, debounced search, band filter, Copy IP/MAC, local nicknames, and unified quick Block/Unblock
-- **Wi-Fi Management:** SSID, WPA2/WPA3 password with verified encryption, Enable/Hide SSID, **100% Local Offline Wi-Fi QR Code** (+ PNG export), **2.4G/5G Radio Power**, **Band Steering**, **AP Isolation**, **WPS**, **Auto Channel Scan**, and **Nearby Wi-Fi Scanner**
+- **Overview & WAN/LAN Telemetry:** Live device counts, router uptime/CPU/memory with rolling sparklines, WAN IPv4/IPv6/Gateway/DNS/uptime + WAN Outage Alerts, `LAN1`–`LAN4` link speed & RX/TX counters, and live local LAN/Wi-Fi RX/TX throughput sparklines
+- **Connected Devices:** Wi-Fi/LAN monitoring, debounced search (`/` / `Ctrl+K`), band filter, CSV/JSON export, Copy IP/MAC, rich **Device Details** dialog, **Wake-on-LAN** magic packets, local **Device Activity Log**, local nicknames, and unified quick Block/Unblock
+- **Wi-Fi Management:** SSID, WPA2/WPA3 password with verified encryption, Enable/Hide SSID, per-SSID **Client Isolation & Max Clients (`1–64`)**, **100% Local Offline Wi-Fi QR Code** (+ PNG export), **2.4G/5G Radio Power**, **Wi-Fi Radio Sleep Schedule**, **Band Steering + RSSI/Load-Balance Tuning**, **AP Isolation**, **WPS**, **Auto Channel Scan**, and **Nearby Wi-Fi Scanner**
 - **Access Control:** Per-SSID **WLAN MAC Filtering** (`No Filter` / `Black List` / `White List` + rules) and **Scheduled Parental Controls** (24/7 or custom schedules)
-- **Router Admin & System:** **Admin Account Password Change** (`accountMgr` with OS keychain sync), auto-relogin on timeout, clean logout on exit, and **Reboot Router** (superadmin accounts)
-- **Desktop Utility & Craft:** **Dark & Light Mode** (persisted locally with zero-FOUC boot), **Cross-Platform System Tray** with live connected-device count & minimize-to-tray, **Unknown-Device Alerts**, and **Cross-Platform OS Keychain** (Windows, macOS, Linux)
+- **Router Admin, Diagnostics & System:** **Multi-Router Saved Profiles**, **Admin Account Password Change** (`accountMgr` with OS keychain sync), **Local Host Diagnostics** (Gateway Latency, Ping, DNS, Traceroute), **Local JSON Backup Export/Import**, auto-relogin on timeout, clean logout on exit, and **Reboot Router** (superadmin accounts)
+- **Desktop Utility & Craft:** **Dark & Light Mode** (persisted locally with zero-FOUC boot), **Cross-Platform System Tray** with live connected-device count, minimize-to-tray & **Launch at OS Login (`--minimized`)**, **Native OS Toast Notifications** (`tauri-plugin-notification`), **Configurable Auto-Refresh**, **Keyboard Shortcuts**, **Privacy-First User-Triggered / Opt-In Signed Updates** (`tauri-plugin-updater` + core `app.request_restart()`), and **Cross-Platform OS Keychain** (Windows, macOS, Linux)
 
-### Deferred — Intentionally Excluded for Safety (v1.x)
+### Deferred — Intentionally Excluded for Safety
 
-- **ISP WAN / PON / TR-069 / VoIP configuration** — mutating ISP provisioning is excluded to prevent accidental loss of ISP fiber provisioning or voice service (read-only WAN status telemetry is supported).
+- **ISP WAN / PON / VLAN / Bridge / TR-069 / VoIP mutations, firmware flashing, factory reset & Telnet/SSH unlock exploits** — excluded to prevent accidental loss of fiber provisioning/voice service or hardware damage (read-only WAN status telemetry is supported in v1.0, and read-only optical/PON signal telemetry is planned in Group 2).
 
-### Deferred — Planned for Later Releases
+### Deferred — Planned for Post-v1.0 Releases ([docs/roadmap.md](roadmap.md))
 
-- **Native OS Toast Notifications (`tauri-plugin-notification`)** for Unknown-Device Alerts (since WebView2 often blocks the Web `Notification` API)
-- **Privacy-First Opt-In Desktop Auto-Updates** (`tauri-plugin-updater` + `tauri-plugin-process` + minisign-signed GitHub Releases `latest.json`, strictly user-triggered or opt-in)
-- **Port Forwarding, DMZ & Firewall rule editor**
-- **DHCP static leases / LAN reservations**
-- **Multi-router adapters** beyond ZTE F670L (`v1.0` ships `ZteF670lAdapter`, while `RouterAdapter` isolates all protocol logic so v1.2 ZTE / Huawei / FiberHome adapters plug in without frontend changes)
+- **Group 2 ZTE F670L Capture Backlog (v1.1):** DHCP Static Leases (+ DHCP pool/DNS view), Read-Only Optical/PON Fiber Signal Telemetry (GPON Rx/Tx dBm, temp/voltage), Port Forwarding (Virtual Server) & UPnP Status, DMZ Host & Firewall Security Level / Anti-DoS, Manual Wi-Fi Channel / Width (20/40/80 MHz) & TX Power, URL Filtering, Router-Side Ping/Traceroute & System Logs (`logMgr`), Dynamic DNS (DDNS), and Exact WAN Interface Byte Counters (requires live router DevTools captures — see [docs/zte-protocol.md](zte-protocol.md#7-future-capture-targets-group-2-backlog--devtools-capture-guide))
+- **Multi-router adapters (v1.2):** `v1.0` ships `ZteF670lAdapter`, while `RouterAdapter` isolates all protocol logic so v1.2 ZTE / Huawei / FiberHome adapters plug in without frontend changes
 
 ---
 

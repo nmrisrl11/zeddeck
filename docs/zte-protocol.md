@@ -127,20 +127,20 @@ Live PLDT ZTE F670L firmware (`commConf`: `getEncode: true`, `setEncode: true`, 
 1. **Wired LAN Clients (`accessdev_landevs_lua.lua`):**
    - `<OBJ_ACCESSDEV_ID><Instance>` -> `HostName`, `IPAddress`, `IPV6Address`, `MACAddress`, `AliasName` (e.g. `LAN2`).
 2. **Wi-Fi Clients (`wlan_client_stat_lua.lua`):**
-   - `<OBJ_WLAN_AD_ID><Instance>` -> `_InstID` (e.g. `DEV.WIFI.AP5.AD25`), `AliasName` (`DEV.WIFI.AP1..AP4` = 2.4 GHz, `DEV.WIFI.AP5..AP8` = 5 GHz), `HostName`, `IPAddress`, `IPV6Address`, `MACAddress`, `RSSI`, `SNR`, `CurrentMode`, `BAND`, `ConnectTime`, `LinkTime`, `TxRate`, `RxRate`.
+   - `<OBJ_WLAN_AD_ID><Instance>` -> `_InstID` (e.g. `DEV.WIFI.AP5.AD25`), `AliasName` (`DEV.WIFI.AP1..AP4` = 2.4 GHz, `DEV.WIFI.AP5..AP8` = 5 GHz), `HostName`, `IPAddress`, `IPV6Address`, `MACAddress`, `RSSI`, `SNR`, `Noise`, `CurrentMode`, `BAND` (channel width, e.g. `40MHz`/`80MHz`), `MCS`, `ConnectTime`, `LinkTime`, `TxRate`, `RxRate`, `RXBytes`, `TXBytes`, `RXPackets`, `TXPackets`.
    - `<OBJ_WLANAP_ID><Instance>` -> `_InstID` (`DEV.WIFI.AP1..AP8`), `Alias` (`SSID1..SSID8`), `ESSID`.
 3. **WLAN SSID & Security Config (`wlan_wlansssidconf_lua.lua`):**
-   - `<OBJ_WLANAP_ID><Instance>` -> `_InstID`, `WLANViewName` (`DEV.WIFI.RD1` = 2.4 GHz, `DEV.WIFI.RD2` = 5 GHz), `Alias`, `Enable` (`1`/`0`), `ESSID`, `ESSIDHideEnable` (`1`/`0`), `BeaconType`, `WPAAuthMode`, `11iAuthMode`, `WPAEncryptType`, `11iEncryptType`, `WEPAuthMode`, `WEPKeyIndex`.
+   - `<OBJ_WLANAP_ID><Instance>` -> `_InstID`, `WLANViewName` (`DEV.WIFI.RD1` = 2.4 GHz, `DEV.WIFI.RD2` = 5 GHz), `Alias`, `Enable` (`1`/`0`), `ESSID`, `ESSIDHideEnable` (`1`/`0`), `VapIsolationEnable` (`1`/`0`), `MaxUserNum` (`1..=64`), `BeaconType`, `WPAAuthMode`, `11iAuthMode`, `WPAEncryptType`, `11iEncryptType`, `WEPAuthMode`, `WEPKeyIndex`.
    - `<OBJ_WLANSETTING_ID><Instance>` -> `_InstID` (`DEV.WIFI.RD1`/`RD2`), `Band` (`2.4GHz`/`5GHz`), `RadioStatus`.
    - `<OBJ_WLANPSK_ID><Instance>` -> `_InstID` (`DEV.WIFI.AP1.PSK1`..`AP8.PSK1`), `KeyPassphrase` (decrypted per Section 4 when `<encode>KeyPassphrase</encode>` is present).
    - `<OBJ_MAP_MASTER_ID>` (`EnBandSteer`) and `<OBJ_SPLIT_BANDSTEERING_ID>` (`SSIDSync`).
-   - **Write `POST` fields (`IF_ACTION=Apply`):** `_InstID`, `_InstID_PSK`, `_PSKCONIG=Y`, `_WEPCONIG=N`, `Enable`, `ESSID`, `ESSIDHideEnable`, `BeaconType`, `WPAAuthMode=PSKAuthentication`, `11iAuthMode=PSKAuthentication`, `WPAEncryptType`, `11iEncryptType`, `KeyPassphrase`, `encode` (when `setEncode` applies), `_sessionTOKEN` + `Check` header.
+   - **Write `POST` fields (`IF_ACTION=Apply`):** `_InstID`, `_InstID_PSK`, `_PSKCONIG=Y`, `_WEPCONIG=N`, `Enable`, `ESSID`, `ESSIDHideEnable`, `VapIsolationEnable` (when present, preserved if omitted), `MaxUserNum` (`1..=64`, preserved if omitted), `BeaconType`, `WPAAuthMode=PSKAuthentication`, `11iAuthMode=PSKAuthentication`, `WPAEncryptType`, `11iEncryptType`, `KeyPassphrase`, `encode` (when `setEncode` applies), `_sessionTOKEN` + `Check` header.
 4. **WLAN MAC Filtering (`wlanAdvanced` -> `wlan_macfilteraclpolicy_lua.lua` & `wlan_macfilterrule_lua.lua`):**
    - **Policies (`wlan_macfilteraclpolicy_lua.lua`):** Reads `<OBJ_WLANSETTING_ID>` + `<OBJ_WLANAP_ID>` (`_InstID`, `Alias`, `ACLPolicy`: `Disabled` | `Ban` | `Allow`). Write `POST` (`IF_ACTION=Apply`) sends `_InstNum` plus `_InstID_{i}` and `ACLPolicy_{i}` for every SSID to preserve untouched SSID policies.
    - **Rules (`wlan_macfilterrule_lua.lua`):** Reads `<OBJ_ACLCFG_ID><Instance>` (`_InstID`, `Name`, `Interface`, `MACAddress`). Save `POST` (`IF_ACTION=Apply`) sends `_InstID` (`-1` for new or existing ID), `MACAddress`, `Name`, `Interface`. Delete `POST` (`IF_ACTION=Delete`) sends `_InstID`.
-5. **Wi-Fi Radio & Advanced Controls:**
-   - **Radio Power (`wlanBasic` -> `wlan_wlanbasiconoff_lua.lua`):** Reads `<OBJ_WLANSETTING_ID>` (`_InstID`, `Band`, `RadioStatus`) + schedule fields; write `POST` (`IF_ACTION=Apply`) sends `RadioStatus=`, `TimerEnable=0`, `_InstID_{i}`, `Band_{i}`, `RadioStatus_{i}`, `TimeStartHour`, `TimeStartMin`, `TimeEndHour`, `TimeEndMin`.
-   - **Band Steering (`wifibandsteer` -> `wlan_BandSteering_lua.lua`):** Reads `<OBJ_SPLIT_BANDSTEERING_ID>` (`SSIDSync` 4-bit mask), `<OBJ_MULTIAP_BANDSTEER_ID>` (`BsLoadEnable`, `BsRssiLmt24G`, `BsRssiLmt5G`), and `<OBJ_SPLIT_BSWLANCONF_ID>` (with `<encode>SyncKeyPassphrase</encode>`); write `POST` (`IF_ACTION=Apply`) toggles bit 0 (`SSIDSync` / `BsSSIDEnable15`) while preserving paired slot fields and RSSI thresholds.
+5. **Wi-Fi Radio, Sleep Schedule & Advanced Controls:**
+   - **Radio Power & Sleep Schedule (`wlanBasic` -> `wlan_wlanbasiconoff_lua.lua`):** Reads `<OBJ_WLANSETTING_ID>` (`_InstID`, `Band`, `RadioStatus`), `<OBJ_WLANTIMECFG_ID>` (`TimerEnable`), and `<OBJ_WLANTIME_ID>` (`TimeStartHour`, `TimeStartMin`, `TimeEndHour`, `TimeEndMin`). Both `set_wifi_radio_enabled` and `set_wifi_radio_schedule` write `POST` (`IF_ACTION=Apply`) with `RadioStatus=`, `TimerEnable` (`1`/`0`), `_InstID_{i}`, `Band_{i}`, `RadioStatus_{i}`, `TimeStartHour`, `TimeStartMin`, `TimeEndHour`, `TimeEndMin`, preserving radio states when updating schedule and preserving schedule fields when toggling radios.
+   - **Band Steering & Tuning (`wifibandsteer` -> `wlan_BandSteering_lua.lua`):** Reads `<OBJ_SPLIT_BANDSTEERING_ID>` (`SSIDSync` 4-bit mask), `<OBJ_MULTIAP_BANDSTEER_ID>` (`BsLoadEnable`, `BsRssiLmt24G`, `BsRssiLmt5G`), and `<OBJ_SPLIT_BSWLANCONF_ID>` (with `<encode>SyncKeyPassphrase</encode>`). `set_band_steering_enabled` toggles bit 0 (`SSIDSync` / `BsSSIDEnable15`), and `update_band_steering_config` updates `SSIDSync` bit 0, `BsLoadEnable`, `BsRssiLmt24G`, and `BsRssiLmt5G` (`-95..=-30` dBm) while preserving paired slot fields.
    - **Isolate All SSID (`isolate` -> `isolation_model.lua`):** Reads `<OBJ_ISOLATIONALL_ID>` (`IsolationEnable` `1`/`0`, gracefully degraded to `None` if firmware returns `FAIL` on GET); write `POST` (`IF_ACTION=Apply`) sends `_InstID` and `IsolationEnable`.
    - **WPS (`wps` -> `wlan_wps_lua.lua`):** Reads multi-block `<OBJ_WPS_ID>`; write `POST` (`IF_ACTION=Apply`) sends `_InstID` (radio ID), `SSID_InstID` (WPS instance ID), `Enable` (`1`/`0`), `WPSMode`, `WpsPINShow=`, `WPSChoose` (`PBC` | `Disabled`).
    - **Auto Channel Refresh (`ChanelRefresh` -> `wlan_chanel_refresh_lua.lua`):** Write `POST` sends `IF_ACTION=W2BTN&WLANID=0` (2.4 GHz) and `IF_ACTION=W5BTN&WLANID=1` (5 GHz).
@@ -172,3 +172,46 @@ Live PLDT ZTE F670L firmware (`commConf`: `getEncode: true`, `setEncode: true`, 
 - **Short Idle Timeout:** Sessions expire quickly (~5 min) and return `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`. ZedDeck transparently re-authenticates once and retries.
 - **Fresh `_sessionTOKEN` & `Check` Header per Write:** ZTE rotates `_sessionTOKEN` after POSTs or view transitions—always extract the latest `_sessionTOKEN` from the most recent `menuView` / XML response and compute the `Check` integrity header before issuing a write `POST`.
 - **Fixture-Driven Unit Tests:** 16 strictly anonymized XML fixtures (`account_mgr.xml`, `lan_devices.xml`, `lan_port_status.xml`, `login_token.xml`, `parent_control.xml`, `router_status.xml`, `session_timeout.xml`, `wan_internet_status.xml`, `wlan_band_steering.xml`, `wlan_basic_onoff.xml`, `wlan_clients.xml`, `wlan_mac_filter_policy.xml`, `wlan_mac_filter_rules.xml`, `wlan_scan_ap.xml`, `wlan_ssid_conf.xml`, `wlan_wps.xml`) live under `src-tauri/src/adapters/zte_f670l/fixtures/` and are unit-tested via `cargo test`.
+
+---
+
+## 7. Future Capture Targets (Group 2 Backlog) & DevTools Capture Guide
+
+> **Unverified Future Targets:** Sections 1–6 above document **live-verified v1.0 endpoints** implemented in `ZteF670lAdapter`. Everything in Section 7 is **unverified post-v1.0 backlog (Group 2)**—do not assume endpoint `_tag` names or XML object IDs until confirmed via a live ZTE F670L DevTools capture and backed by an anonymized unit-test fixture under `src-tauri/src/adapters/zte_f670l/fixtures/`.
+
+### 7.1 DevTools Capture Workflow
+
+1. **Close ZedDeck first** (and log out of any other open router tab) so you do not hit the ZTE F670L's single concurrent admin session lock.
+2. Open Chrome or Edge DevTools -> **Network** tab -> enable **Preserve log** and **Disable cache**, then enter `_type=menu` in the Network filter box.
+3. Sign in to the router web panel (`https://192.168.1.1`) and note which account you signed in with:
+   - Standard PLDT **`admin`** (`curRight = "4"`), or
+   - Superadmin **`adminpldt`** (PLDT hides several advanced menus on standard `admin` accounts).
+4. Open the target page to capture its **read** calls first. For mutable Group 2 features (never ISP WAN/PON/VLAN/TR-069/VoIP settings), perform a safe test mutation (e.g., create then delete a dummy rule) to capture the exact write contract.
+5. For each captured feature, record:
+   - **`menuView` `GET`:** Exact URL & `_tag=...` value, plus whether the menu is visible on `admin`, `adminpldt`, or both.
+   - **`menuData` `GET`:** Exact URL, query parameters, and full raw XML response (pay special attention to any `<encode>...</encode>` tag listing AES-encrypted fields).
+   - **`menuData` `POST`:** Exact URL, full **Form Data** payload (both field names and exact parameter order, since `Check` hashes the serialized body), `IF_ACTION` values (`Apply`, `Delete`, etc.), and whether the `Check` request header and `encode` form field are present.
+   - **Edge/error XML shapes:** Empty-table response, `<IF_ERRORSTR>` / `<IF_ERRORID>` error shapes, or `FAIL` responses.
+
+### 7.2 Strict Redaction Checklist (Before Sharing Captures or Committing Fixtures)
+
+Before pasting a capture into an issue/PR or saving an XML fixture in `src-tauri/src/adapters/zte_f670l/fixtures/`, **replace all sensitive values** with synthetic placeholders (matching existing fixtures):
+
+- **Session & CSRF tokens:** `SID`, `Cookie`, `Set-Cookie`, `_sessionTOKEN`, `_sessionTmpToken`, `login_token`.
+- **Crypto & integrity fields:** `encode` form field, `Check` HTTP request header, and any raw AES/RSA ciphertext strings.
+- **Credentials & secrets:** `Password`, `NewPassword`, `KeyPassphrase`, `SyncKeyPassphrase`, DDNS passwords/API keys, and any PPPoE/VoIP credentials.
+- **Personal network & hardware identifiers:** Public WAN IPv4/IPv6 addresses (`IPAddress`, `Gua1`, `GateWay`), router `SerialNumber` / GPON SN / LOID, real client or BSSID `MACAddress` values, personal Wi-Fi `ESSID`s, and personal device `HostName`s.
+
+### 7.3 Group 2 Future Capture Target Table
+
+| Target Feature                                        | Mode       | Likely Router Menu Area (PLDT F670L)      | Verify Account Visibility | Capture Details Needed                                                                                                |
+| :---------------------------------------------------- | :--------- | :---------------------------------------- | :------------------------ | :-------------------------------------------------------------------------------------------------------------------- |
+| **DHCP Static Leases / LAN IP Reservations (+ Pool)** | Read/Write | Local Network -> LAN -> DHCP Server       | `admin` vs `adminpldt`    | `menuView` tag, DHCP pool/subnet/lease/DNS `GET` XML, static lease list `GET` XML, Add/Edit/Delete `POST` Form Data   |
+| **Optical / PON Fiber Signal Telemetry**              | Read-only  | Internet / Status -> PON Information      | `admin` vs `adminpldt`    | `menuView` tag + `menuData` `GET` XML for Rx/Tx optical power (dBm), ONT temperature, supply voltage, bias current    |
+| **Port Forwarding (Virtual Server) & UPnP Status**    | Read/Write | Internet -> Security / Port Forwarding    | `admin` vs `adminpldt`    | Port-mapping rules `GET`/`POST` (`Apply`/`Delete`), protocol/port fields, and UPnP enable/active-mappings XML         |
+| **DMZ Host & Firewall Security Level / Anti-DoS**     | Read/Write | Internet -> Security -> Firewall / DMZ    | `admin` vs `adminpldt`    | DMZ enable + LAN host IP `GET`/`POST`, firewall level (`Low`/`Medium`/`High`) and Anti-DoS `GET`/`POST` payloads      |
+| **Manual Wi-Fi Channel, Width (20/40/80) & TX Power** | Read/Write | Local Network -> WLAN -> WLAN Advanced    | `admin` vs `adminpldt`    | Per-radio (`2.4G`/`5G`) channel, channel width (`20`/`40`/`80` MHz), and TX power `GET`/`POST` XML & valid enum codes |
+| **URL Filtering / Website Blocking**                  | Read/Write | Internet -> Security -> Filter / URL      | `admin` vs `adminpldt`    | Filter mode (blacklist/whitelist) + URL rule list `GET` XML and Save/Delete `POST` payloads                           |
+| **Router-Side Diagnostics & System Logs (`logMgr`)**  | Read/Run   | Management & Diagnosis -> Diagnosis / Log | `admin` vs `adminpldt`    | Router-executed Ping / Traceroute trigger + result polling XML, plus `logMgr` `menuView`/`menuData` log-read XML      |
+| **Dynamic DNS (DDNS) Configuration**                  | Read/Write | Internet / Application -> DDNS            | `admin` vs `adminpldt`    | Supported DDNS provider enums, status `GET` XML, Save `POST` Form Data, and whether `<encode>` encrypts DDNS password |
+| **Exact WAN Interface Byte Counters**                 | Read-only  | Internet -> Status -> WAN / Ethernet Stat | `admin` vs `adminpldt`    | WAN interface RX/TX byte & packet counter `GET` XML (for exact WAN uplink throughput sparklines)                      |
