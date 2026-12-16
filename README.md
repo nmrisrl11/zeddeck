@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/cover-light.webp" />
+    <img alt="ZedDeck — Your router, without the 2008 web panel." src="docs/assets/cover-dark.webp" width="100%" />
+  </picture>
+</p>
+
 # ZedDeck
 
 **Your router, without the 2008 web panel.**

@@ -110,6 +110,6 @@
   - Lefthook parallel `pre-commit` (`oxlint`, `tailwind-lint`, `oxfmt`, `rustfmt`) and `pre-push` (`typecheck`, `pnpm test`, `cargo test`, `cargo clippy`) Git hooks (`lefthook.yml`, bypassable via `LEFTHOOK=0`)
   - 5-job parallel cached GitHub Actions CI (`frontend-quality`, `frontend-unit`, `frontend-build`, `frontend-e2e`, and 3-OS `rust-core` matrix) + `ci-pass` aggregate gate (`.github/workflows/ci.yml`) with pnpm store, Playwright Chromium, and `swatinem/rust-cache` caching
 - [ ] Perform final UI/UX visual & interaction polish pass across all views.
-- [ ] Design custom ZedDeck brand icon/logo and generate Tauri icon bundle (`pnpm.cmd tauri icon`).
+- [x] Design custom ZedDeck brand icon/logo (`#3F` Tactile Ceramic Pill), generate Tauri icon bundle (`pnpm.cmd tauri icon`), wire `<ZedDeckLogo />` into Connect & Sidebar, and replace starter `public/vite.svg` & `public/tauri.svg`.
 - [ ] Run `$audit-privacy` end-to-end check (zero-cloud, zero-plaintext-credential, zero-log-leak verification).
 - [ ] Capture app screenshots for `README.md`, run final verification + release packaging (`pnpm.cmd tauri build`), and publish `v1.0.0` on GitHub.

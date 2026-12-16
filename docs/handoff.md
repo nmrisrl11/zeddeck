@@ -4,6 +4,7 @@
 >
 > **Updated:** 2026-12-16  
 > **Project Path:** `C:\Users\NOMER ISRAEL\OneDrive\Desktop\Projects\zeddeck`  
+> **Git State:** `main` synced to `origin/main` (`https://github.com/nmrisrl11/zeddeck.git`, private until `v1.0.0` release)  
 > **Target Router (v1.0):** PLDT ZTE F670L (`https://192.168.1.1`, ZTE copyright `2008–2023`)
 
 ---
@@ -41,13 +42,14 @@
 - **Frontend & Desktop UX (`src/`):**
   - **Connect** (`src/features/connect/`), **Overview** (`src/features/overview/` including **WAN / Internet Uplink & Ethernet Ports `LAN1`–`LAN4`** telemetry), **Devices** (`src/features/devices/` with local MAC nicknames & unified **Wi-Fi Blacklist / Scheduled Block** controls), **Wi-Fi** (`src/features/wifi/` 3-tab layout: **Networks** + 100% local **#6 Offline Wi-Fi QR Code**, **Radio & Advanced**, and **Nearby Scan**), **Access Control** (`src/features/parental/` 2-tab layout: **Wi-Fi MAC Filter** + **Scheduled Blocking**), and **System** (`src/features/system/` including **Change Admin Password** and **Desktop Preferences**).
   - **App Shell Integration (`src/App.tsx`, `src/components/layout/{app-shell,sidebar}.tsx`):** Live `useUnknownDeviceAlerts()` hook, persisted `minimizeToTray` sync on mount, live tray status label (`ZedDeck — Connected (N devices)`), dismissible inline amber unknown-device alert banner with **View Devices**, and updated **Access Control** badge counting active WLAN MAC filter rules + enabled scheduled rules.
+- **Brand Identity, Native Icons & README Covers:**
+  - Finalized `#3F` Tactile Ceramic Pill brand mark extracted with supersampled Apple superellipse transparency; generated desktop `src-tauri/icons/*` bundle (`icon.ico`, `icon.icns`, `32x32`–`128x128@2x`, `icon.png`, Windows Store logos, and automatic system tray icon), wired `<ZedDeckLogo />` (`src/assets/zeddeck-logo.webp`) into Connect & Sidebar, replaced starter `public/vite.svg` & `public/tauri.svg` with `public/favicon.png` & `public/zeddeck-icon.png`, and added paired Dark/Light `docs/assets/cover-{dark,light}.webp` covers in `README.md`.
 - **Testing, Git Hooks, CI & Docs:**
-  - Frontend unit tests & V8 coverage (`pnpm test`, `pnpm test:coverage`), Playwright Chromium E2E suite (`pnpm test:e2e`), and Lefthook parallel `pre-commit`/`pre-push` Git hooks (`lefthook.yml`, `LEFTHOOK=0` escape hatch).
+  - **68/68** Rust unit tests (`cargo test`), **59/59** frontend unit tests (`pnpm.cmd test:coverage`, 90–100% on core business logic), **12/12** parallel Playwright Chromium E2E specs (`pnpm.cmd test:e2e`, dedicated port `127.0.0.1:1422` with `--bypass-lock`), and Lefthook parallel `pre-commit`/`pre-push` Git hooks (`lefthook.yml`, installed in `.git/hooks/`, `LEFTHOOK=0` escape hatch).
   - Parallel cached GitHub Actions CI (`.github/workflows/ci.yml`: 5 parallel groups + `ci-pass` gate with pnpm store, Playwright Chromium, and `swatinem/rust-cache` caching), `README.md`, `LICENSE` (MIT), `CONTRIBUTING.md`, and synchronized `docs/*`.
 
 ### Remaining Final Release Phase Tasks (Immediate Next Steps)
 
-1. Final UI/UX visual & interaction polish pass across all views.
-2. Design custom ZedDeck brand icon/logo and generate Tauri icon bundle (`pnpm.cmd tauri icon`).
-3. Run `$audit-privacy` end-to-end check (zero-cloud, zero-plaintext-credential, zero-log-leak verification).
-4. Capture app screenshots for `README.md`, run final verification + release packaging (`pnpm.cmd tauri build`), and publish `v1.0.0` on GitHub.
+1. **UI/UX Craft, Stress Test & Small DX Cleanups:** Run a polish pass across all 5 views + Connect using `emil-design-eng`, `break-ui`, and `frontend-a11y`; consider Vitest `pool: "vmThreads"` to speed up `pre-push` unit tests.
+2. **Pre-Release Privacy & Security Audit:** Run `$audit-privacy` end-to-end check (zero-cloud, zero-plaintext-credential, zero-log-leak, RFC1918 LAN boundaries, and tighten `app.security.csp`).
+3. **Release Packaging & v1.0.0 Launch:** Add `.github/workflows/release.yml` (cross-platform Windows `.exe`/`.msi`, macOS `.dmg`, Linux `.AppImage`/`.deb` builds on `v*` tags), verify local `pnpm.cmd tauri build`, capture dark-mode screenshots for `README.md`, switch repo to Public, and tag `v1.0.0`.
