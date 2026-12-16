@@ -4,23 +4,28 @@ import {
 	clearSavedProfile,
 	connectRouter,
 	connectSavedRouter,
+	deleteParentalControl as deleteParentalControlApi,
 	disconnectRouter,
 	fetchDashboardState,
 	getSavedProfile,
 	parseRouterError,
 	rebootRouter as rebootRouterApi,
+	saveParentalControl as saveParentalControlApi,
+	updateWifiNetwork as updateWifiNetworkApi,
 } from "@/lib/tauri-api";
 import type {
 	ConnectionState,
 	ConnectRouterPayload,
 	DashboardState,
 	DeviceInterface,
+	ParentalControlPayload,
 	RouterErrorPayload,
 	RouterInfo,
 	SavedProfile,
+	WifiUpdatePayload,
 } from "@/types/router";
 
-export type NavView = "overview" | "devices" | "wifi" | "system";
+export type NavView = "overview" | "devices" | "wifi" | "parental" | "system";
 export type DeviceBandFilter = "all" | DeviceInterface;
 
 export interface RouterStoreState {
@@ -41,6 +46,9 @@ export interface RouterStoreActions {
 	connectSaved: () => Promise<void>;
 	disconnect: () => Promise<void>;
 	refreshDashboard: () => Promise<void>;
+	updateWifiNetwork: (payload: WifiUpdatePayload) => Promise<RouterErrorPayload | null>;
+	saveParentalControl: (payload: ParentalControlPayload) => Promise<RouterErrorPayload | null>;
+	deleteParentalControl: (id: string) => Promise<RouterErrorPayload | null>;
 	rebootRouter: () => Promise<RouterErrorPayload | null>;
 	forgetSavedProfile: () => Promise<void>;
 	setActiveView: (view: NavView) => void;
@@ -61,6 +69,40 @@ let refreshSeq = 0;
 let profileSeq = 0;
 
 export const useRouterStore = create<RouterStore>((set, get) => {
+	function expireSession(error: RouterErrorPayload): void {
+		++sessionEpoch;
+		++refreshSeq;
+		set({
+			connection: { status: "error", error },
+			dashboard: null,
+			isRefreshing: false,
+			refreshError: null,
+		});
+	}
+
+	async function runSessionMutation(
+		mutationFn: () => Promise<void>,
+	): Promise<RouterErrorPayload | null> {
+		const epoch = sessionEpoch;
+
+		try {
+			await mutationFn();
+		} catch (err: unknown) {
+			const apiErr = parseRouterError(err);
+			const error = apiErr.toPayload();
+			if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
+				expireSession(error);
+			}
+			return error;
+		}
+
+		if (epoch === sessionEpoch) {
+			await get().refreshDashboard();
+		}
+
+		return null;
+	}
+
 	async function runConnect(connectFn: () => Promise<RouterInfo>): Promise<void> {
 		const epoch = ++sessionEpoch;
 		++refreshSeq;
@@ -128,13 +170,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		const error = parseRouterError(dashboardResult.reason).toPayload();
 		if (error.code === "sessionExpired") {
-			++sessionEpoch;
-			set({
-				connection: { status: "error", error },
-				dashboard: null,
-				isRefreshing: false,
-				refreshError: null,
-			});
+			expireSession(error);
 			return;
 		}
 
@@ -223,13 +259,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 				const error = parseRouterError(err).toPayload();
 				if (error.code === "sessionExpired") {
-					++sessionEpoch;
-					set({
-						connection: { status: "error", error },
-						dashboard: null,
-						isRefreshing: false,
-						refreshError: null,
-					});
+					expireSession(error);
 					return;
 				}
 
@@ -239,6 +269,12 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				});
 			}
 		},
+
+		updateWifiNetwork: (payload) => runSessionMutation(() => updateWifiNetworkApi(payload)),
+
+		saveParentalControl: (payload) => runSessionMutation(() => saveParentalControlApi(payload)),
+
+		deleteParentalControl: (id) => runSessionMutation(() => deleteParentalControlApi(id)),
 
 		rebootRouter: async () => {
 			try {

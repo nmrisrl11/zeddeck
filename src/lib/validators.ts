@@ -1,11 +1,14 @@
-import type { WifiUpdatePayload } from "@/types/router";
+import type { ParentalControlPayload, WifiUpdatePayload } from "@/types/router";
 
 export type ValidationResult<T = string> =
 	| { valid: true; value: T }
 	| { valid: false; error: string };
 
 const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const HEX_OCTET_PATTERN = /^[0-9a-fA-F]{2}$/;
+const CLOCK_DIGITS_PATTERN = /^\d{1,2}$/;
 const CONTROL_CHAR_PATTERN = /\p{Cc}/u;
+const PARENTAL_DAYS_MASK_MAX = 0b0111_1111;
 const utf8Encoder = new TextEncoder();
 
 function parseIpv4Octets(hostname: string): readonly [number, number, number, number] | null {
@@ -194,6 +197,180 @@ export function validateWifiUpdate(
 			password: passwordResult.value,
 			enabled: payload.enabled,
 			hidden: payload.hidden,
+		},
+	};
+}
+
+/**
+ * Validates and normalizes an Ethernet/Wi-Fi MAC address to uppercase colon-separated
+ * form (`AA:BB:CC:DD:EE:FF`). Accepts `:` or `-` separators and rejects zero/broadcast MACs.
+ *
+ * Mirrors `src-tauri/src/security.rs::validate_mac_address`.
+ */
+export function validateMacAddress(input: string): ValidationResult<string> {
+	const trimmed = input.trim();
+	if (trimmed.length === 0) {
+		return { valid: false, error: "MAC address cannot be empty." };
+	}
+
+	const hasColon = trimmed.includes(":");
+	const hasDash = trimmed.includes("-");
+	let separator: ":" | "-";
+	if (hasColon && !hasDash) {
+		separator = ":";
+	} else if (hasDash && !hasColon) {
+		separator = "-";
+	} else {
+		return {
+			valid: false,
+			error: "Enter a valid MAC address (e.g. AA:BB:CC:DD:EE:FF).",
+		};
+	}
+
+	const parts = trimmed.split(separator);
+	if (parts.length !== 6 || !parts.every((part) => HEX_OCTET_PATTERN.test(part))) {
+		return {
+			valid: false,
+			error: "Enter a valid MAC address (e.g. AA:BB:CC:DD:EE:FF).",
+		};
+	}
+
+	const normalized = parts.map((part) => part.toUpperCase()).join(":");
+	if (normalized === "00:00:00:00:00:00" || normalized === "FF:FF:FF:FF:FF:FF") {
+		return {
+			valid: false,
+			error: "All-zero and broadcast MAC addresses cannot be used in access control rules.",
+		};
+	}
+
+	return { valid: true, value: normalized };
+}
+
+interface ParsedClockTime {
+	hour: number;
+	minute: number;
+	canonical: string;
+}
+
+function parseClockTime(value: string): ValidationResult<ParsedClockTime> {
+	const trimmed = value.trim();
+	const colonIndex = trimmed.indexOf(":");
+	if (colonIndex === -1) {
+		return {
+			valid: false,
+			error: "Time must use 24-hour HH:MM format (e.g. 00:00).",
+		};
+	}
+
+	const hourStr = trimmed.slice(0, colonIndex);
+	const minStr = trimmed.slice(colonIndex + 1);
+	if (!CLOCK_DIGITS_PATTERN.test(hourStr) || !CLOCK_DIGITS_PATTERN.test(minStr)) {
+		return {
+			valid: false,
+			error: "Time must use 24-hour HH:MM format (e.g. 00:00).",
+		};
+	}
+
+	const hour = Number(hourStr);
+	const minute = Number(minStr);
+	if (hour > 23 || minute > 59) {
+		return {
+			valid: false,
+			error: "Time must be between 00:00 and 23:59.",
+		};
+	}
+
+	return {
+		valid: true,
+		value: {
+			hour,
+			minute,
+			canonical: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+		},
+	};
+}
+
+/**
+ * Validates and normalizes a `ParentalControlPayload` before sending to the router.
+ *
+ * Mirrors `src-tauri/src/security.rs::validate_parental_control_payload`.
+ */
+export function validateParentalControlPayload(
+	payload: ParentalControlPayload,
+): ValidationResult<ParentalControlPayload> {
+	let id: string | null = null;
+	if (payload.id !== null) {
+		const trimmedId = payload.id.trim();
+		if (trimmedId.length === 0) {
+			return {
+				valid: false,
+				error: "Rule identifier cannot be empty when updating an existing rule.",
+			};
+		}
+		id = trimmedId;
+	}
+
+	const name = payload.name.trim();
+	if (name.length === 0) {
+		return { valid: false, error: "Rule name cannot be empty." };
+	}
+
+	if (utf8Encoder.encode(name).byteLength > 32) {
+		return { valid: false, error: "Rule name must be 32 bytes or fewer." };
+	}
+
+	if (CONTROL_CHAR_PATTERN.test(name)) {
+		return {
+			valid: false,
+			error: "Rule name cannot contain control characters.",
+		};
+	}
+
+	const macResult = validateMacAddress(payload.macAddress);
+	if (!macResult.valid) {
+		return macResult;
+	}
+
+	if (
+		!Number.isInteger(payload.daysMask) ||
+		payload.daysMask < 1 ||
+		payload.daysMask > PARENTAL_DAYS_MASK_MAX
+	) {
+		return {
+			valid: false,
+			error: "Select at least one day of the week for the rule schedule.",
+		};
+	}
+
+	const startResult = parseClockTime(payload.startTime);
+	if (!startResult.valid) {
+		return startResult;
+	}
+
+	const endResult = parseClockTime(payload.endTime);
+	if (!endResult.valid) {
+		return endResult;
+	}
+
+	const startMinutes = startResult.value.hour * 60 + startResult.value.minute;
+	const endMinutes = endResult.value.hour * 60 + endResult.value.minute;
+	if (startMinutes >= endMinutes) {
+		return {
+			valid: false,
+			error: "End time must be later than start time.",
+		};
+	}
+
+	return {
+		valid: true,
+		value: {
+			id,
+			name,
+			macAddress: macResult.value,
+			enabled: payload.enabled,
+			daysMask: payload.daysMask,
+			startTime: startResult.value.canonical,
+			endTime: endResult.value.canonical,
 		},
 	};
 }

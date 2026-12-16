@@ -1,3 +1,4 @@
+import { getKeychainName } from "@/lib/platform";
 import type { RouterErrorCode, RouterErrorPayload } from "@/types/router";
 
 export interface RouterErrorGuidance {
@@ -85,7 +86,10 @@ export function formatUptime(seconds: number | null | undefined): string {
 }
 
 const STATIC_ERROR_GUIDANCE: Readonly<
-	Record<Exclude<RouterErrorCode, "validationError" | "httpError">, RouterErrorGuidance>
+	Record<
+		Exclude<RouterErrorCode, "validationError" | "httpError" | "keychainError">,
+		RouterErrorGuidance
+	>
 > = {
 	invalidCredentials: {
 		title: "Invalid username or password",
@@ -100,7 +104,7 @@ const STATIC_ERROR_GUIDANCE: Readonly<
 	unreachable: {
 		title: "Router unreachable",
 		description:
-			"Confirm this PC is connected to your router's local network and verify the gateway IP address.",
+			"Confirm this device is connected to your router's local network and verify the gateway IP address.",
 	},
 	invalidGateway: {
 		title: "Invalid gateway address",
@@ -120,11 +124,6 @@ const STATIC_ERROR_GUIDANCE: Readonly<
 		title: "Unexpected router response",
 		description:
 			"The router returned data in an unrecognized format. Refresh or verify that your firmware is supported.",
-	},
-	keychainError: {
-		title: "Credential Manager unavailable",
-		description:
-			"Windows Credential Manager could not complete the request. Enter your password manually to connect.",
 	},
 };
 
@@ -149,6 +148,13 @@ export function getRouterErrorGuidance(error: RouterErrorPayload): RouterErrorGu
 					detail ||
 					"The router did not respond as expected. Check your local network connection and try again.",
 			};
+		case "keychainError": {
+			const keychainName = getKeychainName();
+			return {
+				title: `${keychainName} unavailable`,
+				description: `${keychainName} could not complete the request. Enter your password manually to connect.`,
+			};
+		}
 		default:
 			return STATIC_ERROR_GUIDANCE[error.code];
 	}

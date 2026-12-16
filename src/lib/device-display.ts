@@ -1,4 +1,4 @@
-import type { DeviceInterface } from "@/types/router";
+import type { DeviceInterface, WifiBand } from "@/types/router";
 
 export interface DeviceInterfaceMeta {
 	readonly label: string;
@@ -33,6 +33,18 @@ export const DEVICE_INTERFACE_META: Readonly<Record<DeviceInterface, DeviceInter
 
 export function getDeviceInterfaceMeta(iface: DeviceInterface): DeviceInterfaceMeta {
 	return DEVICE_INTERFACE_META[iface];
+}
+
+/**
+ * Maps Wi-Fi band identifiers (`2.4G` / `5G`) to the shared interface metadata.
+ */
+export const WIFI_BAND_META: Readonly<Record<WifiBand, DeviceInterfaceMeta>> = {
+	"2.4G": DEVICE_INTERFACE_META.wifi_24g,
+	"5G": DEVICE_INTERFACE_META.wifi_5g,
+};
+
+export function getWifiBandMeta(band: WifiBand): DeviceInterfaceMeta {
+	return WIFI_BAND_META[band];
 }
 
 export interface SignalStrengthDisplay {

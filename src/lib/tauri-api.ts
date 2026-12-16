@@ -4,6 +4,8 @@ import {
 	ROUTER_ERROR_CODES,
 	type ConnectRouterPayload,
 	type DashboardState,
+	type ParentalControlPayload,
+	type ParentalControlRule,
 	type RouterErrorCode,
 	type RouterErrorPayload,
 	type RouterInfo,
@@ -111,6 +113,18 @@ export function clearSavedProfile(): Promise<void> {
 
 export function fetchDashboardState(): Promise<DashboardState> {
 	return invokeRouter<DashboardState>("fetch_dashboard_state");
+}
+
+export function getParentalControls(): Promise<ParentalControlRule[]> {
+	return invokeRouter<ParentalControlRule[]>("get_parental_controls");
+}
+
+export function saveParentalControl(payload: ParentalControlPayload): Promise<void> {
+	return invokeRouter<void>("save_parental_control", { payload });
+}
+
+export function deleteParentalControl(id: string): Promise<void> {
+	return invokeRouter<void>("delete_parental_control", { id });
 }
 
 export function updateWifiNetwork(payload: WifiUpdatePayload): Promise<void> {

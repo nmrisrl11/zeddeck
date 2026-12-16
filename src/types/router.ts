@@ -65,11 +65,44 @@ export interface WifiUpdatePayload {
 	hidden: boolean;
 }
 
+export type ParentalControlAction = "block_internet" | "url_blacklist" | "url_whitelist";
+
+/**
+ * Normalized MAC-based parental control / internet access rule.
+ *
+ * `daysMask` is a 7-bit day-of-week bitmask:
+ * `Sun=64, Mon=32, Tue=16, Wed=8, Thu=4, Fri=2, Sat=1` (`127` = Everyday).
+ */
+export interface ParentalControlRule {
+	id: string;
+	name: string;
+	macAddress: string;
+	enabled: boolean;
+	daysMask: number;
+	startTime: string;
+	endTime: string;
+	action: ParentalControlAction;
+}
+
+/**
+ * Payload sent to create (`id: null`) or update (`id: "<instId>"`) a parental control rule.
+ */
+export interface ParentalControlPayload {
+	id: string | null;
+	name: string;
+	macAddress: string;
+	enabled: boolean;
+	daysMask: number;
+	startTime: string;
+	endTime: string;
+}
+
 export interface DashboardState {
 	info: RouterInfo;
 	status: RouterStatus;
 	devices: ConnectedDevice[];
 	wifi: WifiNetwork[];
+	parentalControls: ParentalControlRule[];
 }
 
 export interface SavedProfile {

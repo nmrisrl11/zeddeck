@@ -9,7 +9,8 @@ use crate::adapters::RouterAdapter;
 use crate::adapters::zte_f670l::ZteF670lAdapter;
 use crate::error::RouterError;
 use crate::models::{
-    DashboardState, RouterInfo, RouterStatus, SavedProfile, WifiUpdatePayload,
+    DashboardState, ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus,
+    SavedProfile, WifiUpdatePayload,
 };
 use crate::security;
 use crate::state::{self, AppState};
@@ -81,8 +82,8 @@ async fn establish_session(
 
 /// Connects to a local ZTE F670L router using user-supplied credentials.
 ///
-/// When `payload.save` is `true`, persists the password strictly in Windows Credential
-/// Manager via `keyring` and writes only non-sensitive metadata to `profile.json`.
+/// When `payload.save` is `true`, persists the password strictly in the native OS
+/// keychain via `keyring` and writes only non-sensitive metadata to `profile.json`.
 #[tauri::command]
 pub async fn connect_router(
     app: AppHandle,
@@ -111,7 +112,7 @@ pub async fn connect_router(
     Ok(info)
 }
 
-/// Connects using the saved profile metadata and password stored in Windows Credential Manager.
+/// Connects using the saved profile metadata and password stored in the native OS keychain.
 ///
 /// Security invariant: The password is read directly inside Rust and never returned to the WebView.
 #[tauri::command]
@@ -160,7 +161,7 @@ pub async fn get_saved_profile(app: AppHandle) -> Result<Option<SavedProfile>, R
     }))
 }
 
-/// Deletes the saved password from Windows Credential Manager (best-effort) and removes `profile.json`.
+/// Deletes the saved password from the native OS keychain (best-effort) and removes `profile.json`.
 #[tauri::command]
 pub async fn clear_saved_profile(app: AppHandle) -> Result<(), RouterError> {
     if let Ok(Some(profile)) = state::load_saved_profile(&app) {
@@ -169,7 +170,8 @@ pub async fn clear_saved_profile(app: AppHandle) -> Result<(), RouterError> {
     state::delete_saved_profile(&app)
 }
 
-/// Fetches a batched dashboard snapshot (`info`, `status`, `devices`, `wifi`) reusing the active session.
+/// Fetches a batched dashboard snapshot (`info`, `status`, `devices`, `wifi`, `parental_controls`)
+/// reusing the active session.
 #[tauri::command]
 pub async fn fetch_dashboard_state(
     state: State<'_, AppState>,
@@ -182,6 +184,11 @@ pub async fn fetch_dashboard_state(
 
     let devices = adapter.get_connected_devices().await?;
     let wifi = adapter.get_wifi_networks().await?;
+    let parental_controls = match adapter.get_parental_controls().await {
+        Ok(rules) => rules,
+        Err(RouterError::UnsupportedPrivilege(_)) => Vec::new(),
+        Err(err) => return Err(err),
+    };
     let raw_status = adapter.get_status().await?;
     let status = RouterStatus::from_devices(
         &devices,
@@ -196,7 +203,49 @@ pub async fn fetch_dashboard_state(
         status,
         devices,
         wifi,
+        parental_controls,
     })
+}
+
+/// Lists MAC-based parental control / internet access rules configured on the router.
+#[tauri::command]
+pub async fn get_parental_controls(
+    state: State<'_, AppState>,
+) -> Result<Vec<ParentalControlRule>, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_parental_controls().await
+}
+
+/// Validates and creates or updates a parental control / MAC blocking rule on the router.
+#[tauri::command]
+pub async fn save_parental_control(
+    state: State<'_, AppState>,
+    payload: ParentalControlPayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_parental_control_payload(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.save_parental_control(validated).await
+}
+
+fn validate_parental_rule_id(id: &str) -> Result<&str, RouterError> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return Err(RouterError::ValidationError(
+            "Parental control rule identifier cannot be empty.".into(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+/// Deletes an existing parental control / MAC blocking rule by router instance ID.
+#[tauri::command]
+pub async fn delete_parental_control(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), RouterError> {
+    let trimmed_id = validate_parental_rule_id(&id)?;
+    let adapter = state.active_adapter().await?;
+    adapter.delete_parental_control(trimmed_id).await
 }
 
 /// Validates a Wi-Fi SSID/password update and applies it through the active router adapter.
@@ -258,5 +307,18 @@ mod tests {
 
         let bad_user = establish_session(&state, "https://192.168.1.1", "   ", "password").await;
         assert!(matches!(bad_user, Err(RouterError::ValidationError(_))));
+    }
+
+    #[test]
+    fn validate_parental_rule_id_rejects_blank_values() {
+        assert_eq!(validate_parental_rule_id(" IGD.PCTRL1 ").unwrap(), "IGD.PCTRL1");
+        assert!(matches!(
+            validate_parental_rule_id(""),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_parental_rule_id("   "),
+            Err(RouterError::ValidationError(_))
+        ));
     }
 }

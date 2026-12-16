@@ -25,6 +25,9 @@ pub fn run() {
             commands::get_saved_profile,
             commands::clear_saved_profile,
             commands::fetch_dashboard_state,
+            commands::get_parental_controls,
+            commands::save_parental_control,
+            commands::delete_parental_control,
             commands::update_wifi_network,
             commands::reboot_router,
         ])
