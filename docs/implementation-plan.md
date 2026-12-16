@@ -14,21 +14,21 @@
 
 ---
 
-## Phase 1 — ZTE F670L Protocol Capture & Rust Client Core
+## Phase 1 — ZTE F670L Protocol Capture & Rust Client Core (Complete)
 
 - [x] Capture anonymized XML response samples & form schemas from live `https://192.168.1.1`:
   - `accessdev_landevs_lua.lua` (wired LAN clients) & `status_lan_info_lua.lua` (Ethernet port stats)
   - `wlan_client_stat_lua.lua` (Wi-Fi clients) & `wlan_wlanstatus_lua.lua`
   - `wlan_wlansssidconf_lua.lua` (WLAN SSID/password config read & `IF_ACTION=Apply` form schema)
   - `devmgr_statusmgr_lua.lua` (router metadata/uptime) & `logout_entry` (`IF_LogOff=1`)
-- [ ] Add Rust crates to `src-tauri/Cargo.toml`: `reqwest` (`cookies`, `rustls-tls`), `quick-xml`, `sha2`, `hex`, `keyring`, `tokio`, `thiserror`, `url`.
-- [ ] Implement `src-tauri/src/security.rs` (RFC1918 private-IP gateway validator + `keyring` Windows Credential Manager wrapper).
-- [ ] Implement `src-tauri/src/models.rs` and `src-tauri/src/error.rs` (typed domain structs & structured errors).
-- [ ] Implement `src-tauri/src/adapters/mod.rs` (`RouterAdapter` trait) and `src-tauri/src/adapters/zte_f670l/`:
-  - `auth.rs` (`GET /` → `_sessionTOKEN`, `login_token`, `SHA256(password + token)`, `login_entry`, `logout`, single-session conflict detection)
-  - `xml.rs` (`quick-xml` parsers for LAN clients, Wi-Fi clients, Wi-Fi SSID configs)
-  - `mod.rs` (`ZteF670lAdapter` with auto-relogin retry on expired sessions)
-- [ ] Add Rust unit tests (`cargo test`) using anonymized XML fixtures under `adapters/zte_f670l/fixtures/`.
+- [x] Add Rust crates to `src-tauri/Cargo.toml`: `reqwest` (`cookies`, `rustls-tls`, `json`), `quick-xml`, `sha2`, `hex`, `keyring`, `tokio`, `thiserror`, `url`, `base64`.
+- [x] Implement `src-tauri/src/security.rs` (RFC1918 private-IP gateway validator, LAN-scoped HTTP client, `keyring` Windows Credential Manager wrapper, Wi-Fi input validators).
+- [x] Implement `src-tauri/src/models.rs` and `src-tauri/src/error.rs` (typed domain structs with redacted `Debug` & structured errors).
+- [x] Implement `src-tauri/src/adapters/mod.rs` (`RouterAdapter` trait) and `src-tauri/src/adapters/zte_f670l/`:
+  - `auth.rs` (`login_entry` bootstrap, `login_token`, `SHA256(password + token)`, `logout_entry`, `_sessionTOKEN` extraction, error classification)
+  - `xml.rs` (DRY `quick-xml` parsers for LAN clients, Wi-Fi clients, Wi-Fi SSID configs, router status/metrics)
+  - `mod.rs` (`ZteF670lAdapter` with `menuView` priming, auto-relogin retry on `SessionTimeout`, Wi-Fi apply resilience, graceful Reboot privilege handling)
+- [x] Add Rust unit tests (`cargo test` — 29 passed, 0 warnings, `clippy` clean) using anonymized XML fixtures under `adapters/zte_f670l/fixtures/`.
 
 ---
 
