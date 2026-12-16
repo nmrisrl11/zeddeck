@@ -92,7 +92,7 @@
 4. **Router Status (`devmgr_statusmgr_lua.lua`):**
    - Exposes `ModelName`, `HardwareVer`, `SoftwareVer`, `SoftwareVerExtent`, `BootVer`, `VerDate`, `CpuUsage`, `MemUsage`, `PoweronTime`.
 5. **Router Reboot Privilege Note:**
-   - Standard PLDT `admin` accounts (`curRight = "4"`) only expose `statusMgr` and `accountMgr` under *Management & Diagnosis*—PLDT hides the Device Reboot view on standard `admin` accounts (available on superadmin `adminpldt`). ZedDeck keeps `reboot()` in `RouterAdapter` and surfaces a clear privilege error if the router rejects reboot on a standard account.
+   - Standard PLDT `admin` accounts (`curRight = "4"`) only expose `statusMgr` and `accountMgr` under _Management & Diagnosis_—PLDT hides the Device Reboot view on standard `admin` accounts (available on superadmin `adminpldt`). ZedDeck keeps `reboot()` in `RouterAdapter` and surfaces a clear privilege error if the router rejects reboot on a standard account.
 
 ---
 

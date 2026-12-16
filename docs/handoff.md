@@ -56,13 +56,13 @@ All toolchains are installed and both frontend and Rust builds pass cleanly:
 
 ---
 
-## 3. Immediate Next Step (Phase 2 — Tauri IPC Commands & Session Lifecycle)
+## 3. Immediate Next Step (Phase 3 — Desktop App Shell & Connect Flow)
 
-1. **Completed Phase 1 (Protocol Capture + ZTE F670L Rust Core):**
-   - Verified `pnpm.cmd tauri dev` launches cleanly and captured full read-only XML schemas & form contracts from live `https://192.168.1.1` (`docs/zte-protocol.md`).
-   - Implemented `src-tauri/src/{error,models,security}.rs`, `adapters/mod.rs`, and `adapters/zte_f670l/{auth,xml,mod}.rs` with 6 anonymized XML fixtures (`cargo check`, `cargo test` 29/29 passed, `cargo clippy --all-targets -- -D warnings` 0 warnings).
-2. **Build Phase 2 (Tauri IPC & Session Lifecycle):**
-   - Implement `src-tauri/src/commands.rs` (`connect_router`, `connect_saved_router`, `disconnect_router`, `get_saved_profile`, `clear_saved_profile`, `fetch_dashboard_state`, `update_wifi_network`, `reboot_router`) + local non-sensitive profile metadata store.
-   - Wire managed `AppState` and best-effort router logout on window close in `src-tauri/src/lib.rs`.
-   - Add typed TypeScript IPC layer in `src/types/router.ts` and `src/lib/tauri-api.ts`.
-3. **Verify Live:** Test end-to-end login, dashboard refresh, and clean logout via `pnpm.cmd tauri dev` against `https://192.168.1.1`.
+1. **Completed Phase 1 & Phase 2 (Rust Core + Tauri IPC Bridge):**
+   - Phase 1: Implemented `src-tauri/src/{error,models,security}.rs`, `adapters/mod.rs`, and `adapters/zte_f670l/{auth,xml,mod}.rs` + 6 anonymized XML fixtures.
+   - Phase 2: Implemented `src-tauri/src/{state,commands}.rs`, wired `AppState` + `RunEvent::Exit` best-effort logout in `src-tauri/src/lib.rs`, and added typed TypeScript IPC & validators (`src/types/router.ts`, `src/lib/tauri-api.ts`, `src/lib/validators.ts`). All 39 Rust tests, `clippy`, `oxlint`, `tailwind-lint`, `typecheck`, `format:check`, and `build` pass with 0 warnings.
+2. **Build Phase 3 (Desktop App Shell & Connect Flow):**
+   - Add needed shadcn/ui primitives (`table`, `tooltip`, `separator`, `alert`, `scroll-area`, `checkbox` if needed).
+   - Build lightweight Zustand session/dashboard store (`src/stores/router-store.ts`) and polling hook (`src/hooks/use-router-polling.ts`).
+   - Build **Connect Screen** (`src/features/connect/`) and **App Shell** (`src/components/layout/`), then wire into `src/App.tsx`.
+3. **Verify Live:** Test end-to-end login, saved-profile quick-connect, live dashboard sync, and clean logout against `https://192.168.1.1` via `pnpm.cmd tauri dev`.
