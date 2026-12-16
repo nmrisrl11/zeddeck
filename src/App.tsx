@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { AppShell } from "@/components/layout";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { APP_CONFIG } from "@/config/app";
 import { ConnectScreen } from "@/features/connect";
 import { useRouterPolling } from "@/hooks/use-router-polling";
 import { useUnknownDeviceAlerts } from "@/hooks/use-unknown-device-alerts";
@@ -10,13 +11,13 @@ import { useRouterStore } from "@/stores/router-store";
 
 function formatTrayStatusLabel(isConnected: boolean, totalDevices: number | null): string {
 	if (!isConnected) {
-		return "ZedDeck — Disconnected";
+		return `${APP_CONFIG.name} — Disconnected`;
 	}
 	if (totalDevices === null) {
-		return "ZedDeck — Connected";
+		return `${APP_CONFIG.name} — Connected`;
 	}
 	const unit = totalDevices === 1 ? "device" : "devices";
-	return `ZedDeck — Connected (${totalDevices} ${unit})`;
+	return `${APP_CONFIG.name} — Connected (${totalDevices} ${unit})`;
 }
 
 export default function App() {

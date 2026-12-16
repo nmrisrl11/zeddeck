@@ -5,6 +5,7 @@ import { ProjectLinks } from "@/components/project-links";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { APP_CONFIG } from "@/config/app";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { formatUptime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
@@ -89,7 +90,7 @@ export function RouterHardwareCard({ info, status }: RouterHardwareCardProps) {
 	const [isSerialVisible, setIsSerialVisible] = useState(false);
 	const { copiedKey, copy } = useCopyToClipboard();
 
-	const model = info?.model.trim() || "ZTE F670L";
+	const model = info?.model.trim() || APP_CONFIG.compatibility.defaultModel;
 	const gatewayUrl = info?.gatewayUrl.trim() || "";
 	const hardwareVersion = info?.hardwareVersion?.trim() || "—";
 	const firmwareVersion = info?.firmwareVersion?.trim() || "—";
@@ -207,7 +208,7 @@ export function RouterHardwareCard({ info, status }: RouterHardwareCardProps) {
 			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border bg-muted/25 px-5 py-3 text-xs text-muted-foreground">
 				<div className="flex min-w-0 items-center gap-2">
 					<ShieldCheckIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-					<span className="truncate">100% Local LAN · Direct HTTPS to gateway</span>
+					<span className="truncate">{APP_CONFIG.compatibility.localLanSummary}</span>
 				</div>
 				<ProjectLinks variant="inline" />
 			</div>

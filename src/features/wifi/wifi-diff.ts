@@ -6,8 +6,6 @@ import {
 } from "@/lib/validators";
 import type { WifiNetwork, WifiUpdatePayload } from "@/types/router";
 
-export { getUtf8ByteLength };
-
 export interface WifiDraft {
 	ssid: string;
 	password: string;

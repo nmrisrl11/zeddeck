@@ -1,3 +1,4 @@
+import { APP_CONFIG } from "@/config/app";
 import { getKeychainName } from "@/lib/platform";
 import type { RouterErrorCode, RouterErrorPayload } from "@/types/router";
 
@@ -121,8 +122,7 @@ const STATIC_ERROR_GUIDANCE: Readonly<
 	},
 	invalidGateway: {
 		title: "Invalid gateway address",
-		description:
-			"Enter a local private IPv4 address such as https://192.168.1.1. Public addresses and hostnames are blocked.",
+		description: `Enter a local private IPv4 address such as ${APP_CONFIG.defaults.gatewayUrl}. Public addresses and hostnames are blocked.`,
 	},
 	sessionExpired: {
 		title: "Router session expired",

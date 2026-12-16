@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { APP_CONFIG } from "@/config/app";
 import { useRouterStore } from "@/stores/router-store";
 
 function readNotificationPermission(): NotificationPermission | "unsupported" {
@@ -118,7 +119,7 @@ export function DesktopPreferencesCard() {
 								Minimize to System Tray
 							</Label>
 							<p id={trayDescId} className="text-xs leading-relaxed text-muted-foreground">
-								Closing the window hides ZedDeck to the system tray. Choosing{" "}
+								Closing the window hides {APP_CONFIG.name} to the system tray. Choosing{" "}
 								<span className="font-medium text-foreground">Quit</span> from the tray menu logs
 								out cleanly and exits.
 							</p>

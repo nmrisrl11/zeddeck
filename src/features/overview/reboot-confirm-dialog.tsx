@@ -11,6 +11,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { APP_CONFIG } from "@/config/app";
 import { getRouterErrorGuidance } from "@/lib/formatters";
 import { useRouterStore } from "@/stores/router-store";
 import type { RouterErrorPayload } from "@/types/router";
@@ -68,11 +69,11 @@ export function RebootConfirmDialog({ open, onOpenChange, gatewayHost }: RebootC
 						{gatewayHost ? (
 							<>
 								Rebooting <span className="font-mono text-foreground">{gatewayHost}</span> will
-								interrupt internet and Wi-Fi for all connected devices for 1–2 minutes. ZedDeck will
-								disconnect cleanly while your router restarts.
+								interrupt internet and Wi-Fi for all connected devices for 1–2 minutes.{" "}
+								{APP_CONFIG.name} will disconnect cleanly while your router restarts.
 							</>
 						) : (
-							"Internet and Wi-Fi will drop for all connected devices for 1–2 minutes. ZedDeck will disconnect cleanly while your router restarts."
+							`Internet and Wi-Fi will drop for all connected devices for 1–2 minutes. ${APP_CONFIG.name} will disconnect cleanly while your router restarts.`
 						)}
 					</DialogDescription>
 				</DialogHeader>

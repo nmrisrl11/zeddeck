@@ -11,7 +11,6 @@ export {
 	computeWifiChanges,
 	draftFromNetwork,
 	evaluateWifiDraft,
-	getUtf8ByteLength,
 	hasWifiChanges,
 	parseWifiApIndex,
 	partitionWifiNetworks,

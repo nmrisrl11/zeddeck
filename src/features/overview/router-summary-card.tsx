@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { APP_CONFIG } from "@/config/app";
 import { getWifiBandMeta } from "@/lib/device-display";
 import { formatGatewayHost, formatUptime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
@@ -42,7 +43,7 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 	const telemetryFields: TelemetryField[] = [
 		{
 			label: "Model",
-			value: info?.model || "ZTE F670L",
+			value: info?.model || APP_CONFIG.compatibility.defaultModel,
 		},
 		{
 			label: "Gateway",

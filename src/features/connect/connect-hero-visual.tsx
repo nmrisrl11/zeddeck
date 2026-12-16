@@ -1,5 +1,7 @@
 import { MonitorIcon, RouterIcon } from "lucide-react";
 
+import { APP_CONFIG } from "@/config/app";
+
 const TELEMETRY_CHIPS = ["HTTPS · LAN", "RFC1918", "Keychain", "0 Cloud"] as const;
 
 export interface ConnectHeroVisualProps {
@@ -7,7 +9,7 @@ export interface ConnectHeroVisualProps {
 }
 
 export function ConnectHeroVisual({ gatewayHost }: ConnectHeroVisualProps) {
-	const displayGateway = gatewayHost?.trim() || "192.168.1.1";
+	const displayGateway = gatewayHost?.trim() || APP_CONFIG.defaults.gatewayHost;
 
 	return (
 		<div
@@ -19,7 +21,7 @@ export function ConnectHeroVisual({ gatewayHost }: ConnectHeroVisualProps) {
 					<span className="size-1.5 shrink-0 rounded-full bg-status-online" />
 					<span>Local Link · Direct</span>
 				</span>
-				<span className="shrink-0">ZTE F670L</span>
+				<span className="shrink-0">{APP_CONFIG.compatibility.defaultModel}</span>
 			</div>
 
 			<div className="flex items-center justify-between gap-3 py-4">

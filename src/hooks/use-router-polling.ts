@@ -1,15 +1,16 @@
 import { useEffect } from "react";
 
+import { APP_CONFIG } from "@/config/app";
 import { useRouterStore } from "@/stores/router-store";
-
-const DEFAULT_POLL_INTERVAL_MS = 15_000;
 
 /**
  * Periodically refreshes router dashboard state while connected and
  * `autoRefresh` is enabled. Automatically pauses while the window/document is
  * hidden and cleans up timers on unmount or disconnect.
  */
-export function useRouterPolling(intervalMs: number = DEFAULT_POLL_INTERVAL_MS): void {
+export function useRouterPolling(
+	intervalMs: number = APP_CONFIG.desktop.autoRefreshIntervalMs,
+): void {
 	const isConnected = useRouterStore((state) => state.connection.status === "connected");
 	const autoRefresh = useRouterStore((state) => state.autoRefresh);
 	const refreshDashboard = useRouterStore((state) => state.refreshDashboard);

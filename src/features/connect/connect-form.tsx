@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { APP_CONFIG } from "@/config/app";
 import { getKeychainName } from "@/lib/platform";
 import {
 	MAX_GATEWAY_URL_LENGTH,
@@ -16,9 +17,6 @@ import {
 	validateUsername,
 } from "@/lib/validators";
 import type { ConnectRouterPayload } from "@/types/router";
-
-const DEFAULT_GATEWAY_URL = "https://192.168.1.1";
-const DEFAULT_USERNAME = "admin";
 
 interface ConnectFormProps {
 	defaultGatewayUrl?: string;
@@ -73,8 +71,8 @@ export function ConnectForm({
 
 	const id = useId();
 	const keychainName = getKeychainName();
-	const gateway = gatewayInput ?? defaultGatewayUrl ?? DEFAULT_GATEWAY_URL;
-	const username = usernameInput ?? defaultUsername ?? DEFAULT_USERNAME;
+	const gateway = gatewayInput ?? defaultGatewayUrl ?? APP_CONFIG.defaults.gatewayUrl;
+	const username = usernameInput ?? defaultUsername ?? APP_CONFIG.defaults.username;
 
 	const normalizedGateway = normalizeGatewayUrlInput(gateway);
 	const gatewayValidation = validateGatewayUrl(normalizedGateway);
@@ -150,7 +148,7 @@ export function ConnectForm({
 						stripControlChars(value).slice(0, MAX_GATEWAY_URL_LENGTH),
 					)}
 					onBlur={handleGatewayBlur}
-					placeholder={DEFAULT_GATEWAY_URL}
+					placeholder={APP_CONFIG.defaults.gatewayUrl}
 					autoComplete="url"
 					spellCheck={false}
 					disabled={disabled}
@@ -176,7 +174,7 @@ export function ConnectForm({
 						stripControlChars(value).slice(0, MAX_USERNAME_LENGTH),
 					)}
 					onBlur={handleUsernameBlur}
-					placeholder={DEFAULT_USERNAME}
+					placeholder={APP_CONFIG.defaults.username}
 					autoComplete="username"
 					spellCheck={false}
 					disabled={disabled}

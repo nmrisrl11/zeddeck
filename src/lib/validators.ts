@@ -1,3 +1,4 @@
+import { APP_CONFIG } from "@/config/app";
 import type {
 	AdminPasswordPayload,
 	ParentalControlPayload,
@@ -225,7 +226,7 @@ export function validateGatewayUrl(input: string): ValidationResult<string> {
 	} catch {
 		return {
 			valid: false,
-			error: "Enter a valid HTTP or HTTPS LAN IP address (e.g. https://192.168.1.1).",
+			error: `Enter a valid HTTP or HTTPS LAN IP address (e.g. ${APP_CONFIG.defaults.gatewayUrl}).`,
 		};
 	}
 

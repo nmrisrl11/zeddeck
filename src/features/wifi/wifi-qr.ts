@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 
+import { APP_CONFIG } from "@/config/app";
 import type { WifiBand, WifiNetwork } from "@/types/router";
 
 const WIFI_QR_ESCAPE_PATTERN = /([\\;,:"])/g;
@@ -40,7 +41,7 @@ export function buildWifiQrFilename(ssid: string, band: WifiBand): string {
 		.replace(/^-+|-+$/g, "")
 		.slice(0, 32);
 	const safeBand = band === "5G" ? "5GHz" : "2.4GHz";
-	return `zeddeck-wifi-${safeSsid || "network"}-${safeBand}.png`;
+	return `${APP_CONFIG.slug}-wifi-${safeSsid || "network"}-${safeBand}.png`;
 }
 
 export function useLocalWifiQrDataUrl(
