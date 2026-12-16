@@ -8,6 +8,7 @@ import {
 	QrCodeIcon,
 } from "lucide-react";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,16 +79,13 @@ export function WifiQrDialog({ open, onOpenChange, network }: WifiQrDialogProps)
 
 				<div className="space-y-4">
 					{missingSecuredPassword ? (
-						<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3.5 py-3 text-xs">
-							<AlertTriangleIcon
-								className="mt-0.5 size-4 shrink-0 text-status-warning"
-								aria-hidden="true"
-							/>
-							<p className="min-w-0 text-muted-foreground">
+						<Alert variant="caution">
+							<AlertTriangleIcon aria-hidden="true" />
+							<AlertDescription>
 								Your router did not expose the passphrase for this secured SSID. Save a passphrase
 								first to generate a scannable QR code.
-							</p>
-						</div>
+							</AlertDescription>
+						</Alert>
 					) : error ? (
 						<div
 							role="alert"

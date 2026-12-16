@@ -1,5 +1,6 @@
 import { AlertTriangleIcon, ShieldAlertIcon } from "lucide-react";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -42,17 +43,14 @@ export function WlanMacWhitelistDialog({
 					</DialogDescription>
 				</DialogHeader>
 
-				<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-2.5 text-xs">
-					<AlertTriangleIcon
-						className="mt-0.5 size-4 shrink-0 text-status-warning"
-						aria-hidden="true"
-					/>
-					<p className="min-w-0 wrap-anywhere text-muted-foreground">
+				<Alert variant="caution">
+					<AlertTriangleIcon aria-hidden="true" />
+					<AlertDescription className="wrap-anywhere">
 						{ruleCount === 0
 							? `There are currently 0 MAC rules on ${alias}. Enabling White List now will block all Wi-Fi clients on this SSID until you add their MAC addresses or connect via Ethernet.`
 							: `${formatCount(ruleCount)} ${ruleCount === 1 ? "MAC rule is" : "MAC rules are"} currently listed for ${alias}. Make sure your own computer is either listed or connected via Ethernet.`}
-					</p>
-				</div>
+					</AlertDescription>
+				</Alert>
 
 				<DialogFooter>
 					<Button type="button" variant="outline" onClick={onCancel}>

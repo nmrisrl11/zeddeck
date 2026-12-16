@@ -102,16 +102,15 @@ export function WifiRadioConfirmDialog({
 						</div>
 					) : null}
 
-					<div className="flex items-start gap-2.5 rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2.5 text-xs">
-						<AlertTriangleIcon
-							className="mt-0.5 size-4 shrink-0 text-destructive-text"
-							aria-hidden="true"
-						/>
-						<p className="min-w-0 text-muted-foreground">
-							All devices connected on this frequency band will disconnect immediately. If this
-							computer is connected over {bandMeta?.label ?? "this band"}, switch to Ethernet or the
-							other band before disabling it.
-						</p>
+					<div className="border-t border-border/70 pt-3">
+						<Alert variant="caution-destructive">
+							<AlertTriangleIcon aria-hidden="true" />
+							<AlertDescription>
+								All devices connected on this frequency band will disconnect immediately. If this
+								computer is connected over {bandMeta?.label ?? "this band"}, switch to Ethernet or
+								the other band before disabling it.
+							</AlertDescription>
+						</Alert>
 					</div>
 
 					{errorGuidance ? (

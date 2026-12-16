@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { AlertTriangleIcon, InfoIcon, PowerIcon } from "lucide-react";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { APP_CONFIG } from "@/config/app";
 import { RebootConfirmDialog } from "@/features/overview";
 
 export interface PowerActionsCardProps {
@@ -29,16 +31,13 @@ export function PowerActionsCard({ gatewayHost }: PowerActionsCardProps) {
 
 				<CardContent className="flex flex-1 flex-col justify-between gap-4 px-5 pb-5">
 					<div className="space-y-3">
-						<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 p-3.5">
-							<AlertTriangleIcon
-								className="mt-0.5 size-4 shrink-0 text-status-warning"
-								aria-hidden="true"
-							/>
-							<p className="text-xs leading-relaxed text-foreground">
-								Rebooting interrupts Wi-Fi and internet for all connected devices for 1–2 minutes.
-								ZedDeck will disconnect cleanly while your router restarts.
-							</p>
-						</div>
+						<Alert variant="caution" className="px-3.5 py-2.5">
+							<AlertTriangleIcon aria-hidden="true" />
+							<AlertDescription>
+								Rebooting interrupts Wi-Fi and internet for all connected devices for 1–2 minutes.{" "}
+								{APP_CONFIG.name} will disconnect cleanly while your router restarts.
+							</AlertDescription>
+						</Alert>
 
 						<div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/35 p-3.5">
 							<InfoIcon
@@ -48,7 +47,7 @@ export function PowerActionsCard({ gatewayHost }: PowerActionsCardProps) {
 							<p className="text-xs leading-relaxed text-muted-foreground">
 								ISP-managed standard{" "}
 								<code className="rounded bg-card px-1 py-0.5 font-mono text-xs text-foreground">
-									admin
+									{APP_CONFIG.defaults.username}
 								</code>{" "}
 								accounts may restrict remote reboot. If the router declines this command, restart
 								the unit manually or sign in with an elevated administrator account.

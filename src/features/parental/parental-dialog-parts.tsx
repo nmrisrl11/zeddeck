@@ -6,6 +6,7 @@ import {
 	ShieldCheckIcon,
 } from "lucide-react";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ParentalFormDraft } from "@/features/parental/parental-rule-fields";
@@ -59,21 +60,23 @@ export function applyScheduleMode(
 
 export interface SelfBlockWarningProps {
 	description: string;
+	separated?: boolean;
 }
 
-export function SelfBlockWarning({ description }: SelfBlockWarningProps) {
-	return (
-		<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-2.5 text-xs">
-			<AlertTriangleIcon
-				className="mt-0.5 size-4 shrink-0 text-status-warning"
-				aria-hidden="true"
-			/>
-			<div className="min-w-0 space-y-0.5">
-				<p className="font-medium text-foreground">Avoid blocking your own computer</p>
-				<p className="text-muted-foreground">{description}</p>
-			</div>
-		</div>
+export function SelfBlockWarning({ description, separated = true }: SelfBlockWarningProps) {
+	const notice = (
+		<Alert variant="caution">
+			<AlertTriangleIcon aria-hidden="true" />
+			<AlertTitle>Avoid blocking your own computer</AlertTitle>
+			<AlertDescription>{description}</AlertDescription>
+		</Alert>
 	);
+
+	if (!separated) {
+		return notice;
+	}
+
+	return <div className="border-t border-border/70 pt-3">{notice}</div>;
 }
 
 export interface QuickDevicePickerProps {

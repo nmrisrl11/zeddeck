@@ -151,20 +151,15 @@ export function WifiConfirmDialog({
 						</ul>
 					) : null}
 
-					<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-2.5 text-xs">
-						<AlertTriangleIcon
-							className="mt-0.5 size-4 shrink-0 text-status-warning"
-							aria-hidden="true"
-						/>
-						<div className="min-w-0 space-y-0.5">
-							<p className="font-medium text-foreground">
-								Wireless clients will briefly disconnect
-							</p>
-							<p className="text-muted-foreground">
+					<div className="border-t border-border/70 pt-3">
+						<Alert variant="caution">
+							<AlertTriangleIcon aria-hidden="true" />
+							<AlertTitle>Wireless clients will briefly disconnect</AlertTitle>
+							<AlertDescription>
 								Devices connected to {bandMeta.longLabel} will drop while the router applies these
 								settings. Reconnect with the updated network details if needed.
-							</p>
-						</div>
+							</AlertDescription>
+						</Alert>
 					</div>
 
 					{errorGuidance ? (
