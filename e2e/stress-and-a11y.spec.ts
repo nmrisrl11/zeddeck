@@ -235,6 +235,9 @@ async function assertLayoutAndA11yInvariants(page: Page, screenLabel: string): P
 		const header = document.querySelector("header");
 		const headerOverflow = header ? header.scrollWidth > header.clientWidth + 1 : false;
 
+		const sidebar = document.querySelector("aside");
+		const sidebarOverflow = sidebar ? sidebar.scrollWidth > sidebar.clientWidth + 1 : false;
+
 		const scrollViewport = document.querySelector<HTMLElement>(
 			'[data-slot="scroll-area-viewport"]',
 		);
@@ -292,6 +295,7 @@ async function assertLayoutAndA11yInvariants(page: Page, screenLabel: string): P
 			scrollWidth: document.documentElement.scrollWidth,
 			innerWidth: window.innerWidth,
 			headerOverflow,
+			sidebarOverflow,
 			mainOverflow,
 			footerPinned,
 			h1Count: visibleHeadings.filter((level) => level === 1).length,
@@ -306,6 +310,7 @@ async function assertLayoutAndA11yInvariants(page: Page, screenLabel: string): P
 		`${screenLabel}: horizontal overflow (${result.scrollWidth}px > ${result.innerWidth}px)`,
 	).toBe(false);
 	expect(result.headerOverflow, `${screenLabel}: top header overflowed`).toBe(false);
+	expect(result.sidebarOverflow, `${screenLabel}: sidebar overflowed horizontally`).toBe(false);
 	expect(result.mainOverflow, `${screenLabel}: main container exceeded ScrollArea viewport`).toBe(
 		false,
 	);

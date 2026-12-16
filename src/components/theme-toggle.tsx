@@ -8,7 +8,7 @@ export interface ThemeToggleProps {
 	/**
 	 * - `"icon"`: compact icon-only toggle button (default; ideal for headers / login corner)
 	 * - `"button"`: quiet utility button with icon + mode label
-	 * - `"segmented"`: explicit Dark / Light segmented control (ideal for sidebar dock & System settings)
+	 * - `"segmented"`: explicit Dark / Light segmented control (ideal for top bar, login header & System settings)
 	 */
 	variant?: "icon" | "button" | "segmented";
 	size?: "sm" | "default";

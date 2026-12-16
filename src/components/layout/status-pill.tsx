@@ -23,10 +23,7 @@ export function StatusPill({ gatewayUrl, isRefreshing, hasError, className }: St
 		<div
 			role="status"
 			aria-live="polite"
-			className={cn(
-				"flex min-w-0 items-center justify-between gap-2 rounded-lg border border-sidebar-border bg-card/50 px-2.5 py-2 text-xs",
-				className,
-			)}
+			className={cn("flex min-w-0 items-center justify-between gap-2 text-xs", className)}
 		>
 			<span className="flex min-w-0 items-center gap-2">
 				<span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden="true" />

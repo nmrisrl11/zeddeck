@@ -4,6 +4,7 @@ import { ShieldCheckIcon } from "lucide-react";
 import { ZedDeckLogo } from "@/components/brand/zeddeck-logo";
 import { ProjectLinks } from "@/components/project-links";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { APP_CONFIG } from "@/config/app";
 import { ConnectErrorAlert } from "@/features/connect/connect-error-alert";
 import { ConnectForm } from "@/features/connect/connect-form";
 import { ConnectHeroVisual } from "@/features/connect/connect-hero-visual";
@@ -82,7 +83,7 @@ export function ConnectScreen() {
 		<div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
 			<main className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(360px,0.96fr)_minmax(0,1.04fr)]">
 				<section
-					aria-label="ZedDeck overview"
+					aria-label={`${APP_CONFIG.name} overview`}
 					className="relative hidden flex-col overflow-hidden border-r border-border bg-sidebar p-6 md:flex lg:p-10"
 				>
 					<div
@@ -99,10 +100,10 @@ export function ConnectScreen() {
 							<ZedDeckLogo size="md" />
 							<div className="min-w-0">
 								<p className="truncate text-base leading-tight font-semibold tracking-tight text-sidebar-foreground">
-									ZedDeck
+									{APP_CONFIG.name}
 								</p>
 								<p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-									Local Router Control Deck
+									{APP_CONFIG.subtitle}
 								</p>
 							</div>
 						</div>
@@ -110,11 +111,10 @@ export function ConnectScreen() {
 						<div className="my-auto space-y-5 py-4">
 							<div className="space-y-2">
 								<p className="text-xl leading-snug font-semibold tracking-tight text-sidebar-foreground lg:text-2xl">
-									Your router, without the 2008 web panel.
+									{APP_CONFIG.tagline}
 								</p>
 								<p className="text-xs leading-relaxed text-muted-foreground lg:text-sm">
-									Inspect connected devices, configure Wi-Fi networks, and manage access rules
-									directly over your local network.
+									{APP_CONFIG.description}
 								</p>
 							</div>
 
@@ -133,8 +133,8 @@ export function ConnectScreen() {
 						</div>
 
 						<div className="flex items-center justify-between gap-4 border-t border-border pt-3.5 font-mono text-xs text-muted-foreground">
-							<span className="truncate">Target · ZTE F670L</span>
-							<span className="shrink-0">Scope · RFC1918 LAN</span>
+							<span className="truncate">Target · {APP_CONFIG.compatibility.defaultModel}</span>
+							<span className="shrink-0">Scope · {APP_CONFIG.compatibility.networkScope}</span>
 						</div>
 					</div>
 				</section>
@@ -143,10 +143,12 @@ export function ConnectScreen() {
 					aria-label="Router authentication"
 					className="flex min-h-0 flex-col overflow-hidden bg-background"
 				>
-					<div className="flex shrink-0 items-center justify-between gap-3 px-6 pt-4 pb-2 md:justify-end">
+					<div className="flex h-14 shrink-0 items-center justify-between gap-3 px-6 md:justify-end">
 						<div className="flex items-center gap-2.5 md:hidden">
 							<ZedDeckLogo size="sm" />
-							<span className="text-sm font-semibold tracking-tight text-foreground">ZedDeck</span>
+							<span className="text-sm font-semibold tracking-tight text-foreground">
+								{APP_CONFIG.name}
+							</span>
 						</div>
 						<ThemeToggle variant="segmented" size="sm" />
 					</div>
@@ -158,7 +160,8 @@ export function ConnectScreen() {
 									Connect to your router
 								</h1>
 								<p className="text-sm text-muted-foreground">
-									ZedDeck talks directly to your local gateway. Credentials never leave this PC.
+									{APP_CONFIG.name} talks directly to your local gateway. Credentials never leave
+									this PC.
 								</p>
 							</div>
 
@@ -192,13 +195,11 @@ export function ConnectScreen() {
 			</main>
 
 			<footer className="flex shrink-0 items-center justify-between gap-4 border-t border-border bg-background/95 px-6 py-2 text-xs text-muted-foreground">
-				<p className="min-w-0 truncate">
-					Open-source local tool for ZTE F670L routers. Not affiliated with ZTE Corporation or PLDT.
-				</p>
+				<p className="min-w-0 truncate">{APP_CONFIG.compatibility.disclaimer}</p>
 				<div className="flex shrink-0 items-center gap-3">
 					<span className="hidden shrink-0 items-center gap-1.5 font-mono text-[11px] md:inline-flex">
 						<ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
-						<span>100% Local</span>
+						<span>{APP_CONFIG.compatibility.localOnlyLabel}</span>
 					</span>
 					<span className="hidden h-3 w-px bg-border md:block" aria-hidden="true" />
 					<ProjectLinks variant="footer" />

@@ -231,8 +231,28 @@ test.describe("Connect and Overview flows", () => {
 
 		await connectViaManualForm(page);
 		const sidebar = page.getByRole("complementary", { name: "Router navigation" });
+		const header = page.locator("header");
 		await expect(sidebar.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
-		await expect(page.locator("header").getByRole("status")).toHaveCount(0);
+		await expect(sidebar).toContainText(/Updated\s+/);
+		const autoSwitch = sidebar.getByRole("switch", { name: "Toggle automatic refresh" });
+		await expect(autoSwitch).toBeChecked();
+		const refreshButton = sidebar.getByRole("button", { name: "Refresh" });
+		await expect(refreshButton).toBeVisible();
+		await expect(sidebar.getByRole("group", { name: "Theme" })).toHaveCount(0);
+
+		await expect(header.getByRole("group", { name: "Theme" })).toBeVisible();
+		await expect(header.getByRole("status")).toHaveCount(0);
+		await expect(header.getByRole("switch", { name: "Toggle automatic refresh" })).toHaveCount(0);
+		await expect(header.getByRole("button", { name: "Refresh" })).toHaveCount(0);
+
+		const refreshCallsBefore = (await getInvocationsByCommand(page, "fetch_dashboard_state"))
+			.length;
+		await refreshButton.click();
+		await expect
+			.poll(async () => (await getInvocationsByCommand(page, "fetch_dashboard_state")).length)
+			.toBeGreaterThan(refreshCallsBefore);
+		await autoSwitch.click();
+		await expect(autoSwitch).not.toBeChecked();
 
 		// AppShell persistent footer preserves safe Open Source & Support links
 		const appFooter = page.locator("footer");
@@ -284,7 +304,7 @@ test.describe("Connect and Overview flows", () => {
 		expect(Math.abs(devicesFooterBox!.y + devicesFooterBox!.height - 800)).toBeLessThanOrEqual(2);
 	});
 
-	test("toggles Dark and Light themes across Login, Sidebar, and System and persists across reload", async ({
+	test("toggles Dark and Light themes across Login, TopBar, and System and persists across reload", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 1280, height: 800 });
@@ -311,24 +331,35 @@ test.describe("Connect and Overview flows", () => {
 		await page.reload();
 		await expect(page.locator("html")).toHaveClass(/\blight\b/);
 		await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-		await expect(
-			page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Light" }),
-		).toHaveAttribute("aria-pressed", "true");
-
-		// Connect and verify Sidebar theme toggle reflects Light and syncs with System Preferences
-		await connectViaManualForm(page);
-		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
-
-		const sidebarThemeGroup = page
-			.getByRole("complementary", { name: "Router navigation" })
-			.getByRole("group", { name: "Theme" });
-		await expect(sidebarThemeGroup.getByRole("button", { name: "Light" })).toHaveAttribute(
+		const reloadedLoginThemeGroup = page.getByRole("group", { name: "Theme" });
+		await expect(reloadedLoginThemeGroup.getByRole("button", { name: "Light" })).toHaveAttribute(
 			"aria-pressed",
 			"true",
 		);
+		const loginThemeBox = await reloadedLoginThemeGroup.boundingBox();
+		expect(loginThemeBox).not.toBeNull();
 
-		// Switch back to Dark from Sidebar
-		await sidebarThemeGroup.getByRole("button", { name: "Dark" }).click();
+		// Connect and verify TopBar theme toggle stays anchored top-right, reflects Light, and syncs with System Preferences
+		await connectViaManualForm(page);
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		const sidebar = page.getByRole("complementary", { name: "Router navigation" });
+		await expect(sidebar.getByRole("group", { name: "Theme" })).toHaveCount(0);
+
+		const topBarThemeGroup = page.locator("header").getByRole("group", { name: "Theme" });
+		await expect(topBarThemeGroup.getByRole("button", { name: "Light" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		const topBarThemeBox = await topBarThemeGroup.boundingBox();
+		expect(topBarThemeBox).not.toBeNull();
+		expect(Math.abs(topBarThemeBox!.x - loginThemeBox!.x)).toBeLessThanOrEqual(2);
+		expect(Math.abs(topBarThemeBox!.y - loginThemeBox!.y)).toBeLessThanOrEqual(2);
+		expect(Math.abs(topBarThemeBox!.width - loginThemeBox!.width)).toBeLessThanOrEqual(2);
+		expect(Math.abs(topBarThemeBox!.height - loginThemeBox!.height)).toBeLessThanOrEqual(2);
+
+		// Switch back to Dark from TopBar
+		await topBarThemeGroup.getByRole("button", { name: "Dark" }).click();
 		await expect(page.locator("html")).toHaveClass(/\bdark\b/);
 		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
@@ -345,7 +376,7 @@ test.describe("Connect and Overview flows", () => {
 
 		await systemThemeGroup.getByRole("button", { name: "Light" }).click();
 		await expect(page.locator("html")).toHaveClass(/\blight\b/);
-		await expect(sidebarThemeGroup.getByRole("button", { name: "Light" })).toHaveAttribute(
+		await expect(topBarThemeGroup.getByRole("button", { name: "Light" })).toHaveAttribute(
 			"aria-pressed",
 			"true",
 		);

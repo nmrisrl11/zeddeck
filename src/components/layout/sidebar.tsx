@@ -10,9 +10,9 @@ import {
 } from "lucide-react";
 
 import { ZedDeckLogo } from "@/components/brand/zeddeck-logo";
-import { StatusPill } from "@/components/layout/status-pill";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { GatewaySyncDock } from "@/components/layout/gateway-sync-dock";
 import { Button } from "@/components/ui/button";
+import { APP_CONFIG } from "@/config/app";
 import { formatCount } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { type NavView, useRouterStore } from "@/stores/router-store";
@@ -58,8 +58,6 @@ export function Sidebar() {
 	const activeView = useRouterStore((state) => state.activeView);
 	const setActiveView = useRouterStore((state) => state.setActiveView);
 	const disconnect = useRouterStore((state) => state.disconnect);
-	const isRefreshing = useRouterStore((state) => state.isRefreshing);
-	const hasRefreshError = useRouterStore((state) => state.refreshError !== null);
 	const model = useRouterStore((state) => {
 		if (state.dashboard?.info.model) {
 			return state.dashboard.info.model;
@@ -67,16 +65,7 @@ export function Sidebar() {
 		if (state.connection.status === "connected" && state.connection.info.model) {
 			return state.connection.info.model;
 		}
-		return "ZTE F670L";
-	});
-	const gatewayUrl = useRouterStore((state) => {
-		if (state.dashboard?.info.gatewayUrl) {
-			return state.dashboard.info.gatewayUrl;
-		}
-		if (state.connection.status === "connected") {
-			return state.connection.info.gatewayUrl;
-		}
-		return "";
+		return APP_CONFIG.compatibility.defaultModel;
 	});
 	const totalDevices = useRouterStore((state) => state.dashboard?.status.totalDevices ?? null);
 	const activeAccessRules = useRouterStore((state) => {
@@ -118,7 +107,7 @@ export function Sidebar() {
 				<ZedDeckLogo size="sm" />
 				<div className="min-w-0 flex-1">
 					<p className="truncate text-sm leading-tight font-semibold tracking-tight text-sidebar-foreground">
-						ZedDeck
+						{APP_CONFIG.name}
 					</p>
 					<p
 						title={model}
@@ -196,13 +185,7 @@ export function Sidebar() {
 			</nav>
 
 			<div className="shrink-0 space-y-2 border-t border-sidebar-border p-2.5">
-				<StatusPill
-					gatewayUrl={gatewayUrl}
-					isRefreshing={isRefreshing}
-					hasError={hasRefreshError}
-				/>
-
-				<ThemeToggle variant="segmented" size="sm" className="w-full" />
+				<GatewaySyncDock />
 
 				<Button
 					type="button"

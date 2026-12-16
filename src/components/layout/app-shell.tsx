@@ -6,6 +6,7 @@ import { ProjectLinks } from "@/components/project-links";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { APP_CONFIG } from "@/config/app";
 import { DevicesView } from "@/features/devices";
 import { OverviewView } from "@/features/overview";
 import { ParentalView } from "@/features/parental";
@@ -129,14 +130,11 @@ export function AppShell() {
 				</ScrollArea>
 
 				<footer className="flex shrink-0 items-center justify-between gap-4 border-t border-border bg-background/95 px-6 py-2 text-xs text-muted-foreground">
-					<p className="min-w-0 truncate">
-						Open-source local tool for ZTE F670L routers. Not affiliated with ZTE Corporation or
-						PLDT.
-					</p>
+					<p className="min-w-0 truncate">{APP_CONFIG.compatibility.disclaimer}</p>
 					<div className="flex shrink-0 items-center gap-3">
 						<span className="hidden shrink-0 items-center gap-1.5 font-mono text-[11px] lg:inline-flex">
 							<ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
-							<span>100% Local</span>
+							<span>{APP_CONFIG.compatibility.localOnlyLabel}</span>
 						</span>
 						<span className="hidden h-3 w-px bg-border lg:block" aria-hidden="true" />
 						<ProjectLinks variant="footer" />
