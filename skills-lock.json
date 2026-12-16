@@ -1,0 +1,68 @@
+{
+  "skills": {
+    "audit-privacy": {
+      "commit": "ed0eed27686b3eae7add6f4c14a1f9c29cec1d77",
+      "computedHash": "10ffbcb2dbb56c004165d91ff29099f7d7a20c9cb03bdefe0127839b7b9c0bff",
+      "skillPath": "skills/audit-privacy/SKILL.md",
+      "source": "nmrisrl11/nmrisrl-skills",
+      "sourceType": "github"
+    },
+    "break-ui": {
+      "commit": "8660acef2380863cd8a6f40febd208e4f396d0d2",
+      "computedHash": "4ce1a737ed6910504c4288d89229c1c55e2d14ee0928fa64f872bace1498a04f",
+      "skillPath": "skills/break-ui/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "emil-design-eng": {
+      "commit": "8660acef2380863cd8a6f40febd208e4f396d0d2",
+      "computedHash": "04a0079d8c7ffa2223872da7ec4422608ceefa5e07b714355ed9b7000c028b3d",
+      "skillPath": "skills/emil-design-eng/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "frontend-a11y": {
+      "commit": "bf100d562a6643406a67a0ec3c63a6b68058112f",
+      "computedHash": "a75b4ef44b6b14f0eef8e48238f6e8e15c44cf3d329bf517e6bbc471de74efd2",
+      "skillPath": "skills/frontend-a11y/SKILL.md",
+      "source": "affaan-m/ECC",
+      "sourceType": "github"
+    },
+    "load-project-context": {
+      "commit": "ed0eed27686b3eae7add6f4c14a1f9c29cec1d77",
+      "computedHash": "3456f02ba6967be7b90afd47ace1210540b67c2d5952c8636c904f6125a80677",
+      "skillPath": "skills/load-project-context/SKILL.md",
+      "source": "nmrisrl11/nmrisrl-skills",
+      "sourceType": "github"
+    },
+    "shadcn": {
+      "commit": "e6e247e855b0a72d056db5645541a39399ddf6da",
+      "computedHash": "837ecde5b9364a0fd9b8c422c00476e7b3e962d94d6380d6a203d5b6913463ed",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "shadcn-ui/ui",
+      "sourceType": "github"
+    },
+    "sync-and-push": {
+      "commit": "ed0eed27686b3eae7add6f4c14a1f9c29cec1d77",
+      "computedHash": "f31148598088f2f78515abed35f2ed8bda267a1434032904c974ee9cd5d0bc66",
+      "skillPath": "skills/sync-and-push/SKILL.md",
+      "source": "nmrisrl11/nmrisrl-skills",
+      "sourceType": "github"
+    },
+    "tauri-v2": {
+      "commit": "35e7f7deae689e12b94f9c242b8f59efe0f66476",
+      "computedHash": "785f2858f21d8d6757c136dded755da9ebb16d292391defcb7171e445c03e77d",
+      "skillPath": ".claude/skills/tauri-v2/SKILL.md",
+      "source": "nodnarbnitram/claude-code-extensions",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5b2570ca07db182833ba721f0f2c4482370a91a2d4b494050c3388fb8efe6a05",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
