@@ -21,8 +21,7 @@ pre-commit:
         - ".agents/**"
         - "pnpm-lock.yaml"
         - "skills-lock.json"
-        - "src-tauri/gen/**"
-        - "src-tauri/Cargo.lock"
+        - "src-tauri/**"
         - "*.local.*"
       run: pnpm exec oxfmt --check -- {staged_files}
 
