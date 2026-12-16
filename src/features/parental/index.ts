@@ -31,5 +31,27 @@ export { ParentalView } from "@/features/parental/parental-view";
 export {
 	QuickBlockDialog,
 	type QuickBlockDialogProps,
+	type QuickBlockMethod,
 	type QuickBlockTarget,
 } from "@/features/parental/quick-block-dialog";
+export { ScheduledBlockingPanel } from "@/features/parental/scheduled-blocking-panel";
+export {
+	WlanMacDeleteDialog,
+	type WlanMacDeleteDialogProps,
+} from "@/features/parental/wlan-mac-delete-dialog";
+export { WlanMacFilterPanel } from "@/features/parental/wlan-mac-filter-panel";
+export {
+	areWlanRulesEqual,
+	buildActiveWlanBanRulesByMac,
+	buildAllWlanRulesByMac,
+	buildPairedRuleName,
+	formatWlanFilterModeLabel,
+	inferRuleBand,
+	isDeviceBlockedByAny,
+	partitionWlanPolicies,
+	WLAN_MAC_MODE_OPTIONS,
+} from "@/features/parental/wlan-mac-helpers";
+export {
+	WlanMacRuleDialog,
+	type WlanMacRuleDialogProps,
+} from "@/features/parental/wlan-mac-rule-dialog";

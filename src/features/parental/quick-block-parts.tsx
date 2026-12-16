@@ -1,0 +1,95 @@
+import { ClockIcon, WifiOffIcon } from "lucide-react";
+
+import type { QuickBlockMethod, QuickBlockTarget } from "@/features/parental/quick-block-actions";
+import { cn } from "@/lib/utils";
+import type { WlanMacFilterPolicy } from "@/types/router";
+
+export interface QuickBlockMethodPickerProps {
+	method: QuickBlockMethod;
+	blacklistTargets: readonly WlanMacFilterPolicy[];
+	disabled: boolean;
+	onSelectMethod: (method: QuickBlockMethod) => void;
+}
+
+export function QuickBlockMethodPicker({
+	method,
+	blacklistTargets,
+	disabled,
+	onSelectMethod,
+}: QuickBlockMethodPickerProps) {
+	const canUseWlanBlacklist = blacklistTargets.length > 0;
+
+	return (
+		<div role="radiogroup" aria-label="Blocking method" className="space-y-2">
+			<button
+				type="button"
+				role="radio"
+				aria-checked={method === "wlan_blacklist"}
+				disabled={disabled || !canUseWlanBlacklist}
+				onClick={() => onSelectMethod("wlan_blacklist")}
+				className={cn(
+					"flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50",
+					method === "wlan_blacklist"
+						? "border-destructive/40 bg-destructive/10 text-foreground"
+						: "border-border bg-muted/25 text-muted-foreground hover:text-foreground",
+				)}
+			>
+				<WifiOffIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+				<div className="min-w-0 space-y-0.5">
+					<p className="text-xs font-semibold text-foreground">
+						Wi-Fi Blacklist (Immediate MAC Block)
+					</p>
+					<p className="text-xs text-muted-foreground">
+						{canUseWlanBlacklist
+							? `Blocks this MAC on ${blacklistTargets.map((p) => p.alias).join(" & ")} via WLAN Access Control.`
+							: "Unavailable while primary SSIDs use White List mode."}
+					</p>
+				</div>
+			</button>
+
+			<button
+				type="button"
+				role="radio"
+				aria-checked={method === "scheduled"}
+				disabled={disabled}
+				onClick={() => onSelectMethod("scheduled")}
+				className={cn(
+					"flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50",
+					method === "scheduled"
+						? "border-white/15 bg-muted text-foreground"
+						: "border-border bg-muted/25 text-muted-foreground hover:text-foreground",
+				)}
+			>
+				<ClockIcon className="mt-0.5 size-4 shrink-0 text-band-24g" aria-hidden="true" />
+				<div className="min-w-0 space-y-0.5">
+					<p className="text-xs font-semibold text-foreground">Scheduled Internet Block (24/7)</p>
+					<p className="text-xs text-muted-foreground">
+						Creates or re-enables a Parental Control rule covering both Wi-Fi and wired LAN.
+					</p>
+				</div>
+			</button>
+		</div>
+	);
+}
+
+export function ActiveBlocksSummary({ target }: { target: QuickBlockTarget }) {
+	return (
+		<div className="space-y-1.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-muted-foreground">
+			<p className="font-medium text-foreground">Active blocks to clear:</p>
+			{target.activeWlanBanRules.length > 0 ? (
+				<p>
+					• Wi-Fi Blacklist:{" "}
+					<span className="font-mono text-foreground">
+						{target.activeWlanBanRules.map((r) => r.ssidAlias || r.ssidId).join(", ")}
+					</span>
+				</p>
+			) : null}
+			{target.existingParentalRule?.enabled ? (
+				<p>
+					• Scheduled Block:{" "}
+					<span className="text-foreground">{target.existingParentalRule.name}</span>
+				</p>
+			) : null}
+		</div>
+	);
+}

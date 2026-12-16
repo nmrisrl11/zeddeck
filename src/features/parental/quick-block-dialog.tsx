@@ -14,68 +14,47 @@ import {
 } from "@/components/ui/dialog";
 import { SelfBlockWarning } from "@/features/parental/parental-dialog-parts";
 import {
-	ALL_DAYS_MASK,
-	ALWAYS_END_TIME,
-	ALWAYS_START_TIME,
-	buildDefaultRuleName,
-	toParentalControlPayload,
-} from "@/features/parental/parental-schedule";
+	executeQuickBlock,
+	getBlacklistTargetPolicies,
+	type QuickBlockExecutors,
+	type QuickBlockMethod,
+	type QuickBlockTarget,
+} from "@/features/parental/quick-block-actions";
+import { ActiveBlocksSummary, QuickBlockMethodPicker } from "@/features/parental/quick-block-parts";
 import { getDeviceInterfaceMeta } from "@/lib/device-display";
 import { getRouterErrorGuidance } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
-import { validateMacAddress } from "@/lib/validators";
-import type {
-	ConnectedDevice,
-	ParentalControlPayload,
-	ParentalControlRule,
-	RouterErrorPayload,
-} from "@/types/router";
+import type { RouterErrorPayload } from "@/types/router";
 
-export interface QuickBlockTarget {
-	device: ConnectedDevice;
-	nickname: string | undefined;
-	existingRule: ParentalControlRule | undefined;
-	mode: "block" | "unblock";
-}
+export type { QuickBlockMethod, QuickBlockTarget };
 
-export interface QuickBlockDialogProps {
+export interface QuickBlockDialogProps extends QuickBlockExecutors {
 	target: QuickBlockTarget | null;
 	onOpenChange: (open: boolean) => void;
-	onSaveRule: (payload: ParentalControlPayload) => Promise<RouterErrorPayload | null>;
 }
 
-function buildQuickBlockPayload(
-	target: QuickBlockTarget,
-): { ok: true; payload: ParentalControlPayload } | { ok: false; error: RouterErrorPayload } {
-	if (target.mode === "unblock" && target.existingRule) {
-		return { ok: true, payload: toParentalControlPayload(target.existingRule, { enabled: false }) };
-	}
-	if (target.existingRule) {
-		return { ok: true, payload: toParentalControlPayload(target.existingRule, { enabled: true }) };
-	}
+export function QuickBlockDialog({
+	target,
+	wlanPolicies,
+	wifiNetworks,
+	onOpenChange,
+	onSaveParentalRule,
+	onSaveWlanRule,
+	onDeleteWlanRule,
+	onSetWlanPolicy,
+}: QuickBlockDialogProps) {
+	const blacklistTargets = getBlacklistTargetPolicies(wlanPolicies, wifiNetworks);
+	const canUseWlanBlacklist = blacklistTargets.length > 0;
+	const defaultMethod: QuickBlockMethod =
+		target?.device.interface !== "lan" && canUseWlanBlacklist ? "wlan_blacklist" : "scheduled";
 
-	const macCheck = validateMacAddress(target.device.macAddress);
-	if (!macCheck.valid) {
-		return { ok: false, error: { code: "validationError", message: macCheck.error } };
-	}
-
-	return {
-		ok: true,
-		payload: {
-			id: null,
-			name: buildDefaultRuleName(target.device, target.nickname),
-			macAddress: macCheck.value,
-			enabled: true,
-			daysMask: ALL_DAYS_MASK,
-			startTime: ALWAYS_START_TIME,
-			endTime: ALWAYS_END_TIME,
-		},
-	};
-}
-
-export function QuickBlockDialog({ target, onOpenChange, onSaveRule }: QuickBlockDialogProps) {
+	const [methodOverride, setMethodOverride] = useState<QuickBlockMethod | null>(null);
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [error, setError] = useState<RouterErrorPayload | null>(null);
+
+	const chosenMethod = methodOverride ?? defaultMethod;
+	const effectiveMethod: QuickBlockMethod =
+		chosenMethod === "wlan_blacklist" && !canUseWlanBlacklist ? "scheduled" : chosenMethod;
 
 	const errorGuidance = error ? getRouterErrorGuidance(error) : null;
 	const isBlocking = target?.mode === "block";
@@ -83,37 +62,36 @@ export function QuickBlockDialog({ target, onOpenChange, onSaveRule }: QuickBloc
 		? target.nickname || target.device.hostname.trim() || "Unnamed device"
 		: "";
 	const interfaceMeta = target ? getDeviceInterfaceMeta(target.device.interface) : null;
-	const description = isBlocking
-		? target?.existingRule
-			? `Re-enabling "${target.existingRule.name}" will immediately block internet access for this MAC address.`
-			: "Creates an active 24/7 Access Control rule on the router to block internet access for this device."
-		: target?.existingRule
-			? `Disabling "${target.existingRule.name}" immediately restores internet access while keeping the rule saved.`
-			: "Restores internet access for this device on the router.";
 
 	function handleOpenChange(nextOpen: boolean) {
 		if (isSubmitting) return;
-		if (!nextOpen) setError(null);
+		if (!nextOpen) {
+			setError(null);
+			setMethodOverride(null);
+		}
 		onOpenChange(nextOpen);
 	}
 
 	async function handleConfirm() {
 		if (!target || isSubmitting) return;
-		const built = buildQuickBlockPayload(target);
-		if (!built.ok) {
-			setError(built.error);
-			return;
-		}
-
 		setIsSubmitting(true);
 		setError(null);
-		const saveError = await onSaveRule(built.payload);
-		if (saveError) {
-			setError(saveError);
+
+		const err = await executeQuickBlock(target, effectiveMethod, {
+			wlanPolicies,
+			wifiNetworks,
+			onSaveParentalRule,
+			onSaveWlanRule,
+			onDeleteWlanRule,
+			onSetWlanPolicy,
+		});
+		if (err) {
+			setError(err);
 			setIsSubmitting(false);
 			return;
 		}
 		setIsSubmitting(false);
+		setMethodOverride(null);
 		onOpenChange(false);
 	}
 
@@ -132,10 +110,12 @@ export function QuickBlockDialog({ target, onOpenChange, onSaveRule }: QuickBloc
 						) : (
 							<ShieldCheckIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
 						)}
-						<span>{isBlocking ? "Block Device Internet Access?" : "Unblock Device?"}</span>
+						<span>{isBlocking ? "Block Device Access?" : "Unblock Device?"}</span>
 					</DialogTitle>
 					<DialogDescription className="text-sm text-muted-foreground">
-						{description}
+						{isBlocking
+							? "Choose how the router should restrict this MAC address."
+							: "Removes active Wi-Fi Blacklist entries and disables any active scheduled block for this device."}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -162,7 +142,18 @@ export function QuickBlockDialog({ target, onOpenChange, onSaveRule }: QuickBloc
 						</div>
 
 						{isBlocking ? (
-							<SelfBlockWarning description="Confirm this MAC address belongs to the device you want to pause, not the PC you are currently using." />
+							<QuickBlockMethodPicker
+								method={effectiveMethod}
+								blacklistTargets={blacklistTargets}
+								disabled={isSubmitting}
+								onSelectMethod={setMethodOverride}
+							/>
+						) : (
+							<ActiveBlocksSummary target={target} />
+						)}
+
+						{isBlocking ? (
+							<SelfBlockWarning description="Confirm this MAC address belongs to the device you want to block, not the computer you are currently using." />
 						) : null}
 
 						{errorGuidance ? (

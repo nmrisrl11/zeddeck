@@ -6,102 +6,102 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DeviceRow } from "@/features/devices/device-row";
 import { type DeviceBandCounts, DevicesToolbar } from "@/features/devices/devices-toolbar";
-import { buildMacRuleMap, QuickBlockDialog, type QuickBlockTarget } from "@/features/parental";
+import {
+	buildActiveWlanBanRulesByMac,
+	buildAllWlanRulesByMac,
+	buildMacRuleMap,
+	isDeviceBlockedByAny,
+	QuickBlockDialog,
+	type QuickBlockTarget,
+} from "@/features/parental";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { getDeviceLabel, normalizeMac, useDeviceLabels } from "@/lib/device-labels";
 import { useRouterStore } from "@/stores/router-store";
-import type { ConnectedDevice, ParentalControlRule } from "@/types/router";
+import type {
+	ConnectedDevice,
+	ParentalControlRule,
+	WifiNetwork,
+	WlanMacFilterPolicy,
+	WlanMacFilterRule,
+} from "@/types/router";
 
 const EMPTY_DEVICES: readonly ConnectedDevice[] = [];
 const EMPTY_RULES: readonly ParentalControlRule[] = [];
+const EMPTY_WIFI: readonly WifiNetwork[] = [];
+const EMPTY_POLICIES: readonly WlanMacFilterPolicy[] = [];
+const EMPTY_WLAN_RULES: readonly WlanMacFilterRule[] = [];
+const TABLE_COLUMNS = ["Device", "Interface", "IP Address", "MAC Address"] as const;
 
-function formatDeviceCount(count: number): string {
-	return count === 1 ? "1 device" : `${count} devices`;
-}
+const formatDeviceCount = (count: number) => (count === 1 ? "1 device" : `${count} devices`);
 
 export function DevicesView() {
-	const devices = useRouterStore((state) => state.dashboard?.devices ?? EMPTY_DEVICES);
-	const parentalControls = useRouterStore(
-		(state) => state.dashboard?.parentalControls ?? EMPTY_RULES,
-	);
-	const saveParentalControl = useRouterStore((state) => state.saveParentalControl);
-	const deviceBandFilter = useRouterStore((state) => state.deviceBandFilter);
-	const setDeviceBandFilter = useRouterStore((state) => state.setDeviceBandFilter);
+	const devices = useRouterStore((s) => s.dashboard?.devices ?? EMPTY_DEVICES);
+	const wifiNetworks = useRouterStore((s) => s.dashboard?.wifi ?? EMPTY_WIFI);
+	const parentalControls = useRouterStore((s) => s.dashboard?.parentalControls ?? EMPTY_RULES);
+	const wlanMacFilter = useRouterStore((s) => s.wlanMacFilter);
+	const deviceBandFilter = useRouterStore((s) => s.deviceBandFilter);
+	const setDeviceBandFilter = useRouterStore((s) => s.setDeviceBandFilter);
+	const saveParentalControl = useRouterStore((s) => s.saveParentalControl);
+	const saveWlanMacFilterRule = useRouterStore((s) => s.saveWlanMacFilterRule);
+	const deleteWlanMacFilterRule = useRouterStore((s) => s.deleteWlanMacFilterRule);
+	const setWlanMacFilterPolicy = useRouterStore((s) => s.setWlanMacFilterPolicy);
 
 	const { labels, setLabel } = useDeviceLabels();
 	const { copiedKey, copy } = useCopyToClipboard();
-
 	const [searchQuery, setSearchQuery] = useState("");
 	const [blockTarget, setBlockTarget] = useState<QuickBlockTarget | null>(null);
-	const debouncedQuery = useDebouncedValue(searchQuery, 180);
-	const deferredQuery = useDeferredValue(debouncedQuery);
+	const deferredQuery = useDeferredValue(useDebouncedValue(searchQuery, 180));
 
 	const rulesByMac = useMemo(() => buildMacRuleMap(parentalControls), [parentalControls]);
+	const activeWlanBanByMac = useMemo(
+		() => buildActiveWlanBanRulesByMac(wlanMacFilter),
+		[wlanMacFilter],
+	);
+	const allWlanRulesByMac = useMemo(() => buildAllWlanRulesByMac(wlanMacFilter), [wlanMacFilter]);
 
 	const handleToggleBlock = useCallback(
-		(device: ConnectedDevice, rule: ParentalControlRule | undefined) => {
+		(
+			device: ConnectedDevice,
+			parentalRule: ParentalControlRule | undefined,
+			wlanBanRules: readonly WlanMacFilterRule[] | undefined,
+		) => {
+			const mac = normalizeMac(device.macAddress);
 			setBlockTarget({
 				device,
 				nickname: getDeviceLabel(labels, device.macAddress),
-				existingRule: rule,
-				mode: rule?.enabled ? "unblock" : "block",
+				existingParentalRule: parentalRule,
+				existingWlanRules: allWlanRulesByMac.get(mac) ?? EMPTY_WLAN_RULES,
+				activeWlanBanRules: wlanBanRules ?? EMPTY_WLAN_RULES,
+				mode: isDeviceBlockedByAny(parentalRule, wlanBanRules) ? "unblock" : "block",
 			});
 		},
-		[labels],
+		[labels, allWlanRulesByMac],
 	);
 
 	const bandCounts = useMemo<DeviceBandCounts>(() => {
-		let wifi5g = 0;
-		let wifi24g = 0;
-		let lan = 0;
-
-		for (const device of devices) {
-			if (device.interface === "wifi_5g") {
-				wifi5g += 1;
-			} else if (device.interface === "wifi_24g") {
-				wifi24g += 1;
-			} else {
-				lan += 1;
-			}
-		}
-
-		return {
-			all: devices.length,
-			wifi_5g: wifi5g,
-			wifi_24g: wifi24g,
-			lan,
-		};
+		const counts = { all: devices.length, wifi_5g: 0, wifi_24g: 0, lan: 0 };
+		for (const d of devices) counts[d.interface] += 1;
+		return counts;
 	}, [devices]);
 
 	const filteredDevices = useMemo(() => {
-		const normalizedQuery = deferredQuery.trim().toLowerCase();
-		const hasQuery = normalizedQuery.length > 0;
-
+		const q = deferredQuery.trim().toLowerCase();
 		return devices.filter((device) => {
-			if (deviceBandFilter !== "all" && device.interface !== deviceBandFilter) {
-				return false;
-			}
-			if (!hasQuery) {
-				return true;
-			}
-
+			if (deviceBandFilter !== "all" && device.interface !== deviceBandFilter) return false;
+			if (!q) return true;
 			const nickname = getDeviceLabel(labels, device.macAddress);
 			return (
-				(nickname !== undefined && nickname.toLowerCase().includes(normalizedQuery)) ||
-				device.hostname.toLowerCase().includes(normalizedQuery) ||
-				device.ipAddress.toLowerCase().includes(normalizedQuery) ||
-				device.macAddress.toLowerCase().includes(normalizedQuery)
+				(nickname !== undefined && nickname.toLowerCase().includes(q)) ||
+				device.hostname.toLowerCase().includes(q) ||
+				device.ipAddress.toLowerCase().includes(q) ||
+				device.macAddress.toLowerCase().includes(q)
 			);
 		});
 	}, [devices, deviceBandFilter, deferredQuery, labels]);
 
 	const hasActiveFilters = searchQuery.trim().length > 0 || deviceBandFilter !== "all";
-
-	function handleClearFilters() {
-		setSearchQuery("");
-		setDeviceBandFilter("all");
-	}
+	const hasDevices = devices.length > 0;
 
 	return (
 		<section aria-label="Connected devices" className="space-y-4">
@@ -113,31 +113,32 @@ export function DevicesView() {
 				counts={bandCounts}
 			/>
 
-			{devices.length === 0 ? (
-				<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center">
+			{filteredDevices.length === 0 ? (
+				<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
 					<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
-						<LaptopIcon className="size-5" aria-hidden="true" />
+						{hasDevices ? (
+							<SearchXIcon className="size-5" aria-hidden="true" />
+						) : (
+							<LaptopIcon className="size-5" aria-hidden="true" />
+						)}
 					</div>
-					<h2 className="text-sm font-semibold text-foreground">No connected devices</h2>
+					<h2 className="text-sm font-semibold text-foreground">
+						{hasDevices ? "No matching devices" : "No connected devices"}
+					</h2>
 					<p className="mt-1 max-w-sm text-xs text-muted-foreground">
-						Your router is not reporting any active Wi-Fi or wired LAN clients right now.
+						{hasDevices
+							? "No connected clients match your current search or band filter."
+							: "Your router is not reporting any active Wi-Fi or wired LAN clients right now."}
 					</p>
-				</Card>
-			) : filteredDevices.length === 0 ? (
-				<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center">
-					<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
-						<SearchXIcon className="size-5" aria-hidden="true" />
-					</div>
-					<h2 className="text-sm font-semibold text-foreground">No matching devices</h2>
-					<p className="mt-1 max-w-sm text-xs text-muted-foreground">
-						No connected clients match your current search or band filter.
-					</p>
-					{hasActiveFilters ? (
+					{hasDevices && hasActiveFilters ? (
 						<Button
 							type="button"
 							variant="outline"
 							size="sm"
-							onClick={handleClearFilters}
+							onClick={() => {
+								setSearchQuery("");
+								setDeviceBandFilter("all");
+							}}
 							className="mt-4 rounded-lg border-border"
 						>
 							Clear filters
@@ -145,44 +146,40 @@ export function DevicesView() {
 					) : null}
 				</Card>
 			) : (
-				<Card className="gap-0 overflow-hidden rounded-xl border-border bg-card py-0">
+				<Card className="gap-0 overflow-hidden rounded-xl border-border bg-card py-0 shadow-none">
 					<Table>
 						<TableHeader>
 							<TableRow className="border-border hover:bg-transparent">
-								<TableHead className="px-4 text-xs font-medium text-muted-foreground">
-									Device
-								</TableHead>
-								<TableHead className="px-4 text-xs font-medium text-muted-foreground">
-									Interface
-								</TableHead>
-								<TableHead className="px-4 text-xs font-medium text-muted-foreground">
-									IP Address
-								</TableHead>
-								<TableHead className="px-4 text-xs font-medium text-muted-foreground">
-									MAC Address
-								</TableHead>
+								{TABLE_COLUMNS.map((col) => (
+									<TableHead key={col} className="px-4 text-xs font-medium text-muted-foreground">
+										{col}
+									</TableHead>
+								))}
 								<TableHead className="px-4 text-right text-xs font-medium text-muted-foreground">
 									Access
 								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
-							{filteredDevices.map((device) => (
-								<DeviceRow
-									key={device.id}
-									device={device}
-									nickname={getDeviceLabel(labels, device.macAddress)}
-									parentalRule={rulesByMac.get(normalizeMac(device.macAddress))}
-									isIpCopied={copiedKey === `ip:${device.id}`}
-									isMacCopied={copiedKey === `mac:${device.id}`}
-									onSaveNickname={setLabel}
-									onCopy={copy}
-									onToggleBlock={handleToggleBlock}
-								/>
-							))}
+							{filteredDevices.map((device) => {
+								const normalized = normalizeMac(device.macAddress);
+								return (
+									<DeviceRow
+										key={device.id}
+										device={device}
+										nickname={getDeviceLabel(labels, device.macAddress)}
+										parentalRule={rulesByMac.get(normalized)}
+										wlanBanRules={activeWlanBanByMac.get(normalized)}
+										isIpCopied={copiedKey === `ip:${device.id}`}
+										isMacCopied={copiedKey === `mac:${device.id}`}
+										onSaveNickname={setLabel}
+										onCopy={copy}
+										onToggleBlock={handleToggleBlock}
+									/>
+								);
+							})}
 						</TableBody>
 					</Table>
-
 					<div
 						role="status"
 						aria-live="polite"
@@ -208,10 +205,13 @@ export function DevicesView() {
 
 			<QuickBlockDialog
 				target={blockTarget}
-				onOpenChange={(nextOpen) => {
-					if (!nextOpen) setBlockTarget(null);
-				}}
-				onSaveRule={saveParentalControl}
+				wlanPolicies={wlanMacFilter?.policies ?? EMPTY_POLICIES}
+				wifiNetworks={wifiNetworks}
+				onOpenChange={(nextOpen) => !nextOpen && setBlockTarget(null)}
+				onSaveParentalRule={saveParentalControl}
+				onSaveWlanRule={saveWlanMacFilterRule}
+				onDeleteWlanRule={deleteWlanMacFilterRule}
+				onSetWlanPolicy={setWlanMacFilterPolicy}
 			/>
 		</section>
 	);

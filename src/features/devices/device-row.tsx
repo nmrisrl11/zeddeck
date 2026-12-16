@@ -7,29 +7,32 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DeviceNicknameEditor } from "@/features/devices/device-nickname-editor";
 import { areParentalRulesEqual } from "@/features/parental/parental-schedule";
+import {
+	areWlanRulesEqual,
+	formatDeviceBlockTooltip,
+	isDeviceBlockedByAny,
+} from "@/features/parental/wlan-mac-helpers";
 import { formatSignalStrength, getDeviceInterfaceMeta } from "@/lib/device-display";
 import { cn } from "@/lib/utils";
-import type { ConnectedDevice, ParentalControlRule } from "@/types/router";
+import type { ConnectedDevice, ParentalControlRule, WlanMacFilterRule } from "@/types/router";
 
 export interface DeviceRowProps {
 	device: ConnectedDevice;
 	nickname: string | undefined;
 	parentalRule: ParentalControlRule | undefined;
+	wlanBanRules: readonly WlanMacFilterRule[] | undefined;
 	isIpCopied: boolean;
 	isMacCopied: boolean;
 	onSaveNickname: (macAddress: string, nextLabel: string) => void;
 	onCopy: (key: string, text: string) => Promise<boolean>;
-	onToggleBlock: (device: ConnectedDevice, rule: ParentalControlRule | undefined) => void;
+	onToggleBlock: (
+		d: ConnectedDevice,
+		p: ParentalControlRule | undefined,
+		w: readonly WlanMacFilterRule[] | undefined,
+	) => void;
 }
 
-function CopyableAddress({
-	value,
-	copyKey,
-	label,
-	isCopied,
-	toneClass,
-	onCopy,
-}: {
+function CopyableAddress(props: {
 	value: string;
 	copyKey: string;
 	label: "IP" | "MAC";
@@ -37,6 +40,7 @@ function CopyableAddress({
 	toneClass: string;
 	onCopy: (key: string, text: string) => Promise<boolean>;
 }) {
+	const { value, copyKey, label, isCopied, toneClass, onCopy } = props;
 	if (!value) {
 		return <span className={cn("font-mono text-xs tabular-nums sm:text-sm", toneClass)}>—</span>;
 	}
@@ -66,43 +70,47 @@ function CopyableAddress({
 	);
 }
 
-function areDeviceRowPropsEqual(prev: DeviceRowProps, next: DeviceRowProps): boolean {
+function areDeviceRowPropsEqual(a: DeviceRowProps, b: DeviceRowProps): boolean {
+	const p = a.device;
+	const n = b.device;
 	return (
-		prev.nickname === next.nickname &&
-		areParentalRulesEqual(prev.parentalRule, next.parentalRule) &&
-		prev.isIpCopied === next.isIpCopied &&
-		prev.isMacCopied === next.isMacCopied &&
-		prev.onSaveNickname === next.onSaveNickname &&
-		prev.onCopy === next.onCopy &&
-		prev.onToggleBlock === next.onToggleBlock &&
-		prev.device.id === next.device.id &&
-		prev.device.hostname === next.device.hostname &&
-		prev.device.ipAddress === next.device.ipAddress &&
-		prev.device.macAddress === next.device.macAddress &&
-		prev.device.interface === next.device.interface &&
-		prev.device.ssidName === next.device.ssidName &&
-		prev.device.lanPort === next.device.lanPort &&
-		prev.device.signalStrength === next.device.signalStrength
+		a.nickname === b.nickname &&
+		a.isIpCopied === b.isIpCopied &&
+		a.isMacCopied === b.isMacCopied &&
+		a.onSaveNickname === b.onSaveNickname &&
+		a.onCopy === b.onCopy &&
+		a.onToggleBlock === b.onToggleBlock &&
+		areParentalRulesEqual(a.parentalRule, b.parentalRule) &&
+		areWlanRulesEqual(a.wlanBanRules, b.wlanBanRules) &&
+		p.id === n.id &&
+		p.hostname === n.hostname &&
+		p.ipAddress === n.ipAddress &&
+		p.macAddress === n.macAddress &&
+		p.interface === n.interface &&
+		p.ssidName === n.ssidName &&
+		p.lanPort === n.lanPort &&
+		p.signalStrength === n.signalStrength
 	);
 }
 
-export const DeviceRow = memo(function DeviceRow({
-	device,
-	nickname,
-	parentalRule,
-	isIpCopied,
-	isMacCopied,
-	onSaveNickname,
-	onCopy,
-	onToggleBlock,
-}: DeviceRowProps) {
+export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
+	const {
+		device,
+		nickname,
+		parentalRule,
+		wlanBanRules,
+		isIpCopied,
+		isMacCopied,
+		onSaveNickname,
+		onCopy,
+		onToggleBlock,
+	} = props;
 	const interfaceMeta = getDeviceInterfaceMeta(device.interface);
 	const signal = formatSignalStrength(device.signalStrength);
-	const secondaryInterfaceLabel =
+	const subInterface =
 		device.interface === "lan" ? device.lanPort?.trim() : device.ssidName?.trim();
-	const isBlocked = Boolean(parentalRule?.enabled);
+	const isBlocked = isDeviceBlockedByAny(parentalRule, wlanBanRules);
 	const displayName = nickname || device.hostname.trim() || device.macAddress || "this device";
-	const hasMac = device.macAddress.trim().length > 0;
 
 	return (
 		<TableRow className="border-border hover:bg-muted/40">
@@ -114,7 +122,6 @@ export const DeviceRow = memo(function DeviceRow({
 					onSave={onSaveNickname}
 				/>
 			</TableCell>
-
 			<TableCell className="px-4 py-3">
 				<div className="flex min-w-0 items-center gap-2">
 					<Badge
@@ -126,12 +133,12 @@ export const DeviceRow = memo(function DeviceRow({
 					>
 						{interfaceMeta.label}
 					</Badge>
-					{secondaryInterfaceLabel ? (
+					{subInterface ? (
 						<span
 							className="max-w-36 truncate font-mono text-xs text-muted-foreground"
-							title={secondaryInterfaceLabel}
+							title={subInterface}
 						>
-							{secondaryInterfaceLabel}
+							{subInterface}
 						</span>
 					) : null}
 					{signal ? (
@@ -144,7 +151,6 @@ export const DeviceRow = memo(function DeviceRow({
 					) : null}
 				</div>
 			</TableCell>
-
 			<TableCell className="px-4 py-3">
 				<CopyableAddress
 					value={device.ipAddress}
@@ -155,7 +161,6 @@ export const DeviceRow = memo(function DeviceRow({
 					onCopy={onCopy}
 				/>
 			</TableCell>
-
 			<TableCell className="px-4 py-3">
 				<CopyableAddress
 					value={device.macAddress}
@@ -166,7 +171,6 @@ export const DeviceRow = memo(function DeviceRow({
 					onCopy={onCopy}
 				/>
 			</TableCell>
-
 			<TableCell className="px-4 py-3 text-right">
 				<div className="flex items-center justify-end gap-1.5">
 					{isBlocked ? (
@@ -178,19 +182,15 @@ export const DeviceRow = memo(function DeviceRow({
 							<span>Blocked</span>
 						</Badge>
 					) : null}
-					{hasMac ? (
+					{device.macAddress.trim() ? (
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button
 									type="button"
 									variant="outline"
 									size="xs"
-									aria-label={
-										isBlocked
-											? `Unblock internet access for ${displayName}`
-											: `Block internet access for ${displayName}`
-									}
-									onClick={() => onToggleBlock(device, parentalRule)}
+									aria-label={isBlocked ? `Unblock ${displayName}` : `Block ${displayName}`}
+									onClick={() => onToggleBlock(device, parentalRule, wlanBanRules)}
 									className={cn(
 										"shrink-0 border-border transition-colors duration-150",
 										isBlocked
@@ -207,7 +207,7 @@ export const DeviceRow = memo(function DeviceRow({
 								</Button>
 							</TooltipTrigger>
 							<TooltipContent side="top">
-								{isBlocked ? "Disable parental control rule" : "Block device internet access"}
+								{formatDeviceBlockTooltip(parentalRule, wlanBanRules)}
 							</TooltipContent>
 						</Tooltip>
 					) : null}
