@@ -1,4 +1,4 @@
-import { AlertCircleIcon, CableIcon, LaptopIcon, RouterIcon, WifiIcon, XIcon } from "lucide-react";
+import { AlertCircleIcon, XIcon } from "lucide-react";
 
 import { Sidebar } from "@/components/layout/sidebar";
 import { TopBar } from "@/components/layout/top-bar";
@@ -7,113 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { formatGatewayHost, formatUptime, getRouterErrorGuidance } from "@/lib/formatters";
+import { DevicesView } from "@/features/devices";
+import { OverviewView } from "@/features/overview";
+import { formatUptime, getRouterErrorGuidance } from "@/lib/formatters";
 import { useRouterStore } from "@/stores/router-store";
-import type { DashboardState } from "@/types/router";
-
-function OverviewWorkspace({ dashboard }: { dashboard: DashboardState | null }) {
-	const status = dashboard?.status ?? null;
-	const info = dashboard?.info ?? null;
-
-	const metrics = [
-		{
-			label: "Total Devices",
-			value: status ? String(status.totalDevices) : "—",
-			icon: LaptopIcon,
-			accentClass: "text-foreground",
-		},
-		{
-			label: "5 GHz Clients",
-			value: status ? String(status.wifi5gCount) : "—",
-			icon: WifiIcon,
-			accentClass: "text-band-5g",
-		},
-		{
-			label: "2.4 GHz Clients",
-			value: status ? String(status.wifi24gCount) : "—",
-			icon: WifiIcon,
-			accentClass: "text-band-24g",
-		},
-		{
-			label: "Wired LAN",
-			value: status ? String(status.lanCount) : "—",
-			icon: CableIcon,
-			accentClass: "text-band-lan",
-		},
-	];
-
-	return (
-		<div className="space-y-6">
-			<section
-				aria-label="Connected client summary"
-				className="grid grid-cols-2 gap-4 lg:grid-cols-4"
-			>
-				{metrics.map((metric) => {
-					const Icon = metric.icon;
-					return (
-						<Card key={metric.label} className="rounded-xl border-border bg-card py-4">
-							<CardContent className="space-y-2 px-4">
-								<div className="flex items-center justify-between">
-									<span className="text-xs font-medium text-muted-foreground">{metric.label}</span>
-									<Icon className={`size-4 ${metric.accentClass}`} aria-hidden="true" />
-								</div>
-								<p className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-									{metric.value}
-								</p>
-							</CardContent>
-						</Card>
-					);
-				})}
-			</section>
-
-			<Card className="rounded-xl border-border bg-card">
-				<CardHeader>
-					<CardTitle className="flex items-center gap-2 text-sm font-semibold">
-						<RouterIcon className="size-4 text-primary" aria-hidden="true" />
-						<span>Router Summary</span>
-					</CardTitle>
-					<CardDescription>
-						Live hardware and session telemetry from your local gateway.
-					</CardDescription>
-				</CardHeader>
-				<CardContent>
-					<dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
-						<div className="space-y-1">
-							<dt className="text-xs text-muted-foreground">Model</dt>
-							<dd className="font-mono text-foreground">{info?.model || "ZTE F670L"}</dd>
-						</div>
-						<div className="space-y-1">
-							<dt className="text-xs text-muted-foreground">Gateway</dt>
-							<dd className="font-mono text-foreground tabular-nums">
-								{info ? formatGatewayHost(info.gatewayUrl) : "—"}
-							</dd>
-						</div>
-						<div className="space-y-1">
-							<dt className="text-xs text-muted-foreground">Uptime</dt>
-							<dd className="font-mono text-foreground tabular-nums">
-								{formatUptime(status?.uptimeSeconds)}
-							</dd>
-						</div>
-						<div className="space-y-1">
-							<dt className="text-xs text-muted-foreground">Firmware</dt>
-							<dd className="truncate font-mono text-foreground">{info?.firmwareVersion ?? "—"}</dd>
-						</div>
-						<div className="space-y-1">
-							<dt className="text-xs text-muted-foreground">Hardware</dt>
-							<dd className="truncate font-mono text-foreground">{info?.hardwareVersion ?? "—"}</dd>
-						</div>
-						<div className="space-y-1">
-							<dt className="text-xs text-muted-foreground">Active Wi-Fi SSIDs</dt>
-							<dd className="font-mono text-foreground tabular-nums">
-								{dashboard ? dashboard.wifi.filter((net) => net.enabled).length : "—"}
-							</dd>
-						</div>
-					</dl>
-				</CardContent>
-			</Card>
-		</div>
-	);
-}
 
 function PreviewWorkspace({
 	title,
@@ -196,21 +93,9 @@ export function AppShell() {
 							</Alert>
 						) : null}
 
-						{activeView === "overview" ? <OverviewWorkspace dashboard={dashboard} /> : null}
+						{activeView === "overview" ? <OverviewView /> : null}
 
-						{activeView === "devices" ? (
-							<PreviewWorkspace
-								title="Connected Devices"
-								description="Live client counts reported by your ZTE F670L router."
-								phaseNote="Full searchable device table, band filter pills, copy actions, and local MAC nicknames arrive in Phase 4."
-								stats={[
-									{ label: "Total Clients", value: String(dashboard?.devices.length ?? 0) },
-									{ label: "5 GHz Wi-Fi", value: String(dashboard?.status.wifi5gCount ?? 0) },
-									{ label: "2.4 GHz Wi-Fi", value: String(dashboard?.status.wifi24gCount ?? 0) },
-									{ label: "Wired LAN", value: String(dashboard?.status.lanCount ?? 0) },
-								]}
-							/>
-						) : null}
+						{activeView === "devices" ? <DevicesView /> : null}
 
 						{activeView === "wifi" ? (
 							<PreviewWorkspace
