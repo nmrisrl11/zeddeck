@@ -32,7 +32,7 @@ export function WlanMacWhitelistDialog({
 			<DialogContent className="rounded-xl border-border bg-card sm:max-w-md">
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold wrap-anywhere text-foreground">
-						<ShieldAlertIcon className="size-4 shrink-0 text-band-24g" aria-hidden="true" />
+						<ShieldAlertIcon className="size-4 shrink-0 text-status-warning" aria-hidden="true" />
 						<span>Switch {alias} to White List?</span>
 					</DialogTitle>
 					<DialogDescription className="text-sm text-muted-foreground">
@@ -42,8 +42,11 @@ export function WlanMacWhitelistDialog({
 					</DialogDescription>
 				</DialogHeader>
 
-				<div className="flex items-start gap-2.5 rounded-lg border border-band-24g/30 bg-band-24g/10 px-3 py-2.5 text-xs">
-					<AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-band-24g" aria-hidden="true" />
+				<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-2.5 text-xs">
+					<AlertTriangleIcon
+						className="mt-0.5 size-4 shrink-0 text-status-warning"
+						aria-hidden="true"
+					/>
 					<p className="min-w-0 wrap-anywhere text-muted-foreground">
 						{ruleCount === 0
 							? `There are currently 0 MAC rules on ${alias}. Enabling White List now will block all Wi-Fi clients on this SSID until you add their MAC addresses or connect via Ethernet.`
@@ -52,20 +55,10 @@ export function WlanMacWhitelistDialog({
 				</div>
 
 				<DialogFooter>
-					<Button
-						type="button"
-						variant="outline"
-						onClick={onCancel}
-						className="transition-colors duration-150"
-					>
+					<Button type="button" variant="outline" onClick={onCancel}>
 						Cancel
 					</Button>
-					<Button
-						type="button"
-						variant="destructive"
-						onClick={onConfirm}
-						className="transition-colors duration-150"
-					>
+					<Button type="button" variant="destructive" onClick={onConfirm}>
 						Switch to White List
 					</Button>
 				</DialogFooter>

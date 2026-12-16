@@ -70,8 +70,8 @@ export const ParentalRuleRow = memo(function ParentalRuleRow({
 						</p>
 						{rule.action !== "block_internet" ? (
 							<Badge
-								variant="outline"
-								className="max-w-28 min-w-0 shrink-0 justify-start rounded-md border-border bg-muted/60 font-mono text-[11px] text-muted-foreground"
+								variant="secondary"
+								className="max-w-28 min-w-0 shrink-0 justify-start font-mono text-[11px]"
 								title={formatRuleActionLabel(rule.action)}
 							>
 								<span className="truncate">{formatRuleActionLabel(rule.action)}</span>
@@ -105,10 +105,10 @@ export const ParentalRuleRow = memo(function ParentalRuleRow({
 									size="icon-xs"
 									aria-label={`Copy MAC address ${rule.macAddress}`}
 									onClick={() => void onCopyMac(copyKey, rule.macAddress)}
-									className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+									className="shrink-0"
 								>
 									{isMacCopied ? (
-										<CheckIcon className="size-3.5 text-primary" aria-hidden="true" />
+										<CheckIcon className="size-3.5 text-status-online" aria-hidden="true" />
 									) : (
 										<CopyIcon className="size-3.5" aria-hidden="true" />
 									)}
@@ -152,7 +152,7 @@ export const ParentalRuleRow = memo(function ParentalRuleRow({
 								disabled={isToggling}
 								aria-label={`Edit rule ${ruleDisplayName}`}
 								onClick={() => onEdit(rule)}
-								className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+								className="shrink-0"
 							>
 								<PencilIcon className="size-3.5" aria-hidden="true" />
 							</Button>
@@ -169,7 +169,7 @@ export const ParentalRuleRow = memo(function ParentalRuleRow({
 								disabled={isToggling}
 								aria-label={`Delete rule ${ruleDisplayName}`}
 								onClick={() => onRequestDelete(rule)}
-								className="shrink-0 text-muted-foreground transition-colors duration-150 hover:bg-destructive/15 hover:text-destructive"
+								className="shrink-0 hover:bg-destructive/10 hover:text-destructive-text"
 							>
 								<Trash2Icon className="size-3.5" aria-hidden="true" />
 							</Button>

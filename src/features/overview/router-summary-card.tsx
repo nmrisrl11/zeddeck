@@ -3,10 +3,11 @@ import { ArrowRightIcon, EyeOffIcon, RouterIcon, WifiIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getDeviceInterfaceMeta } from "@/lib/device-display";
+import { Progress } from "@/components/ui/progress";
+import { getWifiBandMeta } from "@/lib/device-display";
 import { formatGatewayHost, formatUptime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
-import type { DashboardState, WifiNetwork } from "@/types/router";
+import type { DashboardState } from "@/types/router";
 
 export interface RouterSummaryCardProps {
 	dashboard: DashboardState | null;
@@ -17,20 +18,26 @@ interface TelemetryField {
 	readonly label: string;
 	readonly value: string;
 	readonly tabular?: boolean;
+	readonly fullWidth?: boolean;
 }
 
-function getWifiBandBadgeMeta(network: WifiNetwork) {
-	return getDeviceInterfaceMeta(network.band === "5G" ? "wifi_5g" : "wifi_24g");
+interface ResourceMeter {
+	readonly label: string;
+	readonly percent: number;
 }
 
-function formatPercent(value: number): string {
-	return `${Math.round(value)}%`;
+function clampPercent(value: number): number {
+	if (!Number.isFinite(value)) return 0;
+	return Math.max(0, Math.min(100, Math.round(value)));
 }
 
 export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardProps) {
 	const info = dashboard?.info ?? null;
 	const status = dashboard?.status ?? null;
 	const activeWifi = dashboard ? dashboard.wifi.filter((network) => network.enabled) : [];
+
+	const hasFirmware = Boolean(info?.firmwareVersion);
+	const hasHardware = Boolean(info?.hardwareVersion);
 
 	const telemetryFields: TelemetryField[] = [
 		{
@@ -49,33 +56,32 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 		},
 	];
 
-	if (info?.firmwareVersion) {
-		telemetryFields.push({
-			label: "Firmware",
-			value: info.firmwareVersion,
-		});
-	}
-
-	if (info?.hardwareVersion) {
+	if (hasHardware && info?.hardwareVersion) {
 		telemetryFields.push({
 			label: "Hardware",
 			value: info.hardwareVersion,
 		});
 	}
 
-	if (status?.cpuUsagePercent != null) {
+	if (hasFirmware && info?.firmwareVersion) {
 		telemetryFields.push({
-			label: "CPU Usage",
-			value: formatPercent(status.cpuUsagePercent),
-			tabular: true,
+			label: "Firmware",
+			value: info.firmwareVersion,
+			fullWidth: hasHardware,
 		});
 	}
 
+	const resourceMeters: ResourceMeter[] = [];
+	if (status?.cpuUsagePercent != null) {
+		resourceMeters.push({
+			label: "CPU Usage",
+			percent: clampPercent(status.cpuUsagePercent),
+		});
+	}
 	if (status?.memoryUsagePercent != null) {
-		telemetryFields.push({
+		resourceMeters.push({
 			label: "Memory Usage",
-			value: formatPercent(status.memoryUsagePercent),
-			tabular: true,
+			percent: clampPercent(status.memoryUsagePercent),
 		});
 	}
 
@@ -86,7 +92,7 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 					<CardHeader className="gap-1 p-0">
 						<CardTitle>
 							<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
-								<RouterIcon className="size-4 text-primary" aria-hidden="true" />
+								<RouterIcon className="size-4 text-muted-foreground" aria-hidden="true" />
 								<span>Router Info</span>
 							</h2>
 						</CardTitle>
@@ -95,10 +101,13 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 						</CardDescription>
 					</CardHeader>
 
-					<CardContent className="p-0">
+					<CardContent className="space-y-4 p-0">
 						<dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
 							{telemetryFields.map((field) => (
-								<div key={field.label} className="min-w-0 space-y-0.5">
+								<div
+									key={field.label}
+									className={cn("min-w-0 space-y-0.5", field.fullWidth && "col-span-2")}
+								>
 									<dt className="text-xs text-muted-foreground">{field.label}</dt>
 									<dd
 										title={field.value}
@@ -112,6 +121,26 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 								</div>
 							))}
 						</dl>
+
+						{resourceMeters.length > 0 ? (
+							<div className="grid grid-cols-2 gap-4 border-t border-border pt-3.5">
+								{resourceMeters.map((meter) => (
+									<div key={meter.label} className="min-w-0 space-y-1.5">
+										<div className="flex items-center justify-between gap-2 text-xs">
+											<span className="truncate text-muted-foreground">{meter.label}</span>
+											<span className="shrink-0 font-mono font-medium text-foreground tabular-nums">
+												{meter.percent}%
+											</span>
+										</div>
+										<Progress
+											value={meter.percent}
+											aria-label={`${meter.label}: ${meter.percent}%`}
+											indicatorClassName="bg-foreground/65"
+										/>
+									</div>
+								))}
+							</div>
+						) : null}
 					</CardContent>
 				</div>
 
@@ -119,7 +148,7 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 					<div className="flex items-start justify-between gap-3">
 						<div className="space-y-1">
 							<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
-								<WifiIcon className="size-4 text-band-5g" aria-hidden="true" />
+								<WifiIcon className="size-4 text-muted-foreground" aria-hidden="true" />
 								<span>Active Wireless</span>
 							</h2>
 							<p className="text-xs text-muted-foreground">
@@ -132,7 +161,7 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 							variant="ghost"
 							size="xs"
 							onClick={onOpenWifi}
-							className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+							className="shrink-0"
 						>
 							<span>Wi-Fi</span>
 							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
@@ -142,42 +171,39 @@ export function RouterSummaryCard({ dashboard, onOpenWifi }: RouterSummaryCardPr
 					{dashboard === null ? (
 						<p className="text-xs text-muted-foreground">Loading wireless networks…</p>
 					) : activeWifi.length === 0 ? (
-						<div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+						<div className="rounded-lg border border-border bg-muted/35 px-3 py-2.5 text-xs text-muted-foreground">
 							No active Wi-Fi SSIDs detected.
 						</div>
 					) : (
 						<ul className="space-y-2" aria-label="Active wireless networks">
 							{activeWifi.map((network) => {
-								const meta = getWifiBandBadgeMeta(network);
+								const meta = getWifiBandMeta(network.band);
 								const ssidLabel = network.ssid || "Unnamed SSID";
 								return (
 									<li
 										key={network.id}
-										className="flex min-w-0 items-center justify-between gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2"
+										className="flex min-w-0 items-center justify-between gap-2.5 rounded-lg border border-border bg-muted/35 px-3 py-2.5"
 									>
 										<div className="flex min-w-0 items-center gap-2.5">
 											<Badge
 												variant="outline"
-												className={cn("shrink-0 rounded-md font-mono text-xs", meta.badgeClass)}
+												className={cn("shrink-0 font-mono text-[11px]", meta.badgeClass)}
 											>
 												{meta.label}
 											</Badge>
 											<span
 												title={ssidLabel}
-												className="min-w-0 truncate font-mono text-sm text-foreground"
+												className="min-w-0 truncate font-mono text-sm font-medium text-foreground"
 											>
 												{ssidLabel}
 											</span>
 										</div>
 
 										{network.hidden ? (
-											<Badge
-												variant="secondary"
-												className="shrink-0 gap-1 rounded-md text-xs text-muted-foreground"
-											>
+											<span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
 												<EyeOffIcon className="size-3" aria-hidden="true" />
 												<span>Hidden</span>
-											</Badge>
+											</span>
 										) : null}
 									</li>
 								);

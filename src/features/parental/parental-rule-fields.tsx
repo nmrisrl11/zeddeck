@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { ClockIcon, ShieldBanIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -8,13 +8,23 @@ import {
 	ALL_DAYS_MASK,
 	ALWAYS_END_TIME,
 	ALWAYS_START_TIME,
-	countUtf8Bytes,
 	formatRuleSchedule,
-	MAX_RULE_NAME_BYTES,
 } from "@/features/parental/parental-schedule";
 import type { ScheduleMode } from "@/features/parental/parental-schedule-fields";
 import { cn } from "@/lib/utils";
-import { validateMacAddress, validateParentalControlPayload } from "@/lib/validators";
+import {
+	clampUtf8Bytes,
+	countMacHexChars,
+	formatMacAddressInput,
+	getUtf8ByteLength,
+	MAX_MAC_FORMATTED_LENGTH,
+	MAX_MAC_HEX_LENGTH,
+	MAX_RULE_NAME_BYTES,
+	stripControlChars,
+	validateMacAddress,
+	validateParentalControlPayload,
+	validateRuleName,
+} from "@/lib/validators";
 import type { ParentalControlPayload, ParentalControlRule } from "@/types/router";
 
 export interface ParentalFormErrors {
@@ -38,11 +48,9 @@ export function validateParentalFormDraft(
 	draft: ParentalFormDraft,
 ): { valid: true; payload: ParentalControlPayload } | { valid: false; errors: ParentalFormErrors } {
 	const errors: ParentalFormErrors = {};
-	const trimmedName = draft.name.trim();
-	if (trimmedName.length === 0) {
-		errors.name = "Rule name cannot be empty.";
-	} else if (countUtf8Bytes(trimmedName) > MAX_RULE_NAME_BYTES) {
-		errors.name = "Rule name must be 32 bytes or fewer.";
+	const nameCheck = validateRuleName(draft.name);
+	if (!nameCheck.valid) {
+		errors.name = nameCheck.error;
 	}
 
 	const macCheck = validateMacAddress(draft.macAddress);
@@ -52,7 +60,7 @@ export function validateParentalFormDraft(
 
 	const fullCheck = validateParentalControlPayload({
 		id: draft.id,
-		name: trimmedName,
+		name: nameCheck.valid ? nameCheck.value : draft.name.trim(),
 		macAddress: macCheck.valid ? macCheck.value : draft.macAddress,
 		enabled: draft.enabled,
 		daysMask: draft.scheduleMode === "always" ? ALL_DAYS_MASK : draft.daysMask,
@@ -93,7 +101,26 @@ export function ParentalIdentityFields({
 	const nameErrorId = useId();
 	const macId = useId();
 	const macErrorId = useId();
-	const nameBytes = countUtf8Bytes(name.trim());
+
+	const [nameTouched, setNameTouched] = useState(false);
+	const [nameDirty, setNameDirty] = useState(false);
+	const [macTouched, setMacTouched] = useState(false);
+	const [macDirty, setMacDirty] = useState(false);
+
+	const nameBytes = getUtf8ByteLength(name.trim());
+	const macHexCount = countMacHexChars(macAddress);
+
+	const nameValidation = validateRuleName(name);
+	const shouldShowLiveNameError = nameDirty && (nameTouched || name.trim().length > 0);
+	const resolvedNameError =
+		nameError ??
+		(shouldShowLiveNameError && !nameValidation.valid ? nameValidation.error : undefined);
+
+	const macValidation = validateMacAddress(macAddress);
+	const shouldShowLiveMacError =
+		(macTouched && macDirty) || (macHexCount >= MAX_MAC_HEX_LENGTH && !macValidation.valid);
+	const resolvedMacError =
+		macError ?? (shouldShowLiveMacError && !macValidation.valid ? macValidation.error : undefined);
 
 	return (
 		<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -103,9 +130,12 @@ export function ParentalIdentityFields({
 						Rule Name
 					</Label>
 					<span
+						title={`${nameBytes} of ${MAX_RULE_NAME_BYTES} UTF-8 bytes`}
 						className={cn(
-							"font-mono text-[11px] tabular-nums",
-							nameBytes > MAX_RULE_NAME_BYTES ? "text-destructive" : "text-muted-foreground",
+							"shrink-0 font-mono text-[11px] tabular-nums",
+							nameBytes > MAX_RULE_NAME_BYTES || resolvedNameError
+								? "text-destructive-text"
+								: "text-muted-foreground",
 						)}
 					>
 						{nameBytes}/{MAX_RULE_NAME_BYTES}B
@@ -118,40 +148,79 @@ export function ParentalIdentityFields({
 					maxLength={MAX_RULE_NAME_BYTES}
 					disabled={disabled}
 					placeholder="e.g. Kids Tablet"
+					autoComplete="off"
 					aria-required="true"
-					aria-invalid={Boolean(nameError)}
-					aria-describedby={nameError ? nameErrorId : undefined}
-					onChange={(event) => onNameChange(event.target.value)}
-					className="h-9 rounded-md border-border bg-background text-sm"
+					aria-invalid={Boolean(resolvedNameError)}
+					aria-describedby={resolvedNameError ? nameErrorId : undefined}
+					onBlur={() => setNameTouched(true)}
+					onChange={(event) => {
+						const sanitized = clampUtf8Bytes(
+							stripControlChars(event.target.value),
+							MAX_RULE_NAME_BYTES,
+						);
+						setNameDirty(true);
+						onNameChange(sanitized);
+					}}
+					className="text-sm"
 				/>
-				{nameError ? (
-					<p id={nameErrorId} role="alert" className="text-xs text-destructive">
-						{nameError}
+				{resolvedNameError ? (
+					<p id={nameErrorId} role="alert" className="text-xs text-destructive-text">
+						{resolvedNameError}
 					</p>
 				) : null}
 			</div>
 
 			<div className="space-y-1.5">
-				<Label htmlFor={macId} className="text-xs font-medium text-foreground">
-					Device MAC Address
-				</Label>
+				<div className="flex items-center justify-between gap-2">
+					<Label htmlFor={macId} className="text-xs font-medium text-foreground">
+						Device MAC Address
+					</Label>
+					<span
+						title={`${macHexCount} of ${MAX_MAC_HEX_LENGTH} hexadecimal digits`}
+						className={cn(
+							"shrink-0 font-mono text-[11px] tabular-nums",
+							resolvedMacError ? "text-destructive-text" : "text-muted-foreground",
+						)}
+					>
+						{macHexCount}/{MAX_MAC_HEX_LENGTH} hex
+					</span>
+				</div>
 				<Input
 					id={macId}
 					type="text"
 					value={macAddress}
+					maxLength={MAX_MAC_FORMATTED_LENGTH}
 					disabled={disabled}
 					placeholder="AA:BB:CC:DD:EE:FF"
+					autoCapitalize="characters"
 					spellCheck={false}
 					autoComplete="off"
 					aria-required="true"
-					aria-invalid={Boolean(macError)}
-					aria-describedby={macError ? macErrorId : undefined}
-					onChange={(event) => onMacAddressChange(event.target.value)}
-					className="h-9 rounded-md border-border bg-background font-mono text-sm uppercase"
+					aria-invalid={Boolean(resolvedMacError)}
+					aria-describedby={resolvedMacError ? macErrorId : undefined}
+					onBlur={() => setMacTouched(true)}
+					onPaste={(event) => {
+						const pasted = event.clipboardData.getData("text");
+						if (!pasted) {
+							return;
+						}
+						event.preventDefault();
+						const input = event.currentTarget;
+						const start = input.selectionStart ?? macAddress.length;
+						const end = input.selectionEnd ?? macAddress.length;
+						const merged = `${macAddress.slice(0, start)}${pasted}${macAddress.slice(end)}`;
+						setMacDirty(true);
+						onMacAddressChange(formatMacAddressInput(merged));
+					}}
+					onChange={(event) => {
+						setMacDirty(true);
+						onMacAddressChange(formatMacAddressInput(event.target.value));
+					}}
+					className="font-mono text-sm uppercase"
 				/>
-				{macError ? (
-					<p id={macErrorId} role="alert" className="text-xs text-destructive">
-						{macError}
+				{resolvedMacError ? (
+					<p id={macErrorId} role="alert" className="text-xs text-destructive-text">
+						{resolvedMacError}
 					</p>
 				) : null}
 			</div>
@@ -169,10 +238,7 @@ export function ParentalRuleScheduleBadge({ rule }: ParentalRuleScheduleBadgePro
 	if (!rule.enabled) {
 		return (
 			<div className="flex min-w-0 flex-wrap items-center gap-2">
-				<Badge
-					variant="outline"
-					className="shrink-0 rounded-md border-border bg-muted/60 text-[11px] font-medium text-muted-foreground"
-				>
+				<Badge variant="secondary" className="shrink-0 text-[11px]">
 					<span>Paused</span>
 				</Badge>
 				<span className="max-w-44 truncate font-mono text-xs text-muted-foreground tabular-nums">
@@ -184,10 +250,7 @@ export function ParentalRuleScheduleBadge({ rule }: ParentalRuleScheduleBadgePro
 
 	if (schedule.isAlways) {
 		return (
-			<Badge
-				variant="outline"
-				className="shrink-0 rounded-md border-destructive/30 bg-destructive/10 text-[11px] font-medium text-destructive"
-			>
+			<Badge variant="destructive" className="shrink-0 text-[11px]">
 				<ShieldBanIcon className="size-3" aria-hidden="true" />
 				<span>Always Blocked</span>
 			</Badge>
@@ -197,8 +260,8 @@ export function ParentalRuleScheduleBadge({ rule }: ParentalRuleScheduleBadgePro
 	return (
 		<div className="flex min-w-0 flex-wrap items-center gap-2">
 			<Badge
-				variant="outline"
-				className="max-w-44 min-w-0 shrink-0 justify-start rounded-md border-band-24g/30 bg-band-24g/10 text-[11px] font-medium text-band-24g"
+				variant="warning"
+				className="max-w-44 min-w-0 shrink-0 justify-start text-[11px]"
 				title={schedule.label}
 			>
 				<ClockIcon className="size-3 shrink-0" aria-hidden="true" />

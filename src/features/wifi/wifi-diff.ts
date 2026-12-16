@@ -1,5 +1,12 @@
-import { validateSsid, validateWifiUpdate, validateWpaPassphrase } from "@/lib/validators";
+import {
+	getUtf8ByteLength,
+	validateSsid,
+	validateWifiUpdate,
+	validateWpaPassphrase,
+} from "@/lib/validators";
 import type { WifiNetwork, WifiUpdatePayload } from "@/types/router";
+
+export { getUtf8ByteLength };
 
 export interface WifiDraft {
 	ssid: string;
@@ -31,12 +38,7 @@ export interface PartitionedWifiNetworks {
 	sharedPrimarySsid: string | null;
 }
 
-const utf8Encoder = new TextEncoder();
 const AP_INDEX_PATTERN = /(?:^|\.)AP(\d+)$/i;
-
-export function getUtf8ByteLength(value: string): number {
-	return utf8Encoder.encode(value).byteLength;
-}
 
 export function parseWifiApIndex(networkId: string): number | null {
 	const match = AP_INDEX_PATTERN.exec(networkId.trim());

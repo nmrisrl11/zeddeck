@@ -36,7 +36,7 @@ export function WifiRadioCard({
 				<div className="min-w-0 space-y-1">
 					<CardTitle>
 						<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
-							<RadioIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+							<RadioIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 							<span>Master Radio Power</span>
 						</h2>
 					</CardTitle>
@@ -50,7 +50,7 @@ export function WifiRadioCard({
 					size="sm"
 					disabled={disabled}
 					onClick={onReload}
-					className="shrink-0 transition-colors duration-150"
+					className="shrink-0"
 				>
 					<RefreshCwIcon
 						className={cn("size-3.5", isReloading && "motion-safe:animate-spin")}

@@ -25,6 +25,12 @@ import {
 } from "@/features/parental/wlan-mac-ssid-select";
 import { getDeviceLabel, normalizeMac } from "@/lib/device-labels";
 import { getRouterErrorGuidance } from "@/lib/formatters";
+import {
+	clampUtf8Bytes,
+	formatMacAddressInput,
+	MAX_RULE_NAME_BYTES,
+	stripControlChars,
+} from "@/lib/validators";
 import type {
 	ConnectedDevice,
 	RouterErrorPayload,
@@ -55,14 +61,16 @@ export function WlanMacRuleDialog({
 	deviceLabels,
 	onSaveRule,
 }: WlanMacRuleDialogProps) {
-	const { primary24g, primary5g } = useMemo(
+	const { primary, secondary, primary24g, primary5g } = useMemo(
 		() => partitionWlanPolicies(policies, wifiNetworks),
 		[policies, wifiNetworks],
 	);
 	const canPairBoth = rule === null && Boolean(primary24g && primary5g);
 
-	const [name, setName] = useState(rule?.name ?? "");
-	const [macAddress, setMacAddress] = useState(rule?.macAddress ?? "");
+	const [name, setName] = useState(
+		rule ? clampUtf8Bytes(stripControlChars(rule.name), MAX_RULE_NAME_BYTES) : "",
+	);
+	const [macAddress, setMacAddress] = useState(rule ? formatMacAddressInput(rule.macAddress) : "");
 	const [targetSsid, setTargetSsid] = useState(
 		rule?.ssidId ?? (canPairBoth ? BOTH_PRIMARY_SSID_TARGET : (policies[0]?.ssidId ?? "")),
 	);
@@ -79,8 +87,13 @@ export function WlanMacRuleDialog({
 
 	function handlePickDevice(device: ConnectedDevice) {
 		const nickname = getDeviceLabel(deviceLabels, device.macAddress);
-		setName(buildDefaultRuleName(device, nickname));
-		setMacAddress(normalizeMac(device.macAddress));
+		setName(
+			clampUtf8Bytes(
+				stripControlChars(buildDefaultRuleName(device, nickname)),
+				MAX_RULE_NAME_BYTES,
+			),
+		);
+		setMacAddress(formatMacAddressInput(device.macAddress));
 		setFieldErrors((prev) => ({ ...prev, name: undefined, macAddress: undefined }));
 	}
 
@@ -126,7 +139,7 @@ export function WlanMacRuleDialog({
 			>
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
-						<ShieldBanIcon className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+						<ShieldBanIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span>{isEditing ? "Edit Wi-Fi MAC Rule" : "Add Wi-Fi MAC Rule"}</span>
 					</DialogTitle>
 					<DialogDescription className="text-sm text-muted-foreground">
@@ -161,6 +174,8 @@ export function WlanMacRuleDialog({
 						value={targetSsid}
 						ruleName={name}
 						policies={policies}
+						primaryPolicies={primary}
+						secondaryPolicies={secondary}
 						essidById={essidById}
 						canPairBoth={canPairBoth}
 						primary24g={primary24g}
@@ -175,7 +190,7 @@ export function WlanMacRuleDialog({
 					<SelfBlockWarning description="If the target SSID uses Black List mode, adding this computer's Wi-Fi MAC will immediately disconnect it from that network." />
 
 					{errorGuidance ? (
-						<Alert variant="destructive" className="rounded-lg border-destructive/40 bg-background">
+						<Alert variant="destructive" className="rounded-lg">
 							<AlertCircleIcon className="size-4" aria-hidden="true" />
 							<AlertTitle>{errorGuidance.title}</AlertTitle>
 							<AlertDescription>{errorGuidance.description}</AlertDescription>
@@ -188,15 +203,10 @@ export function WlanMacRuleDialog({
 							variant="outline"
 							disabled={isSaving}
 							onClick={() => onOpenChange(false)}
-							className="transition-colors duration-150"
 						>
 							Cancel
 						</Button>
-						<Button
-							type="submit"
-							disabled={isSaving || policies.length === 0}
-							className="transition-colors duration-150"
-						>
+						<Button type="submit" disabled={isSaving || policies.length === 0}>
 							{isSaving ? (
 								<>
 									<Loader2Icon className="size-4 motion-safe:animate-spin" aria-hidden="true" />

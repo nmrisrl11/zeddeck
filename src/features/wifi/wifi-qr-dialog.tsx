@@ -68,7 +68,7 @@ export function WifiQrDialog({ open, onOpenChange, network }: WifiQrDialogProps)
 			<DialogContent className="rounded-xl border-border bg-card sm:max-w-md">
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
-						<QrCodeIcon className={cn("size-4 shrink-0", bandMeta.textClass)} aria-hidden="true" />
+						<QrCodeIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span>Share Wi-Fi via QR Code</span>
 					</DialogTitle>
 					<DialogDescription className="text-sm text-muted-foreground">
@@ -78,9 +78,9 @@ export function WifiQrDialog({ open, onOpenChange, network }: WifiQrDialogProps)
 
 				<div className="space-y-4">
 					{missingSecuredPassword ? (
-						<div className="flex items-start gap-2.5 rounded-lg border border-band-24g/30 bg-band-24g/10 px-3.5 py-3 text-xs">
+						<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3.5 py-3 text-xs">
 							<AlertTriangleIcon
-								className="mt-0.5 size-4 shrink-0 text-band-24g"
+								className="mt-0.5 size-4 shrink-0 text-status-warning"
 								aria-hidden="true"
 							/>
 							<p className="min-w-0 text-muted-foreground">
@@ -91,13 +91,13 @@ export function WifiQrDialog({ open, onOpenChange, network }: WifiQrDialogProps)
 					) : error ? (
 						<div
 							role="alert"
-							className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-3 text-xs text-destructive"
+							className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-3 text-xs text-destructive-text"
 						>
 							{error}
 						</div>
 					) : (
 						<div className="flex justify-center">
-							<div className="rounded-xl border border-white/10 bg-white p-3.5">
+							<div className="rounded-xl border border-border bg-white p-3.5 shadow-xs">
 								{dataUrl ? (
 									<img
 										src={dataUrl}
@@ -107,7 +107,7 @@ export function WifiQrDialog({ open, onOpenChange, network }: WifiQrDialogProps)
 								) : (
 									<div
 										aria-label="Generating QR code"
-										className="flex size-48 items-center justify-center text-background"
+										className="flex size-48 items-center justify-center text-[#09090b]"
 									>
 										<Loader2Icon className="size-6 motion-safe:animate-spin" aria-hidden="true" />
 									</div>
@@ -163,7 +163,7 @@ export function WifiQrDialog({ open, onOpenChange, network }: WifiQrDialogProps)
 										aria-label={showPassword ? "Hide Wi-Fi password" : "Reveal Wi-Fi password"}
 										aria-pressed={showPassword}
 										onClick={() => setShowPassword((prev) => !prev)}
-										className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+										className="shrink-0"
 									>
 										{showPassword ? (
 											<EyeOffIcon className="size-3.5" aria-hidden="true" />
@@ -178,20 +178,10 @@ export function WifiQrDialog({ open, onOpenChange, network }: WifiQrDialogProps)
 				</div>
 
 				<DialogFooter>
-					<Button
-						type="button"
-						variant="outline"
-						onClick={() => handleOpenChange(false)}
-						className="transition-colors duration-150"
-					>
+					<Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
 						Close
 					</Button>
-					<Button
-						type="button"
-						disabled={!dataUrl}
-						onClick={handleDownloadPng}
-						className="transition-colors duration-150"
-					>
+					<Button type="button" disabled={!dataUrl} onClick={handleDownloadPng}>
 						<DownloadIcon className="size-4" aria-hidden="true" />
 						<span>Download PNG</span>
 					</Button>

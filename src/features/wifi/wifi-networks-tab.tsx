@@ -113,14 +113,14 @@ export function WifiNetworksTab() {
 			{sharedPrimarySsid ? (
 				<div
 					role="note"
-					className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs"
+					className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 px-4 py-3 text-xs"
 				>
-					<InfoIcon className="mt-0.5 size-4 shrink-0 text-band-5g" aria-hidden="true" />
-					<p className="min-w-0 text-muted-foreground">
-						<span className="font-medium text-foreground">Band Steering may be active.</span> Your
-						2.4 GHz and 5 GHz primary networks share the SSID{" "}
+					<InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+					<p className="min-w-0 leading-relaxed text-muted-foreground">
+						<span className="font-medium text-foreground">Band Steering may be active.</span>{" "}
+						Primary 2.4 GHz and 5 GHz networks share{" "}
 						<span className="font-mono wrap-anywhere text-foreground">{sharedPrimarySsid}</span>.
-						Changing only one band will split them into separate network names.
+						Editing one band will split them into separate network names.
 					</p>
 				</div>
 			) : null}
@@ -146,7 +146,6 @@ export function WifiNetworksTab() {
 							aria-expanded={showAdditional}
 							aria-controls={showAdditional ? additionalSectionId : undefined}
 							onClick={() => setShowAdditional((prev) => !prev)}
-							className="border-border bg-card text-muted-foreground transition-colors duration-150 hover:text-foreground"
 						>
 							{showAdditional ? (
 								<>

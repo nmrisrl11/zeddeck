@@ -110,7 +110,7 @@ export function WifiAdvancedControls() {
 	return (
 		<div className="space-y-4">
 			{errorGuidance ? (
-				<Alert variant="destructive" className="rounded-xl border-destructive/40 bg-card">
+				<Alert variant="destructive" className="rounded-xl">
 					<AlertCircleIcon className="size-4" aria-hidden="true" />
 					<AlertTitle>{errorGuidance.title}</AlertTitle>
 					<AlertDescription>{errorGuidance.description}</AlertDescription>
@@ -136,7 +136,7 @@ export function WifiAdvancedControls() {
 						<CardTitle>
 							<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
 								<SlidersHorizontalIcon
-									className="size-4 shrink-0 text-band-5g"
+									className="size-4 shrink-0 text-muted-foreground"
 									aria-hidden="true"
 								/>
 								<span>Wireless Features</span>
@@ -168,9 +168,9 @@ export function WifiAdvancedControls() {
 												{row.description}
 											</p>
 											{row.tip ? (
-												<p className="flex items-start gap-1.5 pt-0.5 text-xs text-band-24g">
+												<p className="flex items-start gap-1.5 pt-0.5 text-xs text-muted-foreground">
 													<ShieldAlertIcon
-														className="mt-0.5 size-3.5 shrink-0"
+														className="mt-0.5 size-3.5 shrink-0 text-status-warning"
 														aria-hidden="true"
 													/>
 													<span>{row.tip}</span>

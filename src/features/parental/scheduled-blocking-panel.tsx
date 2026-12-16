@@ -81,32 +81,27 @@ export function ScheduledBlockingPanel() {
 		<div className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3.5">
 				<div className="min-w-0 space-y-0.5">
-					<div className="flex flex-wrap items-center gap-2">
+					<div className="flex flex-wrap items-baseline gap-2">
 						<h2 className="text-sm font-semibold text-foreground">Scheduled Internet Blocking</h2>
-						<span className="rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+						<span className="font-mono text-xs text-muted-foreground tabular-nums">
 							{formatRuleCount(rules.length)}
 							{rules.length > 0 ? ` · ${activeCount} active` : ""}
 						</span>
 					</div>
 					<p className="text-xs text-muted-foreground">
-						Time-scheduled Parental Control rules block internet access for Wi-Fi and wired LAN
-						devices by MAC address.
+						Time-scheduled rules block internet access for Wi-Fi and wired LAN devices by MAC
+						address.
 					</p>
 				</div>
 
-				<Button
-					type="button"
-					size="sm"
-					onClick={handleOpenCreate}
-					className="shrink-0 transition-colors duration-150"
-				>
+				<Button type="button" size="sm" onClick={handleOpenCreate} className="shrink-0">
 					<PlusIcon className="size-4" aria-hidden="true" />
 					<span>Add Schedule</span>
 				</Button>
 			</div>
 
 			{inlineErrorGuidance ? (
-				<Alert variant="destructive" className="rounded-xl border-destructive/40 bg-card">
+				<Alert variant="destructive" className="rounded-xl">
 					<AlertCircleIcon className="size-4" aria-hidden="true" />
 					<AlertTitle className="flex items-center justify-between gap-2">
 						<span>{inlineErrorGuidance.title}</span>
@@ -116,7 +111,7 @@ export function ScheduledBlockingPanel() {
 							size="icon-xs"
 							aria-label="Dismiss error"
 							onClick={() => setInlineError(null)}
-							className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+							className="shrink-0"
 						>
 							<XIcon className="size-3.5" aria-hidden="true" />
 						</Button>

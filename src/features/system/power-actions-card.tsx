@@ -18,7 +18,7 @@ export function PowerActionsCard({ gatewayHost }: PowerActionsCardProps) {
 				<CardHeader className="gap-1 px-5 pt-5 pb-4">
 					<CardTitle>
 						<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
-							<PowerIcon className="size-4 text-destructive" aria-hidden="true" />
+							<PowerIcon className="size-4 text-muted-foreground" aria-hidden="true" />
 							<span>Power Control</span>
 						</h2>
 					</CardTitle>
@@ -29,9 +29,9 @@ export function PowerActionsCard({ gatewayHost }: PowerActionsCardProps) {
 
 				<CardContent className="flex flex-1 flex-col justify-between gap-4 px-5 pb-5">
 					<div className="space-y-3">
-						<div className="flex items-start gap-2.5 rounded-lg border border-band-24g/25 bg-band-24g/10 p-3.5">
+						<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 p-3.5">
 							<AlertTriangleIcon
-								className="mt-0.5 size-4 shrink-0 text-band-24g"
+								className="mt-0.5 size-4 shrink-0 text-status-warning"
 								aria-hidden="true"
 							/>
 							<p className="text-xs leading-relaxed text-foreground">
@@ -73,7 +73,7 @@ export function PowerActionsCard({ gatewayHost }: PowerActionsCardProps) {
 							variant="destructive"
 							size="sm"
 							onClick={() => setRebootDialogOpen(true)}
-							className="shrink-0 transition-colors duration-150"
+							className="shrink-0"
 						>
 							<PowerIcon className="size-3.5" aria-hidden="true" />
 							<span>Reboot Router</span>

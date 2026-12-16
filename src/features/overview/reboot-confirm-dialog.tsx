@@ -61,7 +61,7 @@ export function RebootConfirmDialog({ open, onOpenChange, gatewayHost }: RebootC
 			>
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
-						<PowerIcon className="size-4 text-destructive" aria-hidden="true" />
+						<PowerIcon className="size-4 text-destructive-text" aria-hidden="true" />
 						<span>Reboot Router?</span>
 					</DialogTitle>
 					<DialogDescription className="text-sm text-muted-foreground">
@@ -78,7 +78,7 @@ export function RebootConfirmDialog({ open, onOpenChange, gatewayHost }: RebootC
 				</DialogHeader>
 
 				{errorGuidance ? (
-					<Alert variant="destructive" className="rounded-lg border-destructive/40 bg-background">
+					<Alert variant="destructive" className="rounded-lg">
 						<AlertCircleIcon className="size-4" aria-hidden="true" />
 						<AlertTitle>{errorGuidance.title}</AlertTitle>
 						<AlertDescription>{errorGuidance.description}</AlertDescription>
@@ -91,7 +91,6 @@ export function RebootConfirmDialog({ open, onOpenChange, gatewayHost }: RebootC
 						variant="outline"
 						disabled={isRebooting}
 						onClick={() => handleOpenChange(false)}
-						className="transition-colors duration-150"
 					>
 						Cancel
 					</Button>
@@ -100,7 +99,6 @@ export function RebootConfirmDialog({ open, onOpenChange, gatewayHost }: RebootC
 						variant="destructive"
 						disabled={isRebooting}
 						onClick={handleConfirmReboot}
-						className="transition-colors duration-150"
 					>
 						{isRebooting ? (
 							<>

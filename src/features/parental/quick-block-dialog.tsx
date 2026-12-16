@@ -106,9 +106,9 @@ export function QuickBlockDialog({
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
 						{isBlocking ? (
-							<ShieldBanIcon className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+							<ShieldBanIcon className="size-4 shrink-0 text-destructive-text" aria-hidden="true" />
 						) : (
-							<ShieldCheckIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+							<ShieldCheckIcon className="size-4 shrink-0 text-status-online" aria-hidden="true" />
 						)}
 						<span>{isBlocking ? "Block Device Access?" : "Unblock Device?"}</span>
 					</DialogTitle>
@@ -157,10 +157,7 @@ export function QuickBlockDialog({
 						) : null}
 
 						{errorGuidance ? (
-							<Alert
-								variant="destructive"
-								className="rounded-lg border-destructive/40 bg-background"
-							>
+							<Alert variant="destructive" className="rounded-lg">
 								<AlertCircleIcon className="size-4" aria-hidden="true" />
 								<AlertTitle>{errorGuidance.title}</AlertTitle>
 								<AlertDescription>{errorGuidance.description}</AlertDescription>
@@ -175,7 +172,6 @@ export function QuickBlockDialog({
 						variant="outline"
 						disabled={isSubmitting}
 						onClick={() => handleOpenChange(false)}
-						className="transition-colors duration-150"
 					>
 						Cancel
 					</Button>
@@ -184,7 +180,6 @@ export function QuickBlockDialog({
 						variant={isBlocking ? "destructive" : "default"}
 						disabled={isSubmitting || target === null}
 						onClick={() => void handleConfirm()}
-						className="transition-colors duration-150"
 					>
 						{isSubmitting ? (
 							<>

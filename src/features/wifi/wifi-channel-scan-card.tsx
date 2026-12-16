@@ -36,7 +36,7 @@ export function WifiChannelScanCard({
 						size="sm"
 						disabled={disabled}
 						onClick={onTriggerScan}
-						className="shrink-0 transition-colors duration-150"
+						className="shrink-0"
 					>
 						<RefreshCwIcon
 							className={cn("size-3.5", isScanning && "motion-safe:animate-spin")}
@@ -50,9 +50,9 @@ export function WifiChannelScanCard({
 					<div
 						role="status"
 						aria-live="polite"
-						className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-foreground"
+						className="flex items-center gap-2 rounded-lg border border-status-online/25 bg-status-online/10 px-3 py-2 text-xs text-foreground"
 					>
-						<CheckCircle2Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+						<CheckCircle2Icon className="size-4 shrink-0 text-status-online" aria-hidden="true" />
 						<span className="min-w-0 flex-1">{statusMessage}</span>
 						<Button
 							type="button"
@@ -60,7 +60,7 @@ export function WifiChannelScanCard({
 							size="icon-xs"
 							aria-label="Dismiss channel scan notice"
 							onClick={onDismissStatus}
-							className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+							className="shrink-0"
 						>
 							<XIcon className="size-3.5" aria-hidden="true" />
 						</Button>

@@ -78,7 +78,7 @@ export function ParentalDeleteDialog({
 			>
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
-						<Trash2Icon className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+						<Trash2Icon className="size-4 shrink-0 text-destructive-text" aria-hidden="true" />
 						<span>Delete Access Control Rule?</span>
 					</DialogTitle>
 					<DialogDescription className="text-sm text-muted-foreground">
@@ -102,10 +102,7 @@ export function ParentalDeleteDialog({
 						</div>
 
 						{errorGuidance ? (
-							<Alert
-								variant="destructive"
-								className="rounded-lg border-destructive/40 bg-background"
-							>
+							<Alert variant="destructive" className="rounded-lg">
 								<AlertCircleIcon className="size-4" aria-hidden="true" />
 								<AlertTitle>{errorGuidance.title}</AlertTitle>
 								<AlertDescription>{errorGuidance.description}</AlertDescription>
@@ -120,7 +117,6 @@ export function ParentalDeleteDialog({
 						variant="outline"
 						disabled={isDeleting}
 						onClick={() => handleOpenChange(false)}
-						className="transition-colors duration-150"
 					>
 						Cancel
 					</Button>
@@ -129,7 +125,6 @@ export function ParentalDeleteDialog({
 						variant="destructive"
 						disabled={isDeleting || rule === null}
 						onClick={() => void handleDelete()}
-						className="transition-colors duration-150"
 					>
 						{isDeleting ? (
 							<>

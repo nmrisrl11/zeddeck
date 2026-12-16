@@ -59,7 +59,7 @@ export function SessionCredentialsCard({
 			<CardHeader className="gap-1 px-5 pt-5 pb-4">
 				<CardTitle>
 					<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
-						<KeyRoundIcon className="size-4 text-primary" aria-hidden="true" />
+						<KeyRoundIcon className="size-4 text-muted-foreground" aria-hidden="true" />
 						<span>Session &amp; Credentials</span>
 					</h2>
 				</CardTitle>
@@ -81,11 +81,8 @@ export function SessionCredentialsCard({
 							</p>
 						</div>
 
-						<Badge
-							variant="outline"
-							className="shrink-0 gap-1.5 rounded-md border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
-						>
-							<span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+						<Badge variant="status" className="shrink-0 gap-1.5 px-2 py-0.5">
+							<span className="size-1.5 rounded-full bg-status-online" aria-hidden="true" />
 							<span>Connected</span>
 						</Badge>
 					</div>
@@ -97,11 +94,10 @@ export function SessionCredentialsCard({
 
 					<Button
 						type="button"
-						variant="outline"
+						variant="destructive-outline"
 						size="sm"
 						disabled={isBusy}
 						onClick={() => void handleDisconnect()}
-						className="transition-colors duration-150 hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
 					>
 						{isDisconnecting ? (
 							<>
@@ -122,7 +118,7 @@ export function SessionCredentialsCard({
 						<div className="flex min-w-0 items-start gap-2.5">
 							<div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-card">
 								{hasSavedPassword ? (
-									<ShieldCheckIcon className="size-4 text-primary" aria-hidden="true" />
+									<ShieldCheckIcon className="size-4 text-muted-foreground" aria-hidden="true" />
 								) : (
 									<KeyRoundIcon className="size-4 text-muted-foreground" aria-hidden="true" />
 								)}
@@ -151,9 +147,9 @@ export function SessionCredentialsCard({
 							<div
 								role="status"
 								aria-live="polite"
-								className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-2 text-xs text-foreground"
+								className="flex items-center gap-2 rounded-md border border-status-online/25 bg-status-online/10 px-2.5 py-2 text-xs text-foreground"
 							>
-								<CheckIcon className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+								<CheckIcon className="size-3.5 shrink-0 text-status-online" aria-hidden="true" />
 								<span>Saved credentials removed from {keychainName}</span>
 							</div>
 						) : null}
@@ -162,11 +158,10 @@ export function SessionCredentialsCard({
 					<div>
 						<Button
 							type="button"
-							variant="outline"
+							variant="destructive-outline"
 							size="sm"
 							disabled={savedProfile === null || isBusy}
 							onClick={() => void handleForget()}
-							className="transition-colors duration-150"
 						>
 							{isForgetting ? (
 								<>

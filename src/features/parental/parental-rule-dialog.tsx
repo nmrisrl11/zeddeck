@@ -32,6 +32,12 @@ import {
 } from "@/features/parental/parental-schedule-fields";
 import { getDeviceLabel, normalizeMac } from "@/lib/device-labels";
 import { getRouterErrorGuidance } from "@/lib/formatters";
+import {
+	clampUtf8Bytes,
+	formatMacAddressInput,
+	MAX_RULE_NAME_BYTES,
+	stripControlChars,
+} from "@/lib/validators";
 import type {
 	ConnectedDevice,
 	ParentalControlPayload,
@@ -56,7 +62,14 @@ export function ParentalRuleDialog({
 	deviceLabels,
 	onSave,
 }: ParentalRuleDialogProps) {
-	const [draft, setDraft] = useState<ParentalFormDraft>(() => createInitialParentalDraft(rule));
+	const [draft, setDraft] = useState<ParentalFormDraft>(() => {
+		const initial = createInitialParentalDraft(rule);
+		return {
+			...initial,
+			name: clampUtf8Bytes(stripControlChars(initial.name), MAX_RULE_NAME_BYTES),
+			macAddress: initial.macAddress ? formatMacAddressInput(initial.macAddress) : "",
+		};
+	});
 	const [fieldErrors, setFieldErrors] = useState<ParentalFormErrors>({});
 	const [submitError, setSubmitError] = useState<RouterErrorPayload | null>(null);
 	const [isSaving, setIsSaving] = useState(false);
@@ -74,8 +87,11 @@ export function ParentalRuleDialog({
 		const nickname = getDeviceLabel(deviceLabels, device.macAddress);
 		setDraft((prev) => ({
 			...prev,
-			macAddress: normalizeMac(device.macAddress),
-			name: buildDefaultRuleName(device, nickname),
+			macAddress: formatMacAddressInput(device.macAddress),
+			name: clampUtf8Bytes(
+				stripControlChars(buildDefaultRuleName(device, nickname)),
+				MAX_RULE_NAME_BYTES,
+			),
 		}));
 		setFieldErrors((prev) => ({ ...prev, name: undefined, macAddress: undefined }));
 	}
@@ -118,7 +134,7 @@ export function ParentalRuleDialog({
 			>
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
-						<ShieldBanIcon className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+						<ShieldBanIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span>{isEditing ? "Edit Access Control Rule" : "Add Access Control Rule"}</span>
 					</DialogTitle>
 					<DialogDescription className="text-sm text-muted-foreground">
@@ -174,7 +190,7 @@ export function ParentalRuleDialog({
 					<SelfBlockWarning description="Double-check the MAC address before saving. Blocking this computer's MAC will interrupt its internet access until the rule is disabled." />
 
 					{errorGuidance ? (
-						<Alert variant="destructive" className="rounded-lg border-destructive/40 bg-background">
+						<Alert variant="destructive" className="rounded-lg">
 							<AlertCircleIcon className="size-4" aria-hidden="true" />
 							<AlertTitle>{errorGuidance.title}</AlertTitle>
 							<AlertDescription>{errorGuidance.description}</AlertDescription>
@@ -187,11 +203,10 @@ export function ParentalRuleDialog({
 							variant="outline"
 							disabled={isSaving}
 							onClick={() => onOpenChange(false)}
-							className="transition-colors duration-150"
 						>
 							Cancel
 						</Button>
-						<Button type="submit" disabled={isSaving} className="transition-colors duration-150">
+						<Button type="submit" disabled={isSaving}>
 							{isSaving ? (
 								<>
 									<Loader2Icon className="size-4 motion-safe:animate-spin" aria-hidden="true" />

@@ -42,7 +42,7 @@ export function WifiScannerPanel() {
 					<div className="min-w-0 space-y-1">
 						<CardTitle>
 							<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
-								<RadarIcon className="size-4 shrink-0 text-band-5g" aria-hidden="true" />
+								<RadarIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 								<span>Surrounding Wi-Fi Analyzer</span>
 							</h2>
 						</CardTitle>
@@ -59,15 +59,14 @@ export function WifiScannerPanel() {
 							size="sm"
 							disabled={isScanningNearby}
 							onClick={() => void scanSurroundingWifi("2.4G")}
-							className="transition-colors duration-150"
 						>
 							{scanning24g ? (
 								<RefreshCwIcon
-									className="size-3.5 text-band-24g motion-safe:animate-spin"
+									className="size-3.5 text-muted-foreground motion-safe:animate-spin"
 									aria-hidden="true"
 								/>
 							) : (
-								<WifiIcon className="size-3.5 text-band-24g" aria-hidden="true" />
+								<WifiIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
 							)}
 							<span>{scanning24g ? "Scanning 2.4 GHz…" : "Scan 2.4 GHz"}</span>
 						</Button>
@@ -78,15 +77,14 @@ export function WifiScannerPanel() {
 							size="sm"
 							disabled={isScanningNearby}
 							onClick={() => void scanSurroundingWifi("5G")}
-							className="transition-colors duration-150"
 						>
 							{scanning5g ? (
 								<RefreshCwIcon
-									className="size-3.5 text-band-5g motion-safe:animate-spin"
+									className="size-3.5 text-muted-foreground motion-safe:animate-spin"
 									aria-hidden="true"
 								/>
 							) : (
-								<WifiIcon className="size-3.5 text-band-5g" aria-hidden="true" />
+								<WifiIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
 							)}
 							<span>{scanning5g ? "Scanning 5 GHz…" : "Scan 5 GHz"}</span>
 						</Button>
@@ -119,7 +117,7 @@ export function WifiScannerPanel() {
 			</Card>
 
 			{errorGuidance ? (
-				<Alert variant="destructive" className="rounded-xl border-destructive/40 bg-card">
+				<Alert variant="destructive" className="rounded-xl">
 					<AlertCircleIcon className="size-4" aria-hidden="true" />
 					<AlertTitle>{errorGuidance.title}</AlertTitle>
 					<AlertDescription>{errorGuidance.description}</AlertDescription>

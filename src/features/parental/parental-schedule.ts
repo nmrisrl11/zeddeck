@@ -1,11 +1,18 @@
 import { normalizeMac } from "@/lib/device-labels";
 import { formatCount } from "@/lib/formatters";
+import {
+	clampUtf8Bytes as clampUtf8BytesRaw,
+	getUtf8ByteLength,
+	MAX_RULE_NAME_BYTES,
+} from "@/lib/validators";
 import type {
 	ConnectedDevice,
 	ParentalControlAction,
 	ParentalControlPayload,
 	ParentalControlRule,
 } from "@/types/router";
+
+export { MAX_RULE_NAME_BYTES };
 
 /** 7-bit ZTE day-of-week mask: Sun=64, Mon=32, Tue=16, Wed=8, Thu=4, Fri=2, Sat=1. */
 export const ALL_DAYS_MASK = 127;
@@ -14,10 +21,8 @@ export const WEEKENDS_MASK = 65;
 
 export const ALWAYS_START_TIME = "00:00";
 export const ALWAYS_END_TIME = "23:59";
-export const MAX_RULE_NAME_BYTES = 32;
 
 const CONTROL_CHARS_GLOBAL = /\p{Cc}+/gu;
-const utf8Encoder = new TextEncoder();
 
 export interface ParentalDayOption {
 	readonly bit: number;
@@ -104,7 +109,7 @@ export function formatRuleCount(count: number): string {
 }
 
 export function countUtf8Bytes(input: string): number {
-	return utf8Encoder.encode(input).byteLength;
+	return getUtf8ByteLength(input);
 }
 
 /**
@@ -112,19 +117,7 @@ export function countUtf8Bytes(input: string): number {
  * never exceeds `maxBytes` (matching router 32-byte rule name limits).
  */
 export function clampUtf8Bytes(input: string, maxBytes: number): string {
-	let result = "";
-	let totalBytes = 0;
-
-	for (const char of input) {
-		const charBytes = utf8Encoder.encode(char).byteLength;
-		if (totalBytes + charBytes > maxBytes) {
-			break;
-		}
-		result += char;
-		totalBytes += charBytes;
-	}
-
-	return result.trim();
+	return clampUtf8BytesRaw(input, maxBytes).trim();
 }
 
 export function buildDefaultRuleName(

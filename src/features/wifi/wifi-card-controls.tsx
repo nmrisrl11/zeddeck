@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
-import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -28,7 +26,7 @@ export function WifiField(props: WifiFieldProps) {
 					title={props.counterTitle}
 					className={cn(
 						"shrink-0 font-mono text-xs tabular-nums",
-						props.counterInvalid ? "text-destructive" : "text-muted-foreground",
+						props.counterInvalid ? "text-destructive-text" : "text-muted-foreground",
 					)}
 				>
 					{props.counter}
@@ -36,7 +34,7 @@ export function WifiField(props: WifiFieldProps) {
 			</div>
 			{props.children}
 			{props.error ? (
-				<p id={props.errorId} role="alert" className="text-xs text-destructive">
+				<p id={props.errorId} role="alert" className="text-xs text-destructive-text">
 					{props.error}
 				</p>
 			) : null}
@@ -47,7 +45,7 @@ export function WifiField(props: WifiFieldProps) {
 export interface IconTooltipButtonProps {
 	label: string;
 	tooltip: string;
-	size?: "icon" | "icon-xs";
+	size?: "icon" | "icon-sm" | "icon-xs";
 	disabled?: boolean;
 	pressed?: boolean;
 	onClick: () => void;
@@ -66,85 +64,13 @@ export function IconTooltipButton(props: IconTooltipButtonProps) {
 					aria-label={props.label}
 					aria-pressed={props.pressed}
 					onClick={props.onClick}
-					className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+					className="shrink-0 text-muted-foreground hover:text-foreground"
 				>
 					{props.children}
 				</Button>
 			</TooltipTrigger>
 			<TooltipContent side="top">{props.tooltip}</TooltipContent>
 		</Tooltip>
-	);
-}
-
-export interface WifiPasswordFieldProps {
-	id: string;
-	errorId: string;
-	bandLabel: string;
-	value: string;
-	hasStoredPassword: boolean;
-	showPassword: boolean;
-	isCopied: boolean;
-	error: string | null;
-	onChange: (value: string) => void;
-	onToggleShow: () => void;
-	onCopy: () => void;
-}
-
-export function WifiPasswordField(props: WifiPasswordFieldProps) {
-	const toggleAction = props.showPassword ? "Hide" : "Show";
-	const copyAction = props.isCopied ? "Copied" : "Copy";
-
-	return (
-		<WifiField
-			id={props.id}
-			errorId={props.errorId}
-			label="Wi-Fi Password"
-			counter={`${props.value.length} / 63`}
-			counterInvalid={props.error !== null}
-			error={props.error}
-		>
-			<div className="flex items-center gap-1.5">
-				<Input
-					id={props.id}
-					type={props.showPassword ? "text" : "password"}
-					value={props.value}
-					onChange={(event) => props.onChange(event.target.value)}
-					placeholder={props.hasStoredPassword ? undefined : "Enter 8–63 character passphrase"}
-					autoComplete="new-password"
-					spellCheck={false}
-					aria-invalid={props.error !== null}
-					aria-describedby={props.error ? props.errorId : undefined}
-					className="min-w-0 flex-1 font-mono [&::-ms-clear]:hidden [&::-ms-reveal]:hidden"
-				/>
-				<IconTooltipButton
-					label={`${toggleAction} ${props.bandLabel} Wi-Fi password`}
-					tooltip={`${toggleAction} password`}
-					pressed={props.showPassword}
-					onClick={props.onToggleShow}
-				>
-					{props.showPassword ? (
-						<EyeOffIcon className="size-4" aria-hidden="true" />
-					) : (
-						<EyeIcon className="size-4" aria-hidden="true" />
-					)}
-				</IconTooltipButton>
-				<IconTooltipButton
-					label={`${copyAction} ${props.bandLabel} Wi-Fi password`}
-					tooltip={`${copyAction} password`}
-					disabled={props.value.length === 0}
-					onClick={props.onCopy}
-				>
-					{props.isCopied ? (
-						<CheckIcon className="size-4 text-primary" aria-hidden="true" />
-					) : (
-						<CopyIcon className="size-4" aria-hidden="true" />
-					)}
-				</IconTooltipButton>
-			</div>
-			<span className="sr-only" role="status" aria-live="polite">
-				{props.isCopied ? `${props.bandLabel} Wi-Fi password copied to clipboard.` : ""}
-			</span>
-		</WifiField>
 	);
 }
 

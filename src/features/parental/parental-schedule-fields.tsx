@@ -1,15 +1,16 @@
 import { useId } from "react";
 import { ClockIcon, ShieldBanIcon } from "lucide-react";
 
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
 import {
 	ALL_DAYS_MASK,
 	PARENTAL_DAY_OPTIONS,
 	WEEKDAYS_MASK,
 	WEEKENDS_MASK,
 } from "@/features/parental/parental-schedule";
+import { TimeSelectField } from "@/features/parental/time-select-field";
 import { cn } from "@/lib/utils";
+import { validateParentalSchedule } from "@/lib/validators";
 
 export type ScheduleMode = "always" | "custom";
 
@@ -44,9 +45,14 @@ export function ParentalScheduleFields({
 	onStartTimeChange,
 	onEndTimeChange,
 }: ParentalScheduleFieldsProps) {
-	const startId = useId();
-	const endId = useId();
 	const errorId = useId();
+
+	const scheduleCheck =
+		mode === "custom" ? validateParentalSchedule(daysMask, startTime, endTime) : null;
+	const resolvedError =
+		error ?? (scheduleCheck && !scheduleCheck.valid ? scheduleCheck.error : undefined);
+	const hasDaysError = mode === "custom" && daysMask === 0;
+	const hasTimeError = Boolean(resolvedError) && !hasDaysError;
 
 	function handleToggleDay(bit: number) {
 		const nextMask = (daysMask & bit) !== 0 ? daysMask & ~bit : daysMask | bit;
@@ -60,7 +66,7 @@ export function ParentalScheduleFields({
 				<div
 					role="group"
 					aria-label="Block schedule mode"
-					className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/50 p-1"
+					className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted p-0.75"
 				>
 					<button
 						type="button"
@@ -68,9 +74,9 @@ export function ParentalScheduleFields({
 						aria-pressed={mode === "always"}
 						onClick={() => onModeChange("always")}
 						className={cn(
-							"flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100",
+							"flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100",
 							mode === "always"
-								? "border-white/10 bg-card text-foreground"
+								? "border-border bg-card text-foreground shadow-2xs"
 								: "border-transparent text-muted-foreground hover:text-foreground",
 						)}
 					>
@@ -83,9 +89,9 @@ export function ParentalScheduleFields({
 						aria-pressed={mode === "custom"}
 						onClick={() => onModeChange("custom")}
 						className={cn(
-							"flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100",
+							"flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100",
 							mode === "custom"
-								? "border-white/10 bg-card text-foreground"
+								? "border-border bg-card text-foreground shadow-2xs"
 								: "border-transparent text-muted-foreground hover:text-foreground",
 						)}
 					>
@@ -101,88 +107,79 @@ export function ParentalScheduleFields({
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<span className="text-xs font-medium text-foreground">Active Days</span>
 							<div className="flex items-center gap-1">
-								{DAY_PRESETS.map((preset) => (
-									<button
-										key={preset.label}
-										type="button"
-										disabled={disabled}
-										aria-pressed={daysMask === preset.mask}
-										onClick={() => onDaysMaskChange(preset.mask)}
-										className={cn(
-											"rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50",
-											daysMask === preset.mask
-												? "border-primary/40 bg-primary/15 text-primary"
-												: "border-border bg-card text-muted-foreground hover:text-foreground",
-										)}
-									>
-										{preset.label}
-									</button>
-								))}
+								{DAY_PRESETS.map((preset) => {
+									const selected = daysMask === preset.mask;
+									return (
+										<Button
+											key={preset.label}
+											type="button"
+											variant={selected ? "default" : "outline"}
+											size="xs"
+											disabled={disabled}
+											aria-pressed={selected}
+											onClick={() => onDaysMaskChange(preset.mask)}
+											className={cn("text-[11px]", !selected && "text-muted-foreground")}
+										>
+											{preset.label}
+										</Button>
+									);
+								})}
 							</div>
 						</div>
 
-						<div role="group" aria-label="Days of week" className="grid grid-cols-7 gap-1">
+						<div
+							role="group"
+							aria-label="Days of week"
+							aria-describedby={hasDaysError ? errorId : undefined}
+							className="grid grid-cols-7 gap-1"
+						>
 							{PARENTAL_DAY_OPTIONS.map((day) => {
 								const selected = (daysMask & day.bit) !== 0;
 								return (
-									<button
+									<Button
 										key={day.short}
 										type="button"
+										variant={selected ? "default" : "outline"}
+										size="xs"
 										disabled={disabled}
 										aria-label={day.label}
 										aria-pressed={selected}
 										onClick={() => handleToggleDay(day.bit)}
 										className={cn(
-											"rounded-md border py-1.5 text-center font-mono text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.96] disabled:opacity-50 motion-reduce:active:scale-100",
-											selected
-												? "border-primary/40 bg-primary/15 text-foreground"
-												: "border-border bg-card text-muted-foreground hover:text-foreground",
+											"h-7 w-full px-0 font-mono text-xs",
+											!selected && "text-muted-foreground",
 										)}
 									>
 										{day.short}
-									</button>
+									</Button>
 								);
 							})}
 						</div>
 					</div>
 
 					<div className="grid grid-cols-2 gap-3">
-						<div className="space-y-1.5">
-							<Label htmlFor={startId} className="text-xs font-medium text-foreground">
-								Start Time
-							</Label>
-							<Input
-								id={startId}
-								type="time"
-								value={startTime}
-								disabled={disabled}
-								aria-invalid={Boolean(error)}
-								aria-describedby={error ? errorId : undefined}
-								onChange={(event) => onStartTimeChange(event.target.value)}
-								className="h-8 rounded-md border-border bg-background font-mono text-xs tabular-nums"
-							/>
-						</div>
+						<TimeSelectField
+							label="Start Time"
+							value={startTime}
+							disabled={disabled}
+							invalid={hasTimeError}
+							describedBy={hasTimeError ? errorId : undefined}
+							onChange={onStartTimeChange}
+						/>
 
-						<div className="space-y-1.5">
-							<Label htmlFor={endId} className="text-xs font-medium text-foreground">
-								End Time
-							</Label>
-							<Input
-								id={endId}
-								type="time"
-								value={endTime}
-								disabled={disabled}
-								aria-invalid={Boolean(error)}
-								aria-describedby={error ? errorId : undefined}
-								onChange={(event) => onEndTimeChange(event.target.value)}
-								className="h-8 rounded-md border-border bg-background font-mono text-xs tabular-nums"
-							/>
-						</div>
+						<TimeSelectField
+							label="End Time"
+							value={endTime}
+							disabled={disabled}
+							invalid={hasTimeError}
+							describedBy={hasTimeError ? errorId : undefined}
+							onChange={onEndTimeChange}
+						/>
 					</div>
 
-					{error ? (
-						<p id={errorId} role="alert" className="text-xs text-destructive">
-							{error}
+					{resolvedError ? (
+						<p id={errorId} role="alert" className="text-xs text-destructive-text">
+							{resolvedError}
 						</p>
 					) : (
 						<p className="text-xs text-muted-foreground">

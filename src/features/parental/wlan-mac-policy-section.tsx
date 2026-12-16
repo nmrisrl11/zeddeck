@@ -80,7 +80,7 @@ export function WlanMacPolicySection({
 						aria-expanded={showSecondary}
 						aria-controls={secondaryRegionId}
 						onClick={() => setShowSecondary((prev) => !prev)}
-						className="shrink-0 text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground"
+						className="shrink-0"
 					>
 						<span>
 							{showSecondary

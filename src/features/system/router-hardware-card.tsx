@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { CheckIcon, CopyIcon, CpuIcon, EyeIcon, EyeOffIcon, ShieldCheckIcon } from "lucide-react";
 
+import { ProjectLinks } from "@/components/project-links";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -42,10 +43,10 @@ function CopyIconButton({ label, copiedLabel, copied, onCopy }: CopyIconButtonPr
 					size="icon-xs"
 					aria-label={label}
 					onClick={onCopy}
-					className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+					className="shrink-0"
 				>
 					{copied ? (
-						<CheckIcon className="size-3.5 text-primary" aria-hidden="true" />
+						<CheckIcon className="size-3.5 text-status-online" aria-hidden="true" />
 					) : (
 						<CopyIcon className="size-3.5" aria-hidden="true" />
 					)}
@@ -110,7 +111,7 @@ export function RouterHardwareCard({ info, status }: RouterHardwareCardProps) {
 			<CardHeader className="gap-1 px-5 pt-5 pb-4">
 				<CardTitle>
 					<h2 className="flex items-center gap-2 text-sm leading-none font-semibold text-foreground">
-						<CpuIcon className="size-4 text-primary" aria-hidden="true" />
+						<CpuIcon className="size-4 text-muted-foreground" aria-hidden="true" />
 						<span>Hardware &amp; Firmware</span>
 					</h2>
 				</CardTitle>
@@ -166,7 +167,6 @@ export function RouterHardwareCard({ info, status }: RouterHardwareCardProps) {
 												aria-label={isSerialVisible ? "Hide serial number" : "Show serial number"}
 												aria-pressed={isSerialVisible}
 												onClick={() => setIsSerialVisible((visible) => !visible)}
-												className="text-muted-foreground transition-colors duration-150 hover:text-foreground"
 											>
 												{isSerialVisible ? (
 													<EyeOffIcon className="size-3.5" aria-hidden="true" />
@@ -204,9 +204,12 @@ export function RouterHardwareCard({ info, status }: RouterHardwareCardProps) {
 				</span>
 			</CardContent>
 
-			<div className="flex items-center gap-2 border-t border-border bg-muted/25 px-5 py-3 text-xs text-muted-foreground">
-				<ShieldCheckIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
-				<span>100% Local LAN · Zero Cloud · Direct HTTPS to gateway</span>
+			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border bg-muted/25 px-5 py-3 text-xs text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-2">
+					<ShieldCheckIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+					<span className="truncate">100% Local LAN · Direct HTTPS to gateway</span>
+				</div>
+				<ProjectLinks variant="inline" />
 			</div>
 		</Card>
 	);

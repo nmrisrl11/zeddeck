@@ -2,6 +2,16 @@ import { useId } from "react";
 
 import { Label } from "@/components/ui/label";
 import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectLabel,
+	SelectSeparator,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
+import {
 	BOTH_PRIMARY_SSID_TARGET,
 	buildPairedRuleName,
 	formatWlanFilterModeLabel,
@@ -70,6 +80,8 @@ export interface WlanSsidSelectFieldProps {
 	value: string;
 	ruleName: string;
 	policies: readonly WlanMacFilterPolicy[];
+	primaryPolicies?: readonly WlanMacFilterPolicy[];
+	secondaryPolicies?: readonly WlanMacFilterPolicy[];
 	essidById: ReadonlyMap<string, string>;
 	canPairBoth: boolean;
 	primary24g: WlanMacFilterPolicy | undefined;
@@ -79,10 +91,20 @@ export interface WlanSsidSelectFieldProps {
 	onChange: (value: string) => void;
 }
 
+function formatPolicyOptionLabel(
+	policy: WlanMacFilterPolicy,
+	essidById: ReadonlyMap<string, string>,
+): string {
+	const essid = essidById.get(policy.ssidId);
+	return `${policy.alias} (${policy.band}${essid ? ` · ${essid}` : ""}) — ${formatWlanFilterModeLabel(policy.mode)}`;
+}
+
 export function WlanSsidSelectField({
 	value,
 	ruleName,
 	policies,
+	primaryPolicies,
+	secondaryPolicies,
 	essidById,
 	canPairBoth,
 	primary24g,
@@ -95,35 +117,67 @@ export function WlanSsidSelectField({
 	const errorId = useId();
 	const isBothSelected = value === BOTH_PRIMARY_SSID_TARGET && primary24g && primary5g;
 
+	const primaryList = primaryPolicies ?? policies;
+	const secondaryList = secondaryPolicies ?? [];
+	const hasGroups = secondaryList.length > 0;
+
 	return (
 		<div className="space-y-1.5">
 			<Label htmlFor={selectId} className="text-xs font-medium text-foreground">
 				Target Wi-Fi SSID
 			</Label>
-			<select
-				id={selectId}
-				value={value}
+			<Select
+				value={value || undefined}
 				disabled={disabled || policies.length === 0}
-				aria-invalid={Boolean(error)}
-				aria-describedby={error ? errorId : undefined}
-				onChange={(event) => onChange(event.target.value)}
-				className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50"
+				onValueChange={onChange}
 			>
-				{canPairBoth ? (
-					<option value={BOTH_PRIMARY_SSID_TARGET}>
-						Both primary bands (2.4G {primary24g?.alias} + 5G {primary5g?.alias})
-					</option>
-				) : null}
-				{policies.map((policy) => {
-					const essid = essidById.get(policy.ssidId);
-					return (
-						<option key={policy.ssidId} value={policy.ssidId}>
-							{policy.alias} ({policy.band}
-							{essid ? ` · ${essid}` : ""}) — {formatWlanFilterModeLabel(policy.mode)}
-						</option>
-					);
-				})}
-			</select>
+				<SelectTrigger
+					id={selectId}
+					aria-invalid={Boolean(error)}
+					aria-describedby={error ? errorId : undefined}
+					className="w-full"
+				>
+					<SelectValue placeholder="Select a target Wi-Fi SSID" />
+				</SelectTrigger>
+				<SelectContent className="max-h-72">
+					{canPairBoth ? (
+						<>
+							<SelectGroup>
+								<SelectLabel>Quick Target</SelectLabel>
+								<SelectItem value={BOTH_PRIMARY_SSID_TARGET}>
+									Both primary bands (2.4G {primary24g?.alias} + 5G {primary5g?.alias})
+								</SelectItem>
+							</SelectGroup>
+							{policies.length > 0 ? <SelectSeparator /> : null}
+						</>
+					) : null}
+
+					{primaryList.length > 0 ? (
+						<SelectGroup>
+							<SelectLabel>{hasGroups ? "Primary SSIDs" : "Wi-Fi SSIDs"}</SelectLabel>
+							{primaryList.map((policy) => (
+								<SelectItem key={policy.ssidId} value={policy.ssidId}>
+									{formatPolicyOptionLabel(policy, essidById)}
+								</SelectItem>
+							))}
+						</SelectGroup>
+					) : null}
+
+					{hasGroups ? (
+						<>
+							{primaryList.length > 0 ? <SelectSeparator /> : null}
+							<SelectGroup>
+								<SelectLabel>Secondary SSIDs</SelectLabel>
+								{secondaryList.map((policy) => (
+									<SelectItem key={policy.ssidId} value={policy.ssidId}>
+										{formatPolicyOptionLabel(policy, essidById)}
+									</SelectItem>
+								))}
+							</SelectGroup>
+						</>
+					) : null}
+				</SelectContent>
+			</Select>
 			{isBothSelected && ruleName.trim().length > 0 ? (
 				<p className="font-mono text-[11px] wrap-anywhere text-muted-foreground">
 					Creates &ldquo;{buildPairedRuleName(ruleName, "-A")}&rdquo; ({primary24g.alias}) and
@@ -131,7 +185,7 @@ export function WlanSsidSelectField({
 				</p>
 			) : null}
 			{error ? (
-				<p id={errorId} role="alert" className="text-xs text-destructive">
+				<p id={errorId} role="alert" className="text-xs text-destructive-text">
 					{error}
 				</p>
 			) : null}

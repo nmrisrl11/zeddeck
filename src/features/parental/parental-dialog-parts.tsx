@@ -63,8 +63,11 @@ export interface SelfBlockWarningProps {
 
 export function SelfBlockWarning({ description }: SelfBlockWarningProps) {
 	return (
-		<div className="flex items-start gap-2.5 rounded-lg border border-band-24g/30 bg-band-24g/10 px-3 py-2.5 text-xs">
-			<AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-band-24g" aria-hidden="true" />
+		<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-2.5 text-xs">
+			<AlertTriangleIcon
+				className="mt-0.5 size-4 shrink-0 text-status-warning"
+				aria-hidden="true"
+			/>
 			<div className="min-w-0 space-y-0.5">
 				<p className="font-medium text-foreground">Avoid blocking your own computer</p>
 				<p className="text-muted-foreground">{description}</p>
@@ -104,22 +107,22 @@ export function QuickDevicePicker({
 					const selected = selectedMac === normalizeMac(device.macAddress);
 
 					return (
-						<button
+						<Button
 							key={device.id}
 							type="button"
+							variant={selected ? "default" : "outline"}
+							size="xs"
 							disabled={disabled}
 							aria-pressed={selected}
 							title={`${label} (${device.macAddress})`}
 							onClick={() => onPickDevice(device)}
 							className={cn(
-								"flex max-w-48 min-w-0 items-center gap-1.5 rounded-md border px-2 py-1 text-left text-xs transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50",
-								selected
-									? "border-primary/40 bg-primary/15 text-foreground"
-									: "border-border bg-card text-muted-foreground hover:text-foreground",
+								"max-w-48 min-w-0 justify-start text-left",
+								!selected && "text-muted-foreground",
 							)}
 						>
 							<span className="truncate font-medium">{label}</span>
-						</button>
+						</Button>
 					);
 				})}
 			</div>
@@ -158,22 +161,11 @@ export function ParentalEmptyCard({ onAddRule, onOpenDevices }: ParentalEmptyCar
 				quick-block any active client from the Connected Devices list.
 			</p>
 			<div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-				<Button
-					type="button"
-					size="sm"
-					onClick={onAddRule}
-					className="transition-colors duration-150"
-				>
+				<Button type="button" size="sm" onClick={onAddRule}>
 					<PlusIcon className="size-4" aria-hidden="true" />
 					<span>Add Rule</span>
 				</Button>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onClick={onOpenDevices}
-					className="border-border transition-colors duration-150"
-				>
+				<Button type="button" variant="outline" size="sm" onClick={onOpenDevices}>
 					<LaptopIcon className="size-4" aria-hidden="true" />
 					<span>Open Devices</span>
 				</Button>

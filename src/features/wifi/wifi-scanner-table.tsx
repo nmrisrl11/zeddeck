@@ -16,10 +16,12 @@ import {
 import { cn } from "@/lib/utils";
 import type { NearbyWifiNetwork } from "@/types/router";
 
-const SIGNAL_BADGE_CLASSES: Readonly<Record<SignalStrengthDisplay["label"], string>> = {
-	Good: "border-primary/30 bg-primary/12 text-primary",
-	Fair: "border-band-24g/30 bg-band-24g/12 text-band-24g",
-	Weak: "border-destructive/30 bg-destructive/12 text-destructive",
+const SIGNAL_BADGE_VARIANTS: Readonly<
+	Record<SignalStrengthDisplay["label"], "status" | "warning" | "destructive">
+> = {
+	Good: "status",
+	Fair: "warning",
+	Weak: "destructive",
 };
 
 export interface WifiScannerTableProps {
@@ -85,12 +87,7 @@ export function WifiScannerTable({ networks }: WifiScannerTableProps) {
 											<span className="font-mono text-xs text-foreground tabular-nums">
 												{signal.text}
 											</span>
-											<Badge
-												variant="outline"
-												className={cn("rounded-md text-xs", SIGNAL_BADGE_CLASSES[signal.label])}
-											>
-												{signal.label}
-											</Badge>
+											<Badge variant={SIGNAL_BADGE_VARIANTS[signal.label]}>{signal.label}</Badge>
 										</div>
 									) : (
 										<span className="font-mono text-xs text-muted-foreground">—</span>

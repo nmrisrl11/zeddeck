@@ -110,7 +110,7 @@ export function WlanMacFilterPanel() {
 	return (
 		<div className="space-y-4">
 			{inlineErrorGuidance ? (
-				<Alert variant="destructive" className="rounded-xl border-destructive/40 bg-card">
+				<Alert variant="destructive" className="rounded-xl">
 					<AlertCircleIcon className="size-4" aria-hidden="true" />
 					<AlertTitle className="flex items-center justify-between gap-2">
 						<span>{inlineErrorGuidance.title}</span>
@@ -120,7 +120,7 @@ export function WlanMacFilterPanel() {
 							size="icon-xs"
 							aria-label="Dismiss error"
 							onClick={() => setInlineError(null)}
-							className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+							className="shrink-0"
 						>
 							<XIcon className="size-3.5" aria-hidden="true" />
 						</Button>

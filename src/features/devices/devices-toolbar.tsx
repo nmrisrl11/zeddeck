@@ -26,14 +26,13 @@ export interface DevicesToolbarProps {
 interface BandFilterOption {
 	readonly value: DeviceBandFilter;
 	readonly label: string;
-	readonly dotClass?: string;
 }
 
 const BAND_FILTER_OPTIONS: readonly BandFilterOption[] = [
 	{ value: "all", label: "All" },
-	{ value: "wifi_5g", label: DEVICE_INTERFACE_META.wifi_5g.label, dotClass: "bg-band-5g" },
-	{ value: "wifi_24g", label: DEVICE_INTERFACE_META.wifi_24g.label, dotClass: "bg-band-24g" },
-	{ value: "lan", label: DEVICE_INTERFACE_META.lan.label, dotClass: "bg-band-lan" },
+	{ value: "wifi_5g", label: DEVICE_INTERFACE_META.wifi_5g.label },
+	{ value: "wifi_24g", label: DEVICE_INTERFACE_META.wifi_24g.label },
+	{ value: "lan", label: DEVICE_INTERFACE_META.lan.label },
 ];
 
 export function DevicesToolbar({
@@ -67,10 +66,7 @@ export function DevicesToolbar({
 					onChange={(event) => onSearchChange(event.target.value)}
 					aria-label="Search connected devices"
 					placeholder="Search name, hostname, IP, or MAC..."
-					className={cn(
-						"h-9 rounded-lg border-border bg-card pl-9 text-sm text-foreground placeholder:text-muted-foreground",
-						searchQuery.length > 0 && "pr-8",
-					)}
+					className={cn("h-9 rounded-lg bg-card pl-9 text-sm", searchQuery.length > 0 && "pr-8")}
 				/>
 				{searchQuery.length > 0 ? (
 					<Button
@@ -79,7 +75,7 @@ export function DevicesToolbar({
 						size="icon-xs"
 						aria-label="Clear search"
 						onClick={handleClearSearch}
-						className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+						className="absolute top-1/2 right-1.5 -translate-y-1/2"
 					>
 						<XIcon className="size-3.5" aria-hidden="true" />
 					</Button>
@@ -89,7 +85,7 @@ export function DevicesToolbar({
 			<div
 				role="group"
 				aria-label="Filter devices by network band"
-				className="inline-flex w-fit shrink-0 flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1"
+				className="inline-flex w-fit shrink-0 flex-wrap items-center gap-0.5 rounded-xl border border-border bg-muted/60 p-1"
 			>
 				{BAND_FILTER_OPTIONS.map((option) => {
 					const isActive = activeBand === option.value;
@@ -102,18 +98,12 @@ export function DevicesToolbar({
 							aria-pressed={isActive}
 							onClick={() => onBandChange(option.value)}
 							className={cn(
-								"inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.98] motion-reduce:active:scale-100",
+								"inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,transform,box-shadow] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-1 focus-visible:ring-offset-background active:scale-[0.98] motion-reduce:active:scale-100",
 								isActive
-									? "border-white/10 bg-muted text-foreground"
+									? "border-border bg-card text-foreground shadow-2xs"
 									: "border-transparent text-muted-foreground hover:text-foreground",
 							)}
 						>
-							{option.dotClass ? (
-								<span
-									className={cn("size-1.5 shrink-0 rounded-full", option.dotClass)}
-									aria-hidden="true"
-								/>
-							) : null}
 							<span>{option.label}</span>
 							<span
 								className={cn(

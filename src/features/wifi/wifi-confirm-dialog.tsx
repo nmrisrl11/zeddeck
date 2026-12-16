@@ -93,7 +93,7 @@ export function WifiConfirmDialog({
 			>
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
-						<WifiIcon className={cn("size-4 shrink-0", bandMeta.textClass)} aria-hidden="true" />
+						<WifiIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span>Apply Wi-Fi Changes?</span>
 					</DialogTitle>
 					<DialogDescription className="text-sm text-muted-foreground">
@@ -151,9 +151,9 @@ export function WifiConfirmDialog({
 						</ul>
 					) : null}
 
-					<div className="flex items-start gap-2.5 rounded-lg border border-band-24g/30 bg-band-24g/10 px-3 py-2.5 text-xs">
+					<div className="flex items-start gap-2.5 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-2.5 text-xs">
 						<AlertTriangleIcon
-							className="mt-0.5 size-4 shrink-0 text-band-24g"
+							className="mt-0.5 size-4 shrink-0 text-status-warning"
 							aria-hidden="true"
 						/>
 						<div className="min-w-0 space-y-0.5">
@@ -168,7 +168,7 @@ export function WifiConfirmDialog({
 					</div>
 
 					{errorGuidance ? (
-						<Alert variant="destructive" className="rounded-lg border-destructive/40 bg-background">
+						<Alert variant="destructive" className="rounded-lg">
 							<AlertCircleIcon className="size-4" aria-hidden="true" />
 							<AlertTitle>{errorGuidance.title}</AlertTitle>
 							<AlertDescription>{errorGuidance.description}</AlertDescription>
@@ -182,7 +182,6 @@ export function WifiConfirmDialog({
 						variant="outline"
 						disabled={isApplying}
 						onClick={() => handleOpenChange(false)}
-						className="transition-colors duration-150"
 					>
 						Cancel
 					</Button>
@@ -190,7 +189,6 @@ export function WifiConfirmDialog({
 						type="button"
 						disabled={isApplying || changes.length === 0}
 						onClick={() => void handleConfirm()}
-						className="transition-colors duration-150"
 					>
 						{isApplying ? (
 							<>

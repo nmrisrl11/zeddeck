@@ -60,10 +60,10 @@ function CopyableAddress(props: {
 						size="icon-xs"
 						aria-label={`Copy ${label} address ${value}`}
 						onClick={() => void onCopy(copyKey, value)}
-						className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+						className="shrink-0"
 					>
 						{isCopied ? (
-							<CheckIcon className="size-3.5 text-primary" aria-hidden="true" />
+							<CheckIcon className="size-3.5 text-status-online" aria-hidden="true" />
 						) : (
 							<CopyIcon className="size-3.5" aria-hidden="true" />
 						)}
@@ -119,7 +119,7 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 
 	return (
 		<TableRow className="border-border hover:bg-muted/40">
-			<TableCell className="max-w-52 min-w-40 px-3 py-2.5 whitespace-normal">
+			<TableCell className="max-w-48 min-w-36 px-3 py-2.5 whitespace-normal">
 				<DeviceNicknameEditor
 					macAddress={device.macAddress}
 					hostname={device.hostname}
@@ -132,10 +132,7 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 					<div className="flex min-w-0 items-center gap-1.5">
 						<Badge
 							variant="outline"
-							className={cn(
-								"shrink-0 rounded-md font-mono text-[11px] font-medium",
-								interfaceMeta.badgeClass,
-							)}
+							className={cn("shrink-0 font-mono text-[11px] font-medium", interfaceMeta.badgeClass)}
 						>
 							{interfaceMeta.label}
 						</Badge>
@@ -187,12 +184,9 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 				/>
 			</TableCell>
 			<TableCell className="px-3 py-2.5 text-right">
-				<div className="flex items-center justify-end gap-1.5">
+				<div className="flex items-center justify-end gap-2">
 					{isBlocked ? (
-						<Badge
-							variant="outline"
-							className="shrink-0 rounded-md border-destructive/30 bg-destructive/10 text-[11px] font-medium text-destructive"
-						>
+						<Badge variant="destructive" className="shrink-0 font-medium">
 							<ShieldBanIcon className="size-3" aria-hidden="true" />
 							<span>Blocked</span>
 						</Badge>
@@ -202,21 +196,16 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 							<TooltipTrigger asChild>
 								<Button
 									type="button"
-									variant="outline"
-									size="xs"
+									variant={isBlocked ? "outline" : "destructive-outline"}
+									size="sm"
 									aria-label={isBlocked ? `Unblock ${displayName}` : `Block ${displayName}`}
 									onClick={() => onToggleBlock(device, parentalRule, wlanBanRules)}
-									className={cn(
-										"shrink-0 border-border transition-colors duration-150",
-										isBlocked
-											? "text-foreground hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
-											: "text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive",
-									)}
+									className="h-7 shrink-0 px-2.5 text-xs"
 								>
 									{isBlocked ? (
-										<ShieldCheckIcon className="size-3" aria-hidden="true" />
+										<ShieldCheckIcon className="size-3.5" aria-hidden="true" />
 									) : (
-										<ShieldBanIcon className="size-3" aria-hidden="true" />
+										<ShieldBanIcon className="size-3.5" aria-hidden="true" />
 									)}
 									<span>{isBlocked ? "Unblock" : "Block"}</span>
 								</Button>

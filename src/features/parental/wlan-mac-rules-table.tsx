@@ -51,9 +51,9 @@ export function WlanMacRulesTable({
 	return (
 		<div className="space-y-4">
 			<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-				<div className="flex min-w-0 flex-wrap items-center gap-2">
+				<div className="flex min-w-0 flex-wrap items-baseline gap-2">
 					<h2 className="text-sm font-semibold text-foreground">MAC Filter Rules</h2>
-					<span className="rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+					<span className="font-mono text-xs text-muted-foreground tabular-nums">
 						{formatRuleCount(totalCount)}
 					</span>
 				</div>
@@ -73,7 +73,7 @@ export function WlanMacRulesTable({
 							onChange={(event) => onSearchChange(event.target.value)}
 							placeholder="Filter by name, MAC, SSID…"
 							aria-label="Filter Wi-Fi MAC rules"
-							className="h-8 rounded-md border-border bg-background pr-7 pl-8 text-xs"
+							className="h-8 pr-7 pl-8 text-xs"
 						/>
 						{searchQuery ? (
 							<Button
@@ -82,7 +82,7 @@ export function WlanMacRulesTable({
 								size="icon-xs"
 								aria-label="Clear search"
 								onClick={handleClearSearch}
-								className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+								className="absolute top-1/2 right-1 -translate-y-1/2"
 							>
 								<XIcon className="size-3" aria-hidden="true" />
 							</Button>
@@ -93,7 +93,7 @@ export function WlanMacRulesTable({
 						size="sm"
 						disabled={!hasPolicies}
 						onClick={onAddRule}
-						className="shrink-0 transition-colors duration-150"
+						className="shrink-0"
 					>
 						<PlusIcon className="size-4" aria-hidden="true" />
 						<span>Add MAC Rule</span>
@@ -123,7 +123,7 @@ export function WlanMacRulesTable({
 						variant="outline"
 						size="sm"
 						onClick={() => onSearchChange("")}
-						className="mt-3 rounded-lg border-border"
+						className="mt-3"
 					>
 						Clear search
 					</Button>

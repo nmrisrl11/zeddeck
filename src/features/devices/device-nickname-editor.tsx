@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CheckIcon, PencilIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MAX_DEVICE_LABEL_LENGTH } from "@/lib/device-labels";
+import { stripControlChars } from "@/lib/validators";
 
 export interface DeviceNicknameEditorProps {
 	macAddress: string;
@@ -23,6 +24,7 @@ export function DeviceNicknameEditor({
 	const [draft, setDraft] = useState("");
 	const inputRef = useRef<HTMLInputElement>(null);
 	const editButtonRef = useRef<HTMLButtonElement>(null);
+	const counterId = useId();
 
 	const trimmedHostname = hostname.trim();
 	const displayName = nickname || trimmedHostname || "Unnamed device";
@@ -48,12 +50,12 @@ export function DeviceNicknameEditor({
 	}
 
 	function handleStartEdit() {
-		setDraft(nickname ?? "");
+		setDraft(stripControlChars(nickname ?? "").slice(0, MAX_DEVICE_LABEL_LENGTH));
 		setIsEditing(true);
 	}
 
 	function handleSave() {
-		onSave(macAddress, draft);
+		onSave(macAddress, stripControlChars(draft).trim().slice(0, MAX_DEVICE_LABEL_LENGTH));
 		setIsEditing(false);
 		restoreEditButtonFocus();
 	}
@@ -75,38 +77,52 @@ export function DeviceNicknameEditor({
 
 	if (isEditing) {
 		return (
-			<div className="flex max-w-48 min-w-0 items-center gap-1.5">
-				<Input
-					ref={inputRef}
-					type="text"
-					value={draft}
-					maxLength={MAX_DEVICE_LABEL_LENGTH}
-					onChange={(event) => setDraft(event.target.value)}
-					onKeyDown={handleKeyDown}
-					aria-label={`Nickname for ${trimmedHostname || macAddress}`}
-					placeholder={trimmedHostname || "Enter device nickname"}
-					className="h-7 min-w-0 flex-1 rounded-md border-border bg-background px-2 text-xs text-foreground"
-				/>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-xs"
-					aria-label="Save nickname"
-					onClick={handleSave}
-					className="shrink-0 text-primary transition-colors duration-150 hover:bg-primary/15 hover:text-primary"
+			<div className="max-w-52 min-w-0 space-y-1">
+				<div className="flex min-w-0 items-center gap-1">
+					<Input
+						ref={inputRef}
+						type="text"
+						value={draft}
+						maxLength={MAX_DEVICE_LABEL_LENGTH}
+						onChange={(event) =>
+							setDraft(stripControlChars(event.target.value).slice(0, MAX_DEVICE_LABEL_LENGTH))
+						}
+						onKeyDown={handleKeyDown}
+						aria-label={`Nickname for ${trimmedHostname || macAddress}`}
+						aria-describedby={counterId}
+						placeholder={trimmedHostname || "Enter device nickname"}
+						className="h-7 min-w-0 flex-1 rounded-md px-2 text-xs"
+					/>
+					<Button
+						type="button"
+						variant="default"
+						size="icon-xs"
+						aria-label="Save nickname"
+						onClick={handleSave}
+						className="shrink-0"
+					>
+						<CheckIcon className="size-3" aria-hidden="true" />
+					</Button>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						aria-label="Cancel editing nickname"
+						onClick={handleCancel}
+						className="shrink-0"
+					>
+						<XIcon className="size-3.5" aria-hidden="true" />
+					</Button>
+				</div>
+				<div
+					id={counterId}
+					className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-muted-foreground"
 				>
-					<CheckIcon className="size-3.5" aria-hidden="true" />
-				</Button>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-xs"
-					aria-label="Cancel editing nickname"
-					onClick={handleCancel}
-					className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
-				>
-					<XIcon className="size-3.5" aria-hidden="true" />
-				</Button>
+					<span>Enter / Esc</span>
+					<span className="shrink-0 font-mono tabular-nums">
+						{draft.length}/{MAX_DEVICE_LABEL_LENGTH}
+					</span>
+				</div>
 			</div>
 		);
 	}
@@ -139,7 +155,7 @@ export function DeviceNicknameEditor({
 						size="icon-xs"
 						aria-label={`Edit nickname for ${displayName}`}
 						onClick={handleStartEdit}
-						className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+						className="shrink-0"
 					>
 						<PencilIcon className="size-3.5" aria-hidden="true" />
 					</Button>

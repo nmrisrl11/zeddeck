@@ -47,13 +47,19 @@ export function QuickBlockMethodPicker({
 				onClick={() => onSelectMethod("wlan_blacklist")}
 				onKeyDown={handleRadioKeyDown}
 				className={cn(
-					"flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.99] disabled:opacity-50 motion-reduce:active:scale-100",
+					"flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-[color,background-color,border-color,transform] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.99] disabled:opacity-50 motion-reduce:active:scale-100",
 					method === "wlan_blacklist"
-						? "border-destructive/40 bg-destructive/10 text-foreground"
-						: "border-border bg-muted/25 text-muted-foreground hover:text-foreground",
+						? "border-destructive/35 bg-destructive/10 text-foreground"
+						: "border-border bg-muted/25 text-muted-foreground hover:border-foreground/20 hover:text-foreground",
 				)}
 			>
-				<WifiOffIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+				<WifiOffIcon
+					className={cn(
+						"mt-0.5 size-4 shrink-0",
+						method === "wlan_blacklist" ? "text-destructive-text" : "text-muted-foreground",
+					)}
+					aria-hidden="true"
+				/>
 				<div className="min-w-0 space-y-0.5">
 					<p className="text-xs font-semibold text-foreground">
 						Wi-Fi Blacklist (Immediate MAC Block)
@@ -75,13 +81,19 @@ export function QuickBlockMethodPicker({
 				onClick={() => onSelectMethod("scheduled")}
 				onKeyDown={handleRadioKeyDown}
 				className={cn(
-					"flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.99] disabled:opacity-50 motion-reduce:active:scale-100",
+					"flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-[color,background-color,border-color,transform] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.99] disabled:opacity-50 motion-reduce:active:scale-100",
 					method === "scheduled"
-						? "border-white/15 bg-muted text-foreground"
-						: "border-border bg-muted/25 text-muted-foreground hover:text-foreground",
+						? "border-foreground/25 bg-accent text-foreground"
+						: "border-border bg-muted/25 text-muted-foreground hover:border-foreground/20 hover:text-foreground",
 				)}
 			>
-				<ClockIcon className="mt-0.5 size-4 shrink-0 text-band-24g" aria-hidden="true" />
+				<ClockIcon
+					className={cn(
+						"mt-0.5 size-4 shrink-0",
+						method === "scheduled" ? "text-foreground" : "text-muted-foreground",
+					)}
+					aria-hidden="true"
+				/>
 				<div className="min-w-0 space-y-0.5">
 					<p className="text-xs font-semibold text-foreground">Scheduled Internet Block (24/7)</p>
 					<p className="text-xs text-muted-foreground">

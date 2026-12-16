@@ -17,9 +17,13 @@ export interface WlanMacPolicyRowProps {
 
 function getModeButtonClass(mode: WlanMacFilterMode, active: boolean): string {
 	if (!active) return "border-transparent text-muted-foreground hover:text-foreground";
-	if (mode === "ban") return "border-destructive/35 bg-destructive/15 text-destructive";
-	if (mode === "allow") return "border-band-24g/35 bg-band-24g/15 text-band-24g";
-	return "border-white/10 bg-card text-foreground";
+	if (mode === "ban") {
+		return "border-destructive/30 bg-destructive/12 text-destructive-text shadow-2xs";
+	}
+	if (mode === "allow") {
+		return "border-status-warning/30 bg-status-warning/12 text-status-warning shadow-2xs";
+	}
+	return "border-border bg-card text-foreground shadow-2xs";
 }
 
 export function WlanMacPolicyRow({
@@ -95,7 +99,7 @@ export function WlanMacPolicyRow({
 				<div
 					role="radiogroup"
 					aria-label={`MAC filter mode for ${policy.alias}`}
-					className="inline-flex rounded-lg border border-border bg-muted/60 p-0.5"
+					className="inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
 				>
 					{WLAN_MAC_MODE_OPTIONS.map((option, index) => {
 						const active = policy.mode === option.value;
@@ -109,7 +113,7 @@ export function WlanMacPolicyRow({
 								onClick={() => onSelectMode(policy, option.value)}
 								onKeyDown={(event) => handleRadioKeyDown(event, index)}
 								className={cn(
-									"rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.97] disabled:opacity-50 motion-reduce:active:scale-100",
+									"rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.97] disabled:opacity-50 motion-reduce:active:scale-100",
 									getModeButtonClass(option.value, active),
 								)}
 							>

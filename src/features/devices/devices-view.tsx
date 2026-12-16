@@ -141,7 +141,7 @@ export function DevicesView() {
 								setSearchQuery("");
 								setDeviceBandFilter("all");
 							}}
-							className="mt-4 rounded-lg border-border"
+							className="mt-4"
 						>
 							Clear filters
 						</Button>
@@ -151,7 +151,7 @@ export function DevicesView() {
 				<Card className="gap-0 overflow-hidden rounded-xl border-border bg-card py-0 shadow-none">
 					<Table>
 						<TableHeader>
-							<TableRow className="border-border hover:bg-transparent">
+							<TableRow className="border-border bg-muted/35 hover:bg-muted/35">
 								{TABLE_COLUMNS.map((col) => (
 									<TableHead key={col} className="px-3 text-xs font-medium text-muted-foreground">
 										{col}

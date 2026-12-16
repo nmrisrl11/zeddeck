@@ -95,10 +95,7 @@ export const WlanMacRuleRow = memo(function WlanMacRuleRow({
 						{ssidLabel}
 					</span>
 					{policyMode === "disabled" ? (
-						<Badge
-							variant="outline"
-							className="shrink-0 rounded-md border-border bg-muted/60 text-[11px] text-muted-foreground"
-						>
+						<Badge variant="secondary" className="shrink-0 text-[11px]">
 							Filter off
 						</Badge>
 					) : null}
@@ -119,10 +116,10 @@ export const WlanMacRuleRow = memo(function WlanMacRuleRow({
 									size="icon-xs"
 									aria-label={`Copy MAC address ${rule.macAddress}`}
 									onClick={() => void onCopyMac(copyKey, rule.macAddress)}
-									className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+									className="shrink-0"
 								>
 									{isMacCopied ? (
-										<CheckIcon className="size-3.5 text-primary" aria-hidden="true" />
+										<CheckIcon className="size-3.5 text-status-online" aria-hidden="true" />
 									) : (
 										<CopyIcon className="size-3.5" aria-hidden="true" />
 									)}
@@ -144,7 +141,7 @@ export const WlanMacRuleRow = memo(function WlanMacRuleRow({
 								size="icon-xs"
 								aria-label={`Edit MAC rule ${displayName}`}
 								onClick={() => onEdit(rule)}
-								className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+								className="shrink-0"
 							>
 								<PencilIcon className="size-3.5" aria-hidden="true" />
 							</Button>
@@ -160,7 +157,7 @@ export const WlanMacRuleRow = memo(function WlanMacRuleRow({
 								size="icon-xs"
 								aria-label={`Delete MAC rule ${displayName}`}
 								onClick={() => onRequestDelete(rule)}
-								className="shrink-0 text-muted-foreground transition-colors duration-150 hover:bg-destructive/15 hover:text-destructive"
+								className="shrink-0 hover:bg-destructive/10 hover:text-destructive-text"
 							>
 								<Trash2Icon className="size-3.5" aria-hidden="true" />
 							</Button>

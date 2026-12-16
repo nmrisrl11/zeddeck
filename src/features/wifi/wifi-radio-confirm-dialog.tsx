@@ -78,7 +78,7 @@ export function WifiRadioConfirmDialog({
 			>
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
-						<AlertTriangleIcon className="size-4 shrink-0 text-band-24g" aria-hidden="true" />
+						<AlertTriangleIcon className="size-4 shrink-0 text-status-warning" aria-hidden="true" />
 						<span>Disable {bandMeta?.longLabel ?? "Wi-Fi"} Radio?</span>
 					</DialogTitle>
 					<DialogDescription className="text-sm text-muted-foreground">
@@ -102,9 +102,9 @@ export function WifiRadioConfirmDialog({
 						</div>
 					) : null}
 
-					<div className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs">
+					<div className="flex items-start gap-2.5 rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2.5 text-xs">
 						<AlertTriangleIcon
-							className="mt-0.5 size-4 shrink-0 text-destructive"
+							className="mt-0.5 size-4 shrink-0 text-destructive-text"
 							aria-hidden="true"
 						/>
 						<p className="min-w-0 text-muted-foreground">
@@ -115,7 +115,7 @@ export function WifiRadioConfirmDialog({
 					</div>
 
 					{errorGuidance ? (
-						<Alert variant="destructive" className="rounded-lg border-destructive/40 bg-background">
+						<Alert variant="destructive" className="rounded-lg">
 							<AlertCircleIcon className="size-4" aria-hidden="true" />
 							<AlertTitle>{errorGuidance.title}</AlertTitle>
 							<AlertDescription>{errorGuidance.description}</AlertDescription>
@@ -129,7 +129,6 @@ export function WifiRadioConfirmDialog({
 						variant="outline"
 						disabled={isApplying}
 						onClick={() => handleOpenChange(false)}
-						className="transition-colors duration-150"
 					>
 						Cancel
 					</Button>
@@ -138,7 +137,6 @@ export function WifiRadioConfirmDialog({
 						variant="destructive"
 						disabled={isApplying}
 						onClick={() => void handleConfirm()}
-						className="transition-colors duration-150"
 					>
 						{isApplying ? (
 							<>
