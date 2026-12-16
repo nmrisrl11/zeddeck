@@ -22,6 +22,9 @@
 		"build/**",
 		"pnpm-lock.yaml",
 		"skills-lock.json",
-		"coverage/**"
+		"coverage/**",
+		"playwright-report/**",
+		"test-results/**",
+		".playwright/**"
 	]
 }

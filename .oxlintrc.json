@@ -20,6 +20,17 @@
 		"node_modules/**",
 		"dist/**",
 		"build/**",
-		"coverage/**"
+		"coverage/**",
+		"playwright-report/**",
+		"test-results/**",
+		".playwright/**"
+	],
+	"overrides": [
+		{
+			"files": ["e2e/**"],
+			"rules": {
+				"react/rules-of-hooks": "off"
+			}
+		}
 	]
 }
