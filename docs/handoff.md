@@ -56,14 +56,13 @@ All toolchains are installed and both frontend and Rust builds pass cleanly:
 
 ---
 
-## 3. Immediate Next Step (Phase 4 — Overview & Connected Devices)
+## 3. Immediate Next Step (Phase 5 — Wi-Fi Controls & System Actions)
 
-1. **Completed Phases 1–3 (Verified Live on `https://192.168.1.1`):**
-   - Phase 1: ZTE F670L Rust client core (`error.rs`, `models.rs`, `security.rs`, `adapters/mod.rs`, `adapters/zte_f670l/{auth,xml,mod}.rs` + 6 anonymized XML fixtures).
-   - Phase 2: Managed `AppState`, `profile.json` store, 8 Tauri IPC commands, `RunEvent::Exit` logout hook, typed TS IPC bridge & client validators.
-   - Phase 3: Zustand session store, visibility-aware polling hook, `shadcn/ui` primitives, dark-console **Connect Screen** (`src/features/connect/`), and **AppShell** (`src/components/layout/`). Live login, dashboard fetch, saved-profile quick-connect, and clean logout verified against `https://192.168.1.1`.
-2. **Build Phase 4 (Overview & Connected Devices):**
-   - Add reusable hooks (`src/hooks/use-debounced-value.ts`, `src/hooks/use-copy-to-clipboard.ts`) and local MAC-keyed device nickname store (`src/lib/device-labels.ts`).
-   - Build **Overview** (`src/features/overview/`): 4 equal-height metric cards (Total, 5 GHz, 2.4 GHz, LAN), router metadata/uptime summary, and quick actions (Refresh Now, Jump to Devices/Wi-Fi, Reboot Router with confirmation modal).
-   - Build **Connected Devices** (`src/features/devices/`): searchable, band-filterable (`All`, `5G`, `2.4G`, `LAN`) table with semantic band badges, monospace IP/MAC + 1-click Copy feedback, and inline local device nickname editor persisted by MAC address.
-3. **Next After Phase 4:** Phase 5 (**Wi-Fi Management** & **System View**).
+1. **Completed Phases 1–4:**
+   - Phases 1–3: ZTE F670L Rust client core, Tauri IPC bridge + exit logout hook, Zustand store, polling hook, Connect screen, and AppShell (live-verified on `https://192.168.1.1`).
+   - Phase 4: Shared hooks (`use-debounced-value`, `use-copy-to-clipboard`), `device-labels.ts` (`useSyncExternalStore` MAC nicknames), `device-display.ts`, **Overview** (`src/features/overview/`), and **Connected Devices** (`src/features/devices/`), wired into `AppShell` with 0 errors/0 warnings.
+2. **Build Phase 5 (Wi-Fi Management & System View):**
+   - **Wi-Fi Management (`src/features/wifi/`):** 2.4 GHz & 5 GHz network cards with SSID input, password field (show/hide + 1-click copy), Enable & Hide SSID switches, client + Rust validation (`1–32` UTF-8 bytes SSID, `8–63` ASCII passphrase), dirty-state diff detection, and confirmation `Dialog` warning of temporary Wi-Fi disconnect before applying.
+   - **System View (`src/features/system/`):** Router hardware/firmware/uptime metadata, **Reboot Router** (reusing `RebootConfirmDialog`), **Saved Credentials** management (`Forget saved credentials` from Windows Credential Manager), and **Disconnect** (clean router logout).
+   - Wire `<WifiView />` and `<SystemView />` into `src/components/layout/app-shell.tsx`.
+3. **Next After Phase 5:** Phase 6 (App icon, privacy audit, CI, MIT `LICENSE`, packaging `.exe`/`.msi`, v1.0.0 release).

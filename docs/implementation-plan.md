@@ -51,13 +51,14 @@
 
 ---
 
-## Phase 4 — Overview & Connected Devices
+## Phase 4 — Overview & Connected Devices (Complete)
 
-- [ ] Build **Overview** (`src/features/overview/`): 4 equal-height metric cards (Total, 5 GHz, 2.4 GHz, LAN) + router summary + quick actions.
-- [ ] Build **Connected Devices** (`src/features/devices/`):
-  - Search bar (matches nickname, hostname, IP, MAC) + segmented band filter (`All`, `5G`, `2.4G`, `LAN`)
-  - Monospace IP & MAC columns with 1-click Copy buttons and subtle copied feedback
-  - Local device nickname editor (`src/lib/device-labels.ts`, persisted by MAC address)
+- [x] Add shared hooks (`src/hooks/use-debounced-value.ts`, `src/hooks/use-copy-to-clipboard.ts`), band display metadata (`src/lib/device-display.ts`), and local MAC-keyed device nickname store (`src/lib/device-labels.ts`).
+- [x] Build **Overview** (`src/features/overview/`): 4 equal-height click-through metric cards (Total, 5 GHz, 2.4 GHz, LAN) + router summary + quick actions + reusable `RebootConfirmDialog`.
+- [x] Build **Connected Devices** (`src/features/devices/`):
+  - Debounced + `useDeferredValue` search bar (matches nickname, hostname, IP, MAC) + segmented band filter (`All`, `5G`, `2.4G`, `LAN`)
+  - Memoized zero-CLS table rows with monospace IP & MAC columns, 1-click Copy buttons, and subtle copied feedback
+  - Inline keyboard-accessible local device nickname editor (`src/lib/device-labels.ts`, persisted by MAC address)
 
 ---
 
