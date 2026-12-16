@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
+
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
@@ -7,9 +8,11 @@ const alertVariants = cva(
 	{
 		variants: {
 			variant: {
-				default: "bg-card text-card-foreground",
+				default: "border-border bg-card text-card-foreground",
+				warning:
+					"border-status-warning/30 bg-status-warning/8 text-foreground *:data-[slot=alert-description]:text-muted-foreground [&>svg]:text-status-warning",
 				destructive:
-					"bg-card text-destructive *:data-[slot=alert-description]:text-muted-foreground [&>svg]:text-current",
+					"border-destructive/30 bg-destructive/8 text-destructive-text *:data-[slot=alert-description]:text-foreground/85 [&>svg]:text-destructive-text",
 			},
 		},
 		defaultVariants: {

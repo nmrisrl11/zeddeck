@@ -8,26 +8,27 @@ export interface DeviceInterfaceMeta {
 }
 
 /**
- * Single source of truth for network interface band labels and semantic styling.
+ * Single source of truth for network interface band labels and calm,
+ * low-noise metadata styling so read-only labels never compete with buttons.
  */
 export const DEVICE_INTERFACE_META: Readonly<Record<DeviceInterface, DeviceInterfaceMeta>> = {
 	wifi_5g: {
 		label: "5G",
 		longLabel: "5 GHz Wi-Fi",
-		textClass: "text-band-5g",
-		badgeClass: "border-band-5g/30 bg-band-5g/12 text-band-5g",
+		textClass: "text-muted-foreground",
+		badgeClass: "border-border bg-muted/75 text-foreground/85",
 	},
 	wifi_24g: {
 		label: "2.4G",
 		longLabel: "2.4 GHz Wi-Fi",
-		textClass: "text-band-24g",
-		badgeClass: "border-band-24g/30 bg-band-24g/12 text-band-24g",
+		textClass: "text-muted-foreground",
+		badgeClass: "border-border bg-muted/50 text-muted-foreground",
 	},
 	lan: {
 		label: "LAN",
 		longLabel: "Wired LAN",
-		textClass: "text-band-lan",
-		badgeClass: "border-band-lan/30 bg-band-lan/12 text-band-lan",
+		textClass: "text-muted-foreground",
+		badgeClass: "border-border bg-transparent text-muted-foreground",
 	},
 };
 

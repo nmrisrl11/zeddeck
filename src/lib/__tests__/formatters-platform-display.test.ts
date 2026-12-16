@@ -219,21 +219,24 @@ describe("getRouterErrorGuidance", () => {
 });
 
 describe("device-display metadata and signal thresholds", () => {
-	it("returns consistent semantic metadata for device interfaces and Wi-Fi bands", () => {
+	it("returns consistent quiet neutral metadata for device interfaces and Wi-Fi bands", () => {
 		expect(getDeviceInterfaceMeta("wifi_5g")).toMatchObject({
 			label: "5G",
 			longLabel: "5 GHz Wi-Fi",
-			textClass: "text-band-5g",
+			textClass: "text-muted-foreground",
+			badgeClass: "border-border bg-muted/75 text-foreground/85",
 		});
 		expect(getDeviceInterfaceMeta("wifi_24g")).toMatchObject({
 			label: "2.4G",
 			longLabel: "2.4 GHz Wi-Fi",
-			textClass: "text-band-24g",
+			textClass: "text-muted-foreground",
+			badgeClass: "border-border bg-muted/50 text-muted-foreground",
 		});
 		expect(getDeviceInterfaceMeta("lan")).toMatchObject({
 			label: "LAN",
 			longLabel: "Wired LAN",
-			textClass: "text-band-lan",
+			textClass: "text-muted-foreground",
+			badgeClass: "border-border bg-transparent text-muted-foreground",
 		});
 
 		expect(getWifiBandMeta("2.4G")).toBe(getDeviceInterfaceMeta("wifi_24g"));

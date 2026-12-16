@@ -10,13 +10,17 @@
 		overscroll-behavior: none;
 	}
 
+	html.light {
+		color-scheme: light;
+	}
+
 	body {
 		@apply min-h-dvh bg-background font-sans text-foreground antialiased;
 		overscroll-behavior: none;
 	}
 
 	::selection {
-		background-color: rgba(16, 185, 129, 0.28);
+		background-color: var(--selection-bg);
 		color: var(--foreground);
 	}
 
@@ -35,5 +39,32 @@
 		html {
 			scroll-behavior: auto;
 		}
+
+		.zeddeck-bus-pulse {
+			animation: none;
+			opacity: 0;
+		}
 	}
+}
+
+@keyframes zeddeck-bus-pulse {
+	0% {
+		transform: translateX(-100%);
+		opacity: 0;
+	}
+	15% {
+		opacity: 0.9;
+	}
+	85% {
+		opacity: 0.9;
+	}
+	100% {
+		transform: translateX(360%);
+		opacity: 0;
+	}
+}
+
+.zeddeck-bus-pulse {
+	animation: zeddeck-bus-pulse 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+	will-change: transform, opacity;
 }

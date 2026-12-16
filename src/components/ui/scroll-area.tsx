@@ -1,8 +1,7 @@
-"use client";
-
 import * as React from "react";
-import { cn } from "@/lib/utils";
 import { ScrollArea as ScrollAreaPrimitive } from "radix-ui";
+
+import { cn } from "@/lib/utils";
 
 function ScrollArea({
 	className,
@@ -17,7 +16,7 @@ function ScrollArea({
 		>
 			<ScrollAreaPrimitive.Viewport
 				data-slot="scroll-area-viewport"
-				className="size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 [&>div]:block!"
+				className="size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-ring/60 [&>div]:block!"
 			>
 				{children}
 			</ScrollAreaPrimitive.Viewport>
@@ -37,7 +36,7 @@ function ScrollBar({
 			data-slot="scroll-area-scrollbar"
 			orientation={orientation}
 			className={cn(
-				"flex touch-none p-px transition-colors select-none",
+				"flex touch-none p-px transition-colors duration-150 select-none",
 				orientation === "vertical" && "h-full w-2.5 border-l border-l-transparent",
 				orientation === "horizontal" && "h-2.5 flex-col border-t border-t-transparent",
 				className,
@@ -46,7 +45,7 @@ function ScrollBar({
 		>
 			<ScrollAreaPrimitive.ScrollAreaThumb
 				data-slot="scroll-area-thumb"
-				className="relative flex-1 rounded-full bg-border"
+				className="relative flex-1 rounded-full bg-border transition-colors duration-150 hover:bg-muted-foreground/40"
 			/>
 		</ScrollAreaPrimitive.ScrollAreaScrollbar>
 	);

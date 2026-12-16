@@ -1,7 +1,25 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark" data-theme="dark">
 	<head>
 		<meta charset="UTF-8" />
+		<meta name="color-scheme" content="dark" />
+		<script>
+			(() => {
+				try {
+					const stored = window.localStorage.getItem("zeddeck.theme.v1");
+					const theme = stored === "light" ? "light" : "dark";
+					const root = document.documentElement;
+					root.classList.toggle("dark", theme === "dark");
+					root.classList.toggle("light", theme === "light");
+					root.dataset.theme = theme;
+					root.style.colorScheme = theme;
+					const meta = document.querySelector('meta[name="color-scheme"]');
+					if (meta) meta.setAttribute("content", theme);
+				} catch {
+					// Preserve dark default if localStorage is unavailable.
+				}
+			})();
+		</script>
 		<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
 		<link rel="apple-touch-icon" sizes="256x256" href="/zeddeck-icon.png" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
