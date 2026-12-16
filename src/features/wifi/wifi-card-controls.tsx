@@ -44,23 +44,24 @@ export function WifiField(props: WifiFieldProps) {
 	);
 }
 
-interface IconTooltipButtonProps {
+export interface IconTooltipButtonProps {
 	label: string;
 	tooltip: string;
+	size?: "icon" | "icon-xs";
 	disabled?: boolean;
 	pressed?: boolean;
 	onClick: () => void;
 	children: ReactNode;
 }
 
-function IconTooltipButton(props: IconTooltipButtonProps) {
+export function IconTooltipButton(props: IconTooltipButtonProps) {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
 				<Button
 					type="button"
 					variant="outline"
-					size="icon"
+					size={props.size ?? "icon"}
 					disabled={props.disabled}
 					aria-label={props.label}
 					aria-pressed={props.pressed}

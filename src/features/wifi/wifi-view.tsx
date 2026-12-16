@@ -1,184 +1,50 @@
-import { useId, useMemo, useState } from "react";
-import { ChevronDownIcon, ChevronUpIcon, InfoIcon, WifiIcon } from "lucide-react";
+import { RadarIcon, SlidersHorizontalIcon, WifiIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { parseWifiApIndex, partitionWifiNetworks } from "@/features/wifi/wifi-diff";
-import { WifiNetworkCard } from "@/features/wifi/wifi-network-card";
-import { useRouterStore } from "@/stores/router-store";
-import type { ConnectedDevice, WifiNetwork } from "@/types/router";
-
-const EMPTY_WIFI: readonly WifiNetwork[] = [];
-const EMPTY_DEVICES: readonly ConnectedDevice[] = [];
-
-function buildClientCounts(
-	networks: readonly WifiNetwork[],
-	devices: readonly ConnectedDevice[],
-	primaryNetworks: readonly WifiNetwork[],
-): ReadonlyMap<string, number> {
-	const counts = new Map<string, number>();
-	const byApIndex = new Map<number, string>();
-	const byBandAndSsid = new Map<string, string>();
-	const primaryByBand = new Map<WifiNetwork["band"], string>();
-
-	for (const network of networks) {
-		const apIndex = parseWifiApIndex(network.id);
-		if (apIndex !== null) {
-			byApIndex.set(apIndex, network.id);
-		}
-		const trimmedSsid = network.ssid.trim();
-		if (trimmedSsid.length > 0 && !byBandAndSsid.has(`${network.band}:${trimmedSsid}`)) {
-			byBandAndSsid.set(`${network.band}:${trimmedSsid}`, network.id);
-		}
-	}
-
-	for (const network of primaryNetworks) {
-		if (!primaryByBand.has(network.band)) {
-			primaryByBand.set(network.band, network.id);
-		}
-	}
-
-	for (const device of devices) {
-		if (device.interface === "lan") {
-			continue;
-		}
-		const band: WifiNetwork["band"] = device.interface === "wifi_5g" ? "5G" : "2.4G";
-		const trimmedSsid = device.ssidName?.trim() ?? "";
-		const targetId =
-			(device.ssidIndex !== null ? byApIndex.get(device.ssidIndex) : undefined) ??
-			(trimmedSsid.length > 0 ? byBandAndSsid.get(`${band}:${trimmedSsid}`) : undefined) ??
-			primaryByBand.get(band);
-
-		if (targetId) {
-			counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
-		}
-	}
-
-	return counts;
-}
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { WifiAdvancedControls } from "@/features/wifi/wifi-advanced-controls";
+import { WifiNetworksTab } from "@/features/wifi/wifi-networks-tab";
+import { WifiScannerPanel } from "@/features/wifi/wifi-scanner-panel";
 
 export function WifiView() {
-	const dashboard = useRouterStore((state) => state.dashboard);
-	const updateWifiNetwork = useRouterStore((state) => state.updateWifiNetwork);
-
-	const [showAdditional, setShowAdditional] = useState(false);
-	const additionalSectionId = useId();
-
-	const networks = dashboard?.wifi ?? EMPTY_WIFI;
-	const devices = dashboard?.devices ?? EMPTY_DEVICES;
-
-	const { primary, additional, sharedPrimarySsid } = useMemo(
-		() => partitionWifiNetworks(networks),
-		[networks],
-	);
-
-	const clientCounts = useMemo(
-		() => buildClientCounts(networks, devices, primary),
-		[networks, devices, primary],
-	);
-
-	if (dashboard === null) {
-		return (
-			<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
-				<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
-					<WifiIcon className="size-5" aria-hidden="true" />
-				</div>
-				<h2 className="text-sm font-semibold text-foreground">Loading wireless networks…</h2>
-				<p className="mt-1 max-w-sm text-xs text-muted-foreground">
-					Fetching 2.4 GHz and 5 GHz SSID settings from your local gateway.
-				</p>
-			</Card>
-		);
-	}
-
-	if (networks.length === 0) {
-		return (
-			<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
-				<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
-					<WifiIcon className="size-5" aria-hidden="true" />
-				</div>
-				<h2 className="text-sm font-semibold text-foreground">No Wi-Fi networks detected</h2>
-				<p className="mt-1 max-w-sm text-xs text-muted-foreground">
-					Your router did not return any configurable wireless SSID slots. Try refreshing to check
-					again.
-				</p>
-			</Card>
-		);
-	}
-
-	const additionalNoun = additional.length === 1 ? "slot" : "slots";
-
 	return (
-		<section aria-label="Wi-Fi networks" className="space-y-4">
-			{sharedPrimarySsid ? (
-				<div
-					role="note"
-					className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs"
-				>
-					<InfoIcon className="mt-0.5 size-4 shrink-0 text-band-5g" aria-hidden="true" />
-					<p className="min-w-0 text-muted-foreground">
-						<span className="font-medium text-foreground">Band Steering may be active.</span> Your
-						2.4 GHz and 5 GHz primary networks share the SSID{" "}
-						<span className="font-mono wrap-anywhere text-foreground">{sharedPrimarySsid}</span>.
-						Changing only one band will split them into separate network names.
-					</p>
-				</div>
-			) : null}
+		<section aria-label="Wi-Fi management" className="space-y-4">
+			<Tabs defaultValue="networks" className="gap-4">
+				<TabsList className="h-auto flex-wrap gap-1 rounded-xl border border-border bg-muted/60 p-1">
+					<TabsTrigger
+						value="networks"
+						className="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 data-[state=active]:border-white/10 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-none"
+					>
+						<WifiIcon className="size-3.5" aria-hidden="true" />
+						<span>Networks</span>
+					</TabsTrigger>
+					<TabsTrigger
+						value="advanced"
+						className="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 data-[state=active]:border-white/10 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-none"
+					>
+						<SlidersHorizontalIcon className="size-3.5" aria-hidden="true" />
+						<span>Radio &amp; Advanced</span>
+					</TabsTrigger>
+					<TabsTrigger
+						value="scanner"
+						className="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 data-[state=active]:border-white/10 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-none"
+					>
+						<RadarIcon className="size-3.5" aria-hidden="true" />
+						<span>Nearby Scan</span>
+					</TabsTrigger>
+				</TabsList>
 
-			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-				{primary.map((network) => (
-					<WifiNetworkCard
-						key={network.id}
-						network={network}
-						clientCount={clientCounts.get(network.id) ?? 0}
-						onUpdateWifi={updateWifiNetwork}
-					/>
-				))}
-			</div>
+				<TabsContent value="networks" className="mt-0">
+					<WifiNetworksTab />
+				</TabsContent>
 
-			{additional.length > 0 ? (
-				<div className="space-y-4 pt-1">
-					<div className="flex items-center gap-3">
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							aria-expanded={showAdditional}
-							aria-controls={showAdditional ? additionalSectionId : undefined}
-							onClick={() => setShowAdditional((prev) => !prev)}
-							className="border-border bg-card text-muted-foreground transition-colors duration-150 hover:text-foreground"
-						>
-							{showAdditional ? (
-								<>
-									<ChevronUpIcon className="size-4" aria-hidden="true" />
-									<span>Hide additional SSID {additionalNoun}</span>
-								</>
-							) : (
-								<>
-									<ChevronDownIcon className="size-4" aria-hidden="true" />
-									<span>
-										Show {additional.length} additional SSID {additionalNoun}
-									</span>
-								</>
-							)}
-						</Button>
-						<div className="h-px flex-1 bg-border" aria-hidden="true" />
-					</div>
+				<TabsContent value="advanced" className="mt-0">
+					<WifiAdvancedControls />
+				</TabsContent>
 
-					{showAdditional ? (
-						<div id={additionalSectionId} className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-							{additional.map((network) => (
-								<WifiNetworkCard
-									key={network.id}
-									network={network}
-									clientCount={clientCounts.get(network.id) ?? 0}
-									onUpdateWifi={updateWifiNetwork}
-								/>
-							))}
-						</div>
-					) : null}
-				</div>
-			) : null}
+				<TabsContent value="scanner" className="mt-0">
+					<WifiScannerPanel />
+				</TabsContent>
+			</Tabs>
 		</section>
 	);
 }

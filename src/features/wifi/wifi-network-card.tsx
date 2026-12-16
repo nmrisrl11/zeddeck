@@ -1,16 +1,16 @@
 import { useId, useState } from "react";
-import { CheckCircle2Icon, LaptopIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { CheckCircle2Icon, RotateCcwIcon, XIcon } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { WifiField, WifiPasswordField, WifiToggleGroup } from "@/features/wifi/wifi-card-controls";
 import { WifiConfirmDialog } from "@/features/wifi/wifi-confirm-dialog";
 import { evaluateWifiDraft, updateWifiOverrides, type WifiDraft } from "@/features/wifi/wifi-diff";
+import { WifiNetworkCardHeader } from "@/features/wifi/wifi-network-card-header";
+import { WifiQrDialog } from "@/features/wifi/wifi-qr-dialog";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { getWifiBandMeta } from "@/lib/device-display";
-import { cn } from "@/lib/utils";
 import type { RouterErrorPayload, WifiNetwork, WifiUpdatePayload } from "@/types/router";
 
 export interface WifiNetworkCardProps {
@@ -23,6 +23,7 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 	const [overrides, setOverrides] = useState<Partial<WifiDraft>>({});
 	const [showPassword, setShowPassword] = useState(false);
 	const [confirmOpen, setConfirmOpen] = useState(false);
+	const [qrOpen, setQrOpen] = useState(false);
 	const [appliedSuccess, setAppliedSuccess] = useState(false);
 
 	const { copiedKey, copy } = useCopyToClipboard();
@@ -31,7 +32,6 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 	const bandMeta = getWifiBandMeta(network.band);
 	const copyKey = `wifi-pw:${network.id}`;
 	const canSave = state.isDirty && state.validatedPayload !== null;
-	const showClients = network.enabled || clientCount > 0;
 	const pendingNoun = state.changes.length === 1 ? "change" : "changes";
 	const statusText = state.isDirty
 		? `${state.changes.length} pending ${pendingNoun}`
@@ -58,55 +58,11 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 	return (
 		<>
 			<Card className="gap-0 rounded-xl border-border bg-card py-0 shadow-none">
-				<CardHeader className="gap-2 border-b border-border px-5 py-4">
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<div className="flex min-w-0 items-center gap-2">
-							<Badge
-								variant="outline"
-								className={cn("shrink-0 rounded-md font-mono text-xs", bandMeta.badgeClass)}
-							>
-								{bandMeta.label}
-							</Badge>
-							<h2 className="truncate text-sm font-semibold text-foreground">
-								{bandMeta.longLabel}
-							</h2>
-							{network.alias ? (
-								<span
-									title={network.alias}
-									className="max-w-28 shrink-0 truncate font-mono text-xs text-muted-foreground"
-								>
-									{network.alias}
-								</span>
-							) : null}
-						</div>
-
-						<div className="flex min-w-0 items-center gap-1.5">
-							{network.securityMode ? (
-								<Badge
-									variant="secondary"
-									title={network.securityMode}
-									className="max-w-44 min-w-0 justify-start rounded-md font-mono text-xs text-muted-foreground"
-								>
-									<span className="truncate">{network.securityMode}</span>
-								</Badge>
-							) : null}
-							<Badge
-								variant="outline"
-								className={cn(
-									"shrink-0 rounded-md border-border text-xs text-muted-foreground",
-									showClients && "gap-1 font-mono tabular-nums",
-								)}
-							>
-								{showClients ? <LaptopIcon className="size-3" aria-hidden="true" /> : null}
-								<span>
-									{showClients
-										? `${clientCount} ${clientCount === 1 ? "client" : "clients"}`
-										: "Disabled"}
-								</span>
-							</Badge>
-						</div>
-					</div>
-				</CardHeader>
+				<WifiNetworkCardHeader
+					network={network}
+					clientCount={clientCount}
+					onOpenQr={() => setQrOpen(true)}
+				/>
 
 				<CardContent className="space-y-4 px-5 py-4">
 					<WifiField
@@ -214,6 +170,7 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 				changes={state.changes}
 				onConfirm={handleConfirmApply}
 			/>
+			<WifiQrDialog open={qrOpen} onOpenChange={setQrOpen} network={network} />
 		</>
 	);
 }
