@@ -80,10 +80,7 @@ impl From<reqwest::Error> for RouterError {
             );
         }
         if let Some(status) = err.status() {
-            return Self::HttpError(format!(
-                "Router returned HTTP status {}.",
-                status.as_u16()
-            ));
+            return Self::HttpError(format!("Router returned HTTP status {}.", status.as_u16()));
         }
         Self::HttpError("Unexpected network error while communicating with the router.".into())
     }

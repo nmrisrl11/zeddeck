@@ -204,9 +204,8 @@ pub fn write_profile_to(path: &Path, profile: &SavedProfile) -> Result<(), Route
         RouterError::ParseError("Failed to serialize saved connection profile.".into())
     })?;
 
-    fs::write(path, json).map_err(|_| {
-        RouterError::KeychainError("Failed to write saved connection profile.".into())
-    })
+    fs::write(path, json)
+        .map_err(|_| RouterError::KeychainError("Failed to write saved connection profile.".into()))
 }
 
 /// Deletes the profile metadata file at `path`. Succeeds cleanly if the file does not exist.
@@ -369,9 +368,15 @@ mod tests {
 
         // Strictly verify only the three non-sensitive keys are persisted.
         assert_eq!(obj.len(), 3);
-        assert_eq!(obj.get("gatewayUrl").and_then(|v| v.as_str()), Some("https://192.168.1.1"));
+        assert_eq!(
+            obj.get("gatewayUrl").and_then(|v| v.as_str()),
+            Some("https://192.168.1.1")
+        );
         assert_eq!(obj.get("username").and_then(|v| v.as_str()), Some("admin"));
-        assert_eq!(obj.get("hasSavedPassword").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            obj.get("hasSavedPassword").and_then(|v| v.as_bool()),
+            Some(true)
+        );
         assert!(!obj.contains_key("password"));
         assert!(!obj.contains_key("passphrase"));
         assert!(!obj.contains_key("secret"));

@@ -126,8 +126,9 @@ pub fn encode_para_value(src: &str, key: &str, iv: &str) -> Result<String, Route
     }
     let msg_len = buf.len();
 
-    let encryptor = Aes256CbcEnc::new_from_slices(&key_bytes, &iv_bytes)
-        .map_err(|_| RouterError::ParseError("Failed to initialize router payload cipher.".into()))?;
+    let encryptor = Aes256CbcEnc::new_from_slices(&key_bytes, &iv_bytes).map_err(|_| {
+        RouterError::ParseError("Failed to initialize router payload cipher.".into())
+    })?;
 
     let ciphertext = encryptor
         .encrypt_padded_mut::<NoPadding>(&mut buf, msg_len)
@@ -206,14 +207,15 @@ pub fn try_decode_base64_ascii(raw: &str) -> Option<String> {
 /// matching `JSEncrypt.encrypt(srcStr)` in ZTE's `asyEncode(srcStr)`.
 pub fn asy_encode(plaintext: &str, pubkey_pem: Option<&str>) -> Result<String, RouterError> {
     let pem = pubkey_pem.unwrap_or(DEFAULT_ZTE_RSA_PUBKEY_PEM);
-    let pub_key = RsaPublicKey::from_public_key_pem(pem).map_err(|_| {
-        RouterError::ParseError("Failed to parse router RSA public key.".into())
-    })?;
+    let pub_key = RsaPublicKey::from_public_key_pem(pem)
+        .map_err(|_| RouterError::ParseError("Failed to parse router RSA public key.".into()))?;
 
     let mut rng = OsRng;
     let encrypted = pub_key
         .encrypt(&mut rng, Pkcs1v15Encrypt, plaintext.as_bytes())
-        .map_err(|_| RouterError::ParseError("Failed to RSA-encrypt router control payload.".into()))?;
+        .map_err(|_| {
+            RouterError::ParseError("Failed to RSA-encrypt router control payload.".into())
+        })?;
 
     Ok(BASE64.encode(encrypted))
 }
@@ -289,18 +291,20 @@ mod tests {
         let iv = "6543210987654321";
 
         let samples = [
-            "12345678",                     // 8 bytes (< 1 block)
-            "ExamplePass24G!",              // 15 bytes (1 byte pad)
-            "Exactly16Chars!!",             // 16 bytes (exact block boundary)
-            "SeventeenChars17!",            // 17 bytes (2 blocks)
+            "12345678",                      // 8 bytes (< 1 block)
+            "ExamplePass24G!",               // 15 bytes (1 byte pad)
+            "Exactly16Chars!!",              // 16 bytes (exact block boundary)
+            "SeventeenChars17!",             // 17 bytes (2 blocks)
             "Pass with spaces & symbols ~!", // 29 bytes
-            &"A".repeat(63),                // max WPA2 passphrase length (63 bytes)
+            &"A".repeat(63),                 // max WPA2 passphrase length (63 bytes)
         ];
 
         for plain in samples {
             let encrypted = encode_para_value(plain, key, iv).expect("encode should succeed");
             assert_ne!(encrypted, plain);
-            let raw_ct = BASE64.decode(&encrypted).expect("ciphertext must be valid Base64");
+            let raw_ct = BASE64
+                .decode(&encrypted)
+                .expect("ciphertext must be valid Base64");
             assert_eq!(raw_ct.len() % 16, 0);
 
             let decrypted = decode_para_value(&encrypted, key, iv).expect("decode should succeed");
@@ -313,8 +317,7 @@ mod tests {
         let session_token = "st9876543210abcdef";
         let reversed_iv: String = session_token.chars().rev().collect();
 
-        let encrypted =
-            encode_para_value("ExamplePass5G!", session_token, &reversed_iv).unwrap();
+        let encrypted = encode_para_value("ExamplePass5G!", session_token, &reversed_iv).unwrap();
         assert_eq!(
             decode_get_value(&encrypted, session_token).as_deref(),
             Some("ExamplePass5G!")

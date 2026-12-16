@@ -1,0 +1,35 @@
+<ajax_response_xml_root>
+  <IF_ERRORPARAM>SUCC</IF_ERRORPARAM>
+  <IF_ERRORTYPE>SUCC</IF_ERRORTYPE>
+  <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+  <IF_ERRORID>0</IF_ERRORID>
+  <OBJ_WLANGETNEBAP_ID>
+    <Instance>
+      <ParaName>Essid</ParaName><ParaValue>Neighbor_Slow</ParaValue>
+      <ParaName>MacAddr</ParaName><ParaValue>02:00:00:00:08:01</ParaValue>
+      <ParaName>Channel</ParaName><ParaValue>11</ParaValue>
+      <ParaName>Signal</ParaName><ParaValue>-78</ParaValue>
+      <ParaName>Noise</ParaName><ParaValue>-92</ParaValue>
+      <ParaName>BeaconIntervel</ParaName><ParaValue>100</ParaValue>
+      <ParaName>AuthMode</ParaName><ParaValue>WPA2-PSK</ParaValue>
+      <ParaName>Standard</ParaName><ParaValue>11b/g/n</ParaValue>
+    </Instance>
+    <Instance>
+      <ParaName>Essid</ParaName><ParaValue>Neighbor_Strong</ParaValue>
+      <ParaName>MacAddr</ParaName><ParaValue>02:00:00:00:08:02</ParaValue>
+      <ParaName>Channel</ParaName><ParaValue>6</ParaValue>
+      <ParaName>Signal</ParaName><ParaValue>-49</ParaValue>
+      <ParaName>Noise</ParaName><ParaValue>-95</ParaValue>
+      <ParaName>BeaconIntervel</ParaName><ParaValue>100</ParaValue>
+      <ParaName>AuthMode</ParaName><ParaValue>WPA2/WPA3-SAE</ParaValue>
+      <ParaName>Standard</ParaName><ParaValue>11b/g/n</ParaValue>
+    </Instance>
+    <Instance>
+      <ParaName>Essid</ParaName><ParaValue></ParaValue>
+      <ParaName>MacAddr</ParaName><ParaValue>02:00:00:00:08:03</ParaValue>
+      <ParaName>Channel</ParaName><ParaValue>1</ParaValue>
+      <ParaName>Signal</ParaName><ParaValue>-65</ParaValue>
+      <ParaName>AuthMode</ParaName><ParaValue>Open</ParaValue>
+    </Instance>
+  </OBJ_WLANGETNEBAP_ID>
+</ajax_response_xml_root>

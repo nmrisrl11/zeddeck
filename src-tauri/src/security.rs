@@ -5,7 +5,9 @@ use reqwest::redirect;
 use url::{Host, Url};
 
 use crate::error::RouterError;
-use crate::models::{ParentalControlPayload, WifiUpdatePayload};
+use crate::models::{
+    AdminPasswordPayload, ParentalControlPayload, WifiUpdatePayload, WlanMacFilterRulePayload,
+};
 
 /// OS credential service identifier for the native OS keychain (`keyring`).
 pub const KEYRING_SERVICE: &str = "com.zeddeck.app";
@@ -132,7 +134,9 @@ fn open_keyring_entry(gateway: &str, username: &str) -> Result<keyring::Entry, R
 pub fn save_password(gateway: &str, username: &str, password: &str) -> Result<(), RouterError> {
     let entry = open_keyring_entry(gateway, username)?;
     entry.set_password(password).map_err(|_| {
-        RouterError::KeychainError("Failed to save credentials to the OS credential manager.".into())
+        RouterError::KeychainError(
+            "Failed to save credentials to the OS credential manager.".into(),
+        )
     })
 }
 
@@ -199,9 +203,7 @@ pub fn validate_wpa_passphrase(passphrase: &str) -> Result<(), RouterError> {
 }
 
 /// Validates and normalizes a `WifiUpdatePayload` before sending to the router.
-pub fn validate_wifi_update(
-    payload: &WifiUpdatePayload,
-) -> Result<WifiUpdatePayload, RouterError> {
+pub fn validate_wifi_update(payload: &WifiUpdatePayload) -> Result<WifiUpdatePayload, RouterError> {
     if payload.id.trim().is_empty() {
         return Err(RouterError::ValidationError(
             "Wi-Fi network identifier cannot be empty.".into(),
@@ -283,12 +285,12 @@ pub fn parse_clock_time(value: &str) -> Result<(u8, u8, String), RouterError> {
         ));
     }
 
-    let hour: u8 = hour_str.parse().map_err(|_| {
-        RouterError::ValidationError("Hour must be between 00 and 23.".into())
-    })?;
-    let minute: u8 = min_str.parse().map_err(|_| {
-        RouterError::ValidationError("Minute must be between 00 and 59.".into())
-    })?;
+    let hour: u8 = hour_str
+        .parse()
+        .map_err(|_| RouterError::ValidationError("Hour must be between 00 and 23.".into()))?;
+    let minute: u8 = min_str
+        .parse()
+        .map_err(|_| RouterError::ValidationError("Minute must be between 00 and 59.".into()))?;
 
     if hour > 23 || minute > 59 {
         return Err(RouterError::ValidationError(
@@ -358,6 +360,113 @@ pub fn validate_parental_control_payload(
         start_time,
         end_time,
     })
+}
+
+/// Validates and normalizes a [`WlanMacFilterRulePayload`] before sending it to the router.
+pub fn validate_wlan_mac_filter_rule(
+    payload: &WlanMacFilterRulePayload,
+) -> Result<WlanMacFilterRulePayload, RouterError> {
+    let id = match payload.id.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed == "-1" {
+                return Err(RouterError::ValidationError(
+                    "MAC filter rule identifier cannot be empty when updating an existing rule."
+                        .into(),
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+        None => None,
+    };
+
+    let name = payload.name.trim();
+    if name.is_empty() {
+        return Err(RouterError::ValidationError(
+            "Rule name cannot be empty.".into(),
+        ));
+    }
+    if name.len() > 32 {
+        return Err(RouterError::ValidationError(
+            "Rule name must be 32 bytes or fewer.".into(),
+        ));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Rule name cannot contain control characters.".into(),
+        ));
+    }
+
+    let ssid_id = payload.ssid_id.trim();
+    if ssid_id.is_empty() || ssid_id.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Select a valid Wi-Fi SSID for the MAC filter rule.".into(),
+        ));
+    }
+
+    let mac_address = validate_mac_address(&payload.mac_address)?;
+
+    Ok(WlanMacFilterRulePayload {
+        id,
+        name: name.to_string(),
+        ssid_id: ssid_id.to_string(),
+        mac_address,
+    })
+}
+
+/// Validates a router admin password change payload against ZTE F670L firmware rules
+/// (`devauth_accountmgr_lua.lua` `ChkPass`: printable ASCII `8..=63` chars; either >= 15 chars
+/// or at least 3 of 4 categories: digit, lowercase, uppercase, ASCII special symbol).
+///
+/// Security invariant: Never echoes `current_password` or `new_password` in error messages.
+pub fn validate_admin_password_change(payload: &AdminPasswordPayload) -> Result<(), RouterError> {
+    if payload.current_password.is_empty() {
+        return Err(RouterError::ValidationError(
+            "Current password cannot be empty.".into(),
+        ));
+    }
+
+    let new_bytes = payload.new_password.as_bytes();
+    if !(8..=63).contains(&new_bytes.len()) {
+        return Err(RouterError::ValidationError(
+            "New password must be between 8 and 63 characters.".into(),
+        ));
+    }
+    if !new_bytes.iter().all(|&b| (0x20..=0x7E).contains(&b)) {
+        return Err(RouterError::ValidationError(
+            "New password must use printable ASCII characters only.".into(),
+        ));
+    }
+
+    if payload.new_password == payload.current_password {
+        return Err(RouterError::ValidationError(
+            "New password must be different from the current password.".into(),
+        ));
+    }
+
+    if new_bytes.len() < 15 {
+        let mut categories = 0u8;
+        if new_bytes.iter().any(u8::is_ascii_digit) {
+            categories += 1;
+        }
+        if new_bytes.iter().any(u8::is_ascii_lowercase) {
+            categories += 1;
+        }
+        if new_bytes.iter().any(u8::is_ascii_uppercase) {
+            categories += 1;
+        }
+        if new_bytes.iter().any(u8::is_ascii_punctuation) {
+            categories += 1;
+        }
+        if categories < 3 {
+            return Err(RouterError::ValidationError(
+                "New password must be at least 15 characters or include 3 of: uppercase, lowercase, digits, and special symbols."
+                    .into(),
+            ));
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -544,7 +653,10 @@ mod tests {
         ];
         for bad in invalid_macs {
             assert!(
-                matches!(validate_mac_address(bad), Err(RouterError::ValidationError(_))),
+                matches!(
+                    validate_mac_address(bad),
+                    Err(RouterError::ValidationError(_))
+                ),
                 "expected ValidationError for MAC {bad:?}"
             );
         }
@@ -602,6 +714,113 @@ mod tests {
         empty_id.id = Some("   ".into());
         assert!(matches!(
             validate_parental_control_payload(&empty_id),
+            Err(RouterError::ValidationError(_))
+        ));
+    }
+
+    #[test]
+    fn validates_wlan_mac_filter_rule_payload() {
+        let payload = WlanMacFilterRulePayload {
+            id: Some(" DEV.ACL3 ".into()),
+            name: "  Guest Phone  ".into(),
+            ssid_id: " DEV.WIFI.AP1 ".into(),
+            mac_address: "02-aa-bb-cc-dd-01".into(),
+        };
+        let validated = validate_wlan_mac_filter_rule(&payload).unwrap();
+        assert_eq!(validated.id.as_deref(), Some("DEV.ACL3"));
+        assert_eq!(validated.name, "Guest Phone");
+        assert_eq!(validated.ssid_id, "DEV.WIFI.AP1");
+        assert_eq!(validated.mac_address, "02:AA:BB:CC:DD:01");
+
+        let mut bad_name = validated.clone();
+        bad_name.name = "x".repeat(33);
+        assert!(matches!(
+            validate_wlan_mac_filter_rule(&bad_name),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut empty_ssid = validated.clone();
+        empty_ssid.ssid_id = "   ".into();
+        assert!(matches!(
+            validate_wlan_mac_filter_rule(&empty_ssid),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut bad_mac = validated.clone();
+        bad_mac.mac_address = "00:00:00:00:00:00".into();
+        assert!(matches!(
+            validate_wlan_mac_filter_rule(&bad_mac),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut dash_id = validated;
+        dash_id.id = Some("-1".into());
+        assert!(matches!(
+            validate_wlan_mac_filter_rule(&dash_id),
+            Err(RouterError::ValidationError(_))
+        ));
+    }
+
+    #[test]
+    fn validates_admin_password_change_without_echoing_secrets() {
+        // Valid 8-char with 3/4 categories (upper, lower, digit)
+        let ok_short = AdminPasswordPayload {
+            current_password: "OldPassword1!".into(),
+            new_password: "NewPass12".into(),
+        };
+        assert!(validate_admin_password_change(&ok_short).is_ok());
+
+        // Valid 15-char passphrase (length >= 15 bypasses 3-of-4 category check)
+        let ok_long = AdminPasswordPayload {
+            current_password: "OldPassword1!".into(),
+            new_password: "alllowercasepass".into(),
+        };
+        assert!(validate_admin_password_change(&ok_long).is_ok());
+
+        // Rejects empty current password
+        let empty_cur = AdminPasswordPayload {
+            current_password: "".into(),
+            new_password: "StrongPass1!".into(),
+        };
+        assert!(matches!(
+            validate_admin_password_change(&empty_cur),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        // Rejects too short
+        let too_short = AdminPasswordPayload {
+            current_password: "OldPassword1!".into(),
+            new_password: "Ab1!xyz".into(),
+        };
+        let err = validate_admin_password_change(&too_short).unwrap_err();
+        assert!(!err.to_string().contains("Ab1!xyz"));
+        assert!(!err.to_string().contains("OldPassword1!"));
+
+        // Rejects weak (<15 chars and <3 categories)
+        let weak = AdminPasswordPayload {
+            current_password: "OldPassword1!".into(),
+            new_password: "weakpass12".into(),
+        };
+        let weak_err = validate_admin_password_change(&weak).unwrap_err();
+        assert!(matches!(weak_err, RouterError::ValidationError(_)));
+        assert!(!weak_err.to_string().contains("weakpass12"));
+
+        // Rejects identical current & new password
+        let same = AdminPasswordPayload {
+            current_password: "SameStrong1!".into(),
+            new_password: "SameStrong1!".into(),
+        };
+        let same_err = validate_admin_password_change(&same).unwrap_err();
+        assert!(matches!(same_err, RouterError::ValidationError(_)));
+        assert!(!same_err.to_string().contains("SameStrong1!"));
+
+        // Rejects non-ASCII
+        let non_ascii = AdminPasswordPayload {
+            current_password: "OldPassword1!".into(),
+            new_password: "Pässwörd123!".into(),
+        };
+        assert!(matches!(
+            validate_admin_password_change(&non_ascii),
             Err(RouterError::ValidationError(_))
         ));
     }

@@ -1,9 +1,11 @@
 pub mod auth;
+mod controls;
 pub mod crypto;
 pub mod xml;
 
 use std::collections::HashSet;
 use std::fmt;
+use std::time::Duration;
 
 use reqwest::header::CONTENT_TYPE;
 use tokio::sync::Mutex;
@@ -12,19 +14,21 @@ use url::Url;
 use crate::adapters::{BoxFuture, RouterAdapter};
 use crate::error::RouterError;
 use crate::models::{
-    ConnectedDevice, ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus,
-    WifiNetwork, WifiUpdatePayload,
+    AdminPasswordPayload, ConnectedDevice, NearbyWifiNetwork, NetworkTelemetry,
+    ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus, WifiAdvancedSettings,
+    WifiBand, WifiNetwork, WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload,
+    WlanMacFilterState,
 };
 use crate::security;
 
 const VIEW_STATUS_MGR: &str = "statusMgr";
 const DATA_STATUS_MGR: &str = "devmgr_statusmgr_lua.lua";
 
-const VIEW_LOCAL_NET_STATUS: &str = "localNetStatus";
+pub(super) const VIEW_LOCAL_NET_STATUS: &str = "localNetStatus";
 const DATA_LAN_DEVICES: &str = "accessdev_landevs_lua.lua";
 const DATA_WLAN_CLIENTS: &str = "wlan_client_stat_lua.lua";
 
-const VIEW_WLAN_BASIC: &str = "wlanBasic";
+pub(super) const VIEW_WLAN_BASIC: &str = "wlanBasic";
 const DATA_WLAN_SSID_CONF: &str = "wlan_wlansssidconf_lua.lua";
 
 const VIEW_PARENT_CTRL: &str = "parentCtrl";
@@ -75,7 +79,10 @@ pub struct ZteF670lAdapter {
 impl fmt::Debug for ZteF670lAdapter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ZteF670lAdapter")
-            .field("gateway_url", &security::normalize_gateway_str(&self.gateway_url))
+            .field(
+                "gateway_url",
+                &security::normalize_gateway_str(&self.gateway_url),
+            )
             .field("session", &"[Mutex<SessionInner>]")
             .finish()
     }
@@ -167,7 +174,7 @@ impl ZteF670lAdapter {
         }
     }
 
-    async fn crypto_context(&self) -> (crypto::CommConfFlags, Option<String>) {
+    pub(super) async fn crypto_context(&self) -> (crypto::CommConfFlags, Option<String>) {
         let guard = self.session.lock().await;
         (guard.comm_conf, guard.rsa_pubkey_pem.clone())
     }
@@ -198,8 +205,17 @@ impl ZteF670lAdapter {
         }
     }
 
-    async fn current_session_token(&self) -> Option<String> {
+    pub(super) async fn current_session_token(&self) -> Option<String> {
         self.session.lock().await.session_token.clone()
+    }
+
+    pub(super) async fn current_session_username(&self) -> Option<String> {
+        self.session.lock().await.username.clone()
+    }
+
+    pub(super) async fn update_session_password(&self, new_password: String) {
+        let mut guard = self.session.lock().await;
+        guard.password = Some(new_password);
     }
 
     async fn clear_session(&self) -> Option<String> {
@@ -211,15 +227,14 @@ impl ZteF670lAdapter {
     }
 
     /// Primes a ZTE `menuView` page and extracts any refreshed `_sessionTOKEN`.
-    async fn prime_menu_view(&self, menu_view_tag: &str) -> Result<Option<String>, RouterError> {
+    pub(super) async fn prime_menu_view(
+        &self,
+        menu_view_tag: &str,
+    ) -> Result<Option<String>, RouterError> {
         let ts = auth::unix_timestamp_ms().to_string();
         let url = auth::build_query_url(
             &self.gateway_url,
-            &[
-                ("_type", "menuView"),
-                ("_tag", menu_view_tag),
-                ("_", &ts),
-            ],
+            &[("_type", "menuView"), ("_tag", menu_view_tag), ("_", &ts)],
         )?;
 
         let resp = self.client.get(url).send().await?;
@@ -243,28 +258,54 @@ impl ZteF670lAdapter {
         Ok(token)
     }
 
-    /// Single attempt: primes `menuView` then fetches `menuData`.
-    async fn fetch_menu_data_once(
+    /// Single attempt: primes `menuView` then fetches `menuData` with optional query parameters.
+    async fn fetch_menu_data_once_with_params(
         &self,
         menu_view_tag: &str,
         menu_data_tag: &str,
+        extra_params: &[(&str, &str)],
+        include_session_token: bool,
+        custom_timeout: Option<Duration>,
     ) -> Result<String, RouterError> {
         self.prime_menu_view(menu_view_tag).await?;
 
         let ts = auth::unix_timestamp_ms().to_string();
-        let url = auth::build_query_url(
-            &self.gateway_url,
-            &[
-                ("_type", "menuData"),
-                ("_tag", menu_data_tag),
-                ("_", &ts),
-            ],
-        )?;
+        let session_token = if include_session_token {
+            Some(
+                self.current_session_token()
+                    .await
+                    .ok_or(RouterError::SessionExpired)?,
+            )
+        } else {
+            None
+        };
 
-        let resp = self.client.get(url).send().await?;
+        let mut query: Vec<(&str, &str)> = Vec::with_capacity(3 + extra_params.len() + 1);
+        query.push(("_type", "menuData"));
+        query.push(("_tag", menu_data_tag));
+        query.extend_from_slice(extra_params);
+        if let Some(ref tok) = session_token {
+            query.push(("_sessionTOKEN", tok.as_str()));
+        }
+        query.push(("_", &ts));
+
+        let url = auth::build_query_url(&self.gateway_url, &query)?;
+
+        let mut req = self.client.get(url);
+        if let Some(timeout) = custom_timeout {
+            req = req.timeout(timeout);
+        }
+
+        let resp = req.send().await?;
         let status = resp.status();
         if status.is_redirection() {
             return Err(RouterError::SessionExpired);
+        }
+        if status.as_u16() == 401 || status.as_u16() == 403 || status.as_u16() == 404 {
+            return Err(RouterError::UnsupportedPrivilege(format!(
+                "Router denied access to endpoint '{menu_data_tag}' (HTTP {}).",
+                status.as_u16()
+            )));
         }
         if !status.is_success() {
             return Err(RouterError::HttpError(format!(
@@ -279,14 +320,26 @@ impl ZteF670lAdapter {
         Ok(body)
     }
 
-    /// DRY helper that primes `menuView`, extracts refreshed `_sessionTOKEN`, fetches `menuData`,
-    /// and transparently re-authenticates ONCE on `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
-    async fn get_primed_menu_data(
+    /// DRY helper that primes `menuView`, extracts refreshed `_sessionTOKEN`, fetches `menuData`
+    /// with optional extra query parameters, and transparently re-authenticates ONCE on
+    /// `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
+    pub(super) async fn get_primed_menu_data_with_params(
         &self,
         menu_view_tag: &str,
         menu_data_tag: &str,
+        extra_params: &[(&str, &str)],
+        include_session_token: bool,
+        custom_timeout: Option<Duration>,
     ) -> Result<String, RouterError> {
-        let first_attempt = self.fetch_menu_data_once(menu_view_tag, menu_data_tag).await;
+        let first_attempt = self
+            .fetch_menu_data_once_with_params(
+                menu_view_tag,
+                menu_data_tag,
+                extra_params,
+                include_session_token,
+                custom_timeout,
+            )
+            .await;
         let needs_reauth = match &first_attempt {
             Ok(body) => xml::is_session_timeout(body),
             Err(RouterError::SessionExpired) => true,
@@ -299,7 +352,13 @@ impl ZteF670lAdapter {
 
         self.reauthenticate().await?;
         let retry_body = self
-            .fetch_menu_data_once(menu_view_tag, menu_data_tag)
+            .fetch_menu_data_once_with_params(
+                menu_view_tag,
+                menu_data_tag,
+                extra_params,
+                include_session_token,
+                custom_timeout,
+            )
             .await?;
 
         if xml::is_session_timeout(&retry_body) {
@@ -307,6 +366,17 @@ impl ZteF670lAdapter {
         }
 
         Ok(retry_body)
+    }
+
+    /// DRY helper that primes `menuView`, extracts refreshed `_sessionTOKEN`, fetches `menuData`,
+    /// and transparently re-authenticates ONCE on `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
+    pub(super) async fn get_primed_menu_data(
+        &self,
+        menu_view_tag: &str,
+        menu_data_tag: &str,
+    ) -> Result<String, RouterError> {
+        self.get_primed_menu_data_with_params(menu_view_tag, menu_data_tag, &[], false, None)
+            .await
     }
 
     /// Submits a `menuData` POST request with fresh `_sessionTOKEN` and ZTE `Check` integrity header.
@@ -343,8 +413,7 @@ impl ZteF670lAdapter {
             .header(CONTENT_TYPE, FORM_URLENCODED_UTF8);
 
         if comm_conf.integ_check {
-            let check =
-                crypto::compute_integrity_check_header(&body, rsa_pubkey_pem.as_deref())?;
+            let check = crypto::compute_integrity_check_header(&body, rsa_pubkey_pem.as_deref())?;
             req = req.header("Check", check);
         }
 
@@ -380,7 +449,7 @@ impl ZteF670lAdapter {
 
     /// Primes `menu_view_tag` and submits a `menuData` POST, transparently re-authenticating ONCE
     /// on `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
-    async fn post_primed_menu_data(
+    pub(super) async fn post_primed_menu_data(
         &self,
         menu_view_tag: &str,
         menu_data_tag: &str,
@@ -431,8 +500,7 @@ fn build_wifi_update_fields(
     let (passphrase_value, encode_key_value) = if encode_passphrase {
         let crypto_key = crypto::generate_random_digits(16);
         let crypto_iv = crypto::generate_random_digits(16);
-        let encrypted_pass =
-            crypto::encode_para_value(&payload.password, &crypto_key, &crypto_iv)?;
+        let encrypted_pass = crypto::encode_para_value(&payload.password, &crypto_key, &crypto_iv)?;
         let encoded_key = crypto::encode_key(&crypto_key, &crypto_iv, rsa_pubkey_pem)?;
         (encrypted_pass, Some(encoded_key))
     } else {
@@ -741,18 +809,20 @@ impl RouterAdapter for ZteF670lAdapter {
                     let _ = self.clear_session().await;
                     Ok(())
                 }
-                Err(RouterError::UnsupportedPrivilege(_)) => Err(
-                    RouterError::UnsupportedPrivilege(
+                Err(RouterError::UnsupportedPrivilege(_)) => {
+                    Err(RouterError::UnsupportedPrivilege(
                         "Router reboot requires elevated privileges on this ZTE F670L firmware."
                             .into(),
-                    ),
-                ),
+                    ))
+                }
                 Err(err) => Err(err),
             }
         })
     }
 
-    fn get_parental_controls(&self) -> BoxFuture<'_, Result<Vec<ParentalControlRule>, RouterError>> {
+    fn get_parental_controls(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<ParentalControlRule>, RouterError>> {
         Box::pin(async move {
             let xml_body = self
                 .get_primed_menu_data(VIEW_PARENT_CTRL, DATA_PARENT_CTRL)
@@ -807,6 +877,80 @@ impl RouterAdapter for ZteF670lAdapter {
 
             Ok(())
         })
+    }
+
+    fn get_wlan_mac_filter_state(&self) -> BoxFuture<'_, Result<WlanMacFilterState, RouterError>> {
+        Box::pin(async move { self.fetch_wlan_mac_filter_state().await })
+    }
+
+    fn set_wlan_mac_filter_policy<'a>(
+        &'a self,
+        ssid_id: &'a str,
+        mode: WlanMacFilterMode,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_wlan_mac_filter_policy(ssid_id, mode).await })
+    }
+
+    fn save_wlan_mac_filter_rule<'a>(
+        &'a self,
+        payload: WlanMacFilterRulePayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_wlan_mac_filter_rule(payload).await })
+    }
+
+    fn delete_wlan_mac_filter_rule<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.remove_wlan_mac_filter_rule(id).await })
+    }
+
+    fn get_wifi_advanced_settings(
+        &self,
+    ) -> BoxFuture<'_, Result<WifiAdvancedSettings, RouterError>> {
+        Box::pin(async move { self.fetch_wifi_advanced_settings().await })
+    }
+
+    fn set_wifi_radio_enabled<'a>(
+        &'a self,
+        radio_id: &'a str,
+        enabled: bool,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_wifi_radio_enabled(radio_id, enabled).await })
+    }
+
+    fn set_band_steering_enabled(&self, enabled: bool) -> BoxFuture<'_, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_band_steering_enabled(enabled).await })
+    }
+
+    fn set_isolate_all_ssid(&self, enabled: bool) -> BoxFuture<'_, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_isolate_all_ssid(enabled).await })
+    }
+
+    fn set_wps_enabled(&self, enabled: bool) -> BoxFuture<'_, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_wps_enabled(enabled).await })
+    }
+
+    fn trigger_channel_refresh(&self) -> BoxFuture<'_, Result<(), RouterError>> {
+        Box::pin(async move { self.run_channel_refresh().await })
+    }
+
+    fn scan_surrounding_wifi(
+        &self,
+        band: WifiBand,
+    ) -> BoxFuture<'_, Result<Vec<NearbyWifiNetwork>, RouterError>> {
+        Box::pin(async move { self.fetch_surrounding_wifi(band).await })
+    }
+
+    fn get_network_telemetry(&self) -> BoxFuture<'_, Result<NetworkTelemetry, RouterError>> {
+        Box::pin(async move { self.fetch_network_telemetry().await })
+    }
+
+    fn change_admin_password<'a>(
+        &'a self,
+        payload: AdminPasswordPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_admin_password_change(payload).await })
     }
 }
 
@@ -968,10 +1112,16 @@ mod tests {
                 .expect("create fields should build")
                 .into_iter()
                 .collect();
-        assert_eq!(create_map.get("IF_ACTION").map(String::as_str), Some("Apply"));
+        assert_eq!(
+            create_map.get("IF_ACTION").map(String::as_str),
+            Some("Apply")
+        );
         assert_eq!(create_map.get("_InstID").map(String::as_str), Some("-1"));
         assert_eq!(create_map.get("Enable").map(String::as_str), Some("1"));
-        assert_eq!(create_map.get("Name").map(String::as_str), Some("Kids Tablet"));
+        assert_eq!(
+            create_map.get("Name").map(String::as_str),
+            Some("Kids Tablet")
+        );
         assert_eq!(
             create_map.get("ChildId").map(String::as_str),
             Some("02:00:00:00:03:01")
@@ -991,6 +1141,9 @@ mod tests {
                 .into_iter()
                 .collect();
         assert_eq!(del_map.get("IF_ACTION").map(String::as_str), Some("Delete"));
-        assert_eq!(del_map.get("_InstID").map(String::as_str), Some("IGD.PCTRL1"));
+        assert_eq!(
+            del_map.get("_InstID").map(String::as_str),
+            Some("IGD.PCTRL1")
+        );
     }
 }

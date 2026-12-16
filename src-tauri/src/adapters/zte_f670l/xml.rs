@@ -1,12 +1,14 @@
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::error::RouterError;
 use crate::models::{
-    ConnectedDevice, DeviceInterface, ParentalControlAction, ParentalControlRule, RouterInfo,
-    WifiBand, WifiNetwork,
+    ConnectedDevice, DeviceInterface, LanPortStatus, NearbyWifiNetwork, ParentalControlAction,
+    ParentalControlRule, RouterInfo, WanConnectionStatus, WifiBand, WifiNetwork, WifiRadioState,
+    WlanMacFilterMode, WlanMacFilterPolicy, WlanMacFilterRule,
 };
 
 use super::crypto;
@@ -59,7 +61,7 @@ fn parse_zte_xml(xml: &str) -> Result<ZteXmlDocument, RouterError> {
                     2 => match tag.as_str() {
                         "IF_ERRORSTR" => active_leaf = Some(LeafKind::ErrorStr),
                         "encode" => active_leaf = Some(LeafKind::Encode),
-                        _ if tag.starts_with("OBJ_") => {
+                        _ if tag.starts_with("OBJ_") || tag.starts_with("ID_") => {
                             current_object = Some(tag);
                         }
                         _ => {}
@@ -288,9 +290,21 @@ pub fn parse_login_token(xml: &str) -> Result<String, RouterError> {
     Ok(token.to_string())
 }
 
-/// Returns `true` when the router XML response reports `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
-pub fn is_session_timeout(xml: &str) -> bool {
-    parse_zte_xml(xml)
+/// Returns `true` when the router XML or JSON response reports `SessionTimeout`.
+pub fn is_session_timeout(body: &str) -> bool {
+    let trimmed = body.trim_start();
+    if trimmed.starts_with('{') {
+        return serde_json::from_str::<serde_json::Value>(trimmed)
+            .ok()
+            .and_then(|v| {
+                v.get("IF_ERRORSTR")
+                    .and_then(|s| s.as_str())
+                    .map(str::to_string)
+            })
+            .is_some_and(|s| s.eq_ignore_ascii_case("SessionTimeout"));
+    }
+
+    parse_zte_xml(body)
         .ok()
         .and_then(|doc| doc.error_str)
         .is_some_and(|s| s.eq_ignore_ascii_case("SessionTimeout"))
@@ -303,10 +317,27 @@ pub fn is_field_encoded(xml: &str, field_name: &str) -> bool {
         .is_some_and(|doc| doc.encoded_fields.contains(field_name))
 }
 
-/// Validates `<IF_ERRORSTR>` in any ZTE XML response, returning `SessionExpired` on timeout
-/// or `ParseError` on any non-`SUCC` error status.
-pub fn check_xml_error(xml: &str) -> Result<(), RouterError> {
-    let doc = parse_zte_xml(xml)?;
+/// Validates `<IF_ERRORSTR>` in any ZTE XML response (or `IF_ERRORSTR` in JSON endpoints such as
+/// `isolation_model.lua`), returning `SessionExpired` on timeout or `ParseError` on any non-`SUCC` error status.
+pub fn check_xml_error(body: &str) -> Result<(), RouterError> {
+    let trimmed = body.trim_start();
+    if trimmed.starts_with('{') {
+        let val: serde_json::Value = serde_json::from_str(trimmed)
+            .map_err(|_| RouterError::ParseError("Malformed JSON returned by router.".into()))?;
+        if let Some(err_str) = val.get("IF_ERRORSTR").and_then(serde_json::Value::as_str) {
+            if err_str.eq_ignore_ascii_case("SessionTimeout") {
+                return Err(RouterError::SessionExpired);
+            }
+            if !err_str.is_empty() && !err_str.eq_ignore_ascii_case("SUCC") {
+                return Err(RouterError::ParseError(format!(
+                    "Router returned error status: {err_str}"
+                )));
+            }
+        }
+        return Ok(());
+    }
+
+    let doc = parse_zte_xml(body)?;
     check_doc_error(&doc)
 }
 
@@ -384,9 +415,8 @@ pub fn parse_wlan_clients(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError
 
         let ap_ref = non_empty(inst, "AliasName")
             .or_else(|| {
-                inst.get("_InstID").and_then(|id| {
-                    id.rsplit_once('.').map(|(prefix, _)| prefix.to_string())
-                })
+                inst.get("_InstID")
+                    .and_then(|id| id.rsplit_once('.').map(|(prefix, _)| prefix.to_string()))
             })
             .unwrap_or_default();
 
@@ -397,9 +427,7 @@ pub fn parse_wlan_clients(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError
         };
         let ssid_name = ap_essids.get(ap_ref.as_str()).map(|s| (*s).to_string());
 
-        let signal_strength = inst
-            .get("RSSI")
-            .and_then(|s| s.trim().parse::<i32>().ok());
+        let signal_strength = inst.get("RSSI").and_then(|s| s.trim().parse::<i32>().ok());
 
         let id = if !mac.is_empty() {
             mac.clone()
@@ -492,16 +520,13 @@ pub fn parse_wifi_networks_with_token(
         };
 
         let wlan_view = inst.get("WLANViewName").map(|s| s.trim()).unwrap_or("");
-        let band = radio_bands
-            .get(wlan_view)
-            .copied()
-            .unwrap_or_else(|| {
-                if wlan_view == "DEV.WIFI.RD2" || matches!(parse_ap_index(&id), Some(5..=8)) {
-                    WifiBand::Band5g
-                } else {
-                    WifiBand::Band24g
-                }
-            });
+        let band = radio_bands.get(wlan_view).copied().unwrap_or_else(|| {
+            if wlan_view == "DEV.WIFI.RD2" || matches!(parse_ap_index(&id), Some(5..=8)) {
+                WifiBand::Band5g
+            } else {
+                WifiBand::Band24g
+            }
+        });
 
         let (psk_id, password) = psk_by_ap
             .get(id.as_str())
@@ -682,6 +707,665 @@ fn extract_uptime_seconds(doc: &ZteXmlDocument) -> Option<u64> {
         .and_then(|v| v.trim().parse::<u64>().ok())
 }
 
+fn radio_band_map(doc: &ZteXmlDocument) -> HashMap<&str, WifiBand> {
+    doc.instances("OBJ_WLANSETTING_ID")
+        .iter()
+        .filter_map(|inst| {
+            let radio_id = inst.get("_InstID")?.trim();
+            if radio_id.is_empty() {
+                return None;
+            }
+            let band_raw = inst.get("Band").map(|s| s.trim()).unwrap_or("");
+            let band = if band_raw.contains("5G") || radio_id == "DEV.WIFI.RD2" {
+                WifiBand::Band5g
+            } else {
+                WifiBand::Band24g
+            };
+            Some((radio_id, band))
+        })
+        .collect()
+}
+
+/// Parses per-SSID WLAN MAC filter policies from `wlan_macfilteraclpolicy_lua.lua`
+/// (`OBJ_WLANSETTING_ID` + `OBJ_WLANAP_ID`).
+pub fn parse_wlan_mac_filter_policies(xml: &str) -> Result<Vec<WlanMacFilterPolicy>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let radio_bands = radio_band_map(&doc);
+    let mut policies = Vec::new();
+
+    for inst in doc.instances("OBJ_WLANAP_ID") {
+        let Some(ssid_id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+        let wlan_view = inst.get("WLANViewName").map(|s| s.trim()).unwrap_or("");
+        let band = radio_bands.get(wlan_view).copied().unwrap_or_else(|| {
+            if wlan_view == "DEV.WIFI.RD2" || matches!(parse_ap_index(&ssid_id), Some(5..=8)) {
+                WifiBand::Band5g
+            } else {
+                WifiBand::Band24g
+            }
+        });
+        let alias = non_empty(inst, "Alias").unwrap_or_else(|| {
+            parse_ap_index(&ssid_id)
+                .map(|idx| format!("SSID{idx}"))
+                .unwrap_or_else(|| ssid_id.clone())
+        });
+        let mode = match inst.get("ACLPolicy").map(|s| s.trim()) {
+            Some(v) if v.eq_ignore_ascii_case("Ban") => WlanMacFilterMode::Ban,
+            Some(v) if v.eq_ignore_ascii_case("Allow") => WlanMacFilterMode::Allow,
+            _ => WlanMacFilterMode::Disabled,
+        };
+
+        policies.push(WlanMacFilterPolicy {
+            ssid_id,
+            alias,
+            band,
+            mode,
+        });
+    }
+
+    Ok(policies)
+}
+
+/// Parses WLAN MAC filter entries from `wlan_macfilterrule_lua.lua` (`OBJ_ACLCFG_ID`).
+pub fn parse_wlan_mac_filter_rules(
+    xml: &str,
+    policies: &[WlanMacFilterPolicy],
+) -> Result<Vec<WlanMacFilterRule>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let alias_by_ssid: HashMap<&str, &str> = policies
+        .iter()
+        .map(|p| (p.ssid_id.as_str(), p.alias.as_str()))
+        .collect();
+
+    let mut rules = Vec::new();
+    for inst in doc.instances("OBJ_ACLCFG_ID") {
+        let Some(id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+        let mac_address = non_empty(inst, "MACAddress")
+            .map(|m| m.to_ascii_uppercase())
+            .unwrap_or_default();
+        if mac_address.is_empty() {
+            continue;
+        }
+        let ssid_id = non_empty(inst, "Interface").unwrap_or_default();
+        let ssid_alias = alias_by_ssid
+            .get(ssid_id.as_str())
+            .map(|s| (*s).to_string())
+            .unwrap_or_else(|| {
+                parse_ap_index(&ssid_id)
+                    .map(|idx| format!("SSID{idx}"))
+                    .unwrap_or_else(|| ssid_id.clone())
+            });
+        let name = non_empty(inst, "Name").unwrap_or_else(|| "Unnamed Rule".into());
+
+        rules.push(WlanMacFilterRule {
+            id,
+            name,
+            ssid_id,
+            ssid_alias,
+            mac_address,
+        });
+    }
+
+    Ok(rules)
+}
+
+/// Parsed snapshot of `wlan_wlanbasiconoff_lua.lua` (`OBJ_WLANTIMECFG_ID`, `OBJ_WLANTIME_ID`, `OBJ_WLANSETTING_ID`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WlanBasicOnOffRaw {
+    pub timer_enable: String,
+    pub time_start_hour: String,
+    pub time_start_min: String,
+    pub time_end_hour: String,
+    pub time_end_min: String,
+    pub radios: Vec<WifiRadioState>,
+}
+
+/// Parses Wi-Fi radio power states and schedule parameters from `wlan_wlanbasiconoff_lua.lua`.
+pub fn parse_wlan_basic_onoff(xml: &str) -> Result<WlanBasicOnOffRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let timer_enable = doc
+        .instances("OBJ_WLANTIMECFG_ID")
+        .first()
+        .and_then(|inst| non_empty(inst, "TimerEnable"))
+        .unwrap_or_else(|| "0".into());
+
+    let time_inst = doc.instances("OBJ_WLANTIME_ID").first();
+    let time_start_hour = time_inst
+        .and_then(|inst| non_empty(inst, "TimeStartHour"))
+        .unwrap_or_else(|| "6".into());
+    let time_start_min = time_inst
+        .and_then(|inst| non_empty(inst, "TimeStartMin"))
+        .unwrap_or_else(|| "0".into());
+    let time_end_hour = time_inst
+        .and_then(|inst| non_empty(inst, "TimeEndHour"))
+        .unwrap_or_else(|| "0".into());
+    let time_end_min = time_inst
+        .and_then(|inst| non_empty(inst, "TimeEndMin"))
+        .unwrap_or_else(|| "0".into());
+
+    let mut radios = Vec::new();
+    for inst in doc.instances("OBJ_WLANSETTING_ID") {
+        let Some(id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+        let band_raw = inst.get("Band").map(|s| s.trim()).unwrap_or("");
+        let band = if band_raw.contains("5G") || id == "DEV.WIFI.RD2" {
+            WifiBand::Band5g
+        } else {
+            WifiBand::Band24g
+        };
+        let enabled = inst.get("RadioStatus").map(|s| s.trim()) == Some("1");
+        radios.push(WifiRadioState { id, band, enabled });
+    }
+
+    Ok(WlanBasicOnOffRaw {
+        timer_enable,
+        time_start_hour,
+        time_start_min,
+        time_end_hour,
+        time_end_min,
+        radios,
+    })
+}
+
+/// Single synced SSID pair slot parsed from `wlan_BandSteering_lua.lua` (`OBJ_SPLIT_BSWLANCONF_ID`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct BandSteeringSlotRaw {
+    pub ssid_id: String,
+    pub essid: String,
+    pub passphrase: String,
+}
+
+impl fmt::Debug for BandSteeringSlotRaw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BandSteeringSlotRaw")
+            .field("ssid_id", &self.ssid_id)
+            .field("essid", &self.essid)
+            .field("passphrase", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Parsed snapshot of `wlan_BandSteering_lua.lua`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BandSteeringRaw {
+    pub inst_id: String,
+    pub ssid_sync: u8,
+    pub load_enable: String,
+    pub rssi_lmt_24g: String,
+    pub rssi_lmt_5g: String,
+    pub slots: Vec<BandSteeringSlotRaw>,
+}
+
+/// Parses Band Steering / SSIDSync settings from `wlan_BandSteering_lua.lua`.
+pub fn parse_band_steering(
+    xml: &str,
+    session_token: Option<&str>,
+) -> Result<BandSteeringRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let split_inst = doc.instances("OBJ_SPLIT_BANDSTEERING_ID").first();
+    let inst_id = split_inst
+        .and_then(|inst| non_empty(inst, "_InstID"))
+        .unwrap_or_else(|| "IGD".into());
+    let ssid_sync = split_inst
+        .and_then(|inst| inst.get("SSIDSync"))
+        .and_then(|v| v.trim().parse::<u8>().ok())
+        .unwrap_or(0);
+
+    let multi_inst = doc.instances("OBJ_MULTIAP_BANDSTEER_ID").first();
+    let load_enable = multi_inst
+        .and_then(|inst| non_empty(inst, "BsLoadEnable"))
+        .unwrap_or_else(|| "0".into());
+    let rssi_lmt_24g = multi_inst
+        .and_then(|inst| non_empty(inst, "BsRssiLmt24G"))
+        .unwrap_or_else(|| "-60".into());
+    let rssi_lmt_5g = multi_inst
+        .and_then(|inst| non_empty(inst, "BsRssiLmt5G"))
+        .unwrap_or_else(|| "-75".into());
+
+    let encoded_sync_pass = doc.encoded_fields.contains("SyncKeyPassphrase");
+    let mut slots = Vec::new();
+    for inst in doc.instances("OBJ_SPLIT_BSWLANCONF_ID") {
+        let Some(ssid_id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+        let essid = inst.get("SyncEssid").cloned().unwrap_or_default();
+        let passphrase = inst
+            .get("SyncKeyPassphrase")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .map(|raw| decode_passphrase_field(raw, encoded_sync_pass, session_token))
+            .unwrap_or_default();
+        slots.push(BandSteeringSlotRaw {
+            ssid_id,
+            essid,
+            passphrase,
+        });
+    }
+
+    Ok(BandSteeringRaw {
+        inst_id,
+        ssid_sync,
+        load_enable,
+        rssi_lmt_24g,
+        rssi_lmt_5g,
+        slots,
+    })
+}
+
+/// Parsed snapshot of `isolation_model.lua` (`OBJ_ISOLATIONALL_ID`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IsolationRaw {
+    pub inst_id: String,
+    pub enabled: bool,
+}
+
+/// Parses `isolation_model.lua` response (either JSON or XML).
+///
+/// Returns `Ok(None)` when the firmware reports `FAIL` or omits `OBJ_ISOLATIONALL_ID`
+/// (as observed on standard PLDT accounts where global SSID isolation is disabled/unavailable).
+pub fn parse_isolation_status(body: &str) -> Result<Option<IsolationRaw>, RouterError> {
+    let trimmed = body.trim_start();
+    if trimmed.starts_with('{') {
+        let val: serde_json::Value = serde_json::from_str(trimmed)
+            .map_err(|_| RouterError::ParseError("Malformed JSON in isolation response.".into()))?;
+        if let Some(err_str) = val.get("IF_ERRORSTR").and_then(serde_json::Value::as_str) {
+            if err_str.eq_ignore_ascii_case("SessionTimeout") {
+                return Err(RouterError::SessionExpired);
+            }
+            if !err_str.eq_ignore_ascii_case("SUCC") {
+                return Ok(None);
+            }
+        }
+        let Some(inst) = val
+            .get("OBJ_ISOLATIONALL_ID")
+            .and_then(|o| o.get("Instance"))
+            .and_then(|i| i.as_array())
+            .and_then(|arr| arr.first())
+        else {
+            return Ok(None);
+        };
+        let inst_id = inst
+            .get("_InstID")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let enabled = match inst.get("IsolationEnable") {
+            Some(serde_json::Value::String(s)) => s.trim() == "1",
+            Some(serde_json::Value::Number(n)) => n.as_u64() == Some(1),
+            Some(serde_json::Value::Bool(b)) => *b,
+            _ => false,
+        };
+        return Ok(Some(IsolationRaw { inst_id, enabled }));
+    }
+
+    let doc = parse_zte_xml(body)?;
+    if let Some(err_str) = doc.error_str.as_deref() {
+        if err_str.eq_ignore_ascii_case("SessionTimeout") {
+            return Err(RouterError::SessionExpired);
+        }
+        if !err_str.is_empty() && !err_str.eq_ignore_ascii_case("SUCC") {
+            return Ok(None);
+        }
+    }
+    let Some(inst) = doc.instances("OBJ_ISOLATIONALL_ID").first() else {
+        return Ok(None);
+    };
+    let inst_id = non_empty(inst, "_InstID").unwrap_or_default();
+    let enabled = inst.get("IsolationEnable").map(|s| s.trim()) == Some("1");
+    Ok(Some(IsolationRaw { inst_id, enabled }))
+}
+
+/// Per-radio WPS configuration entry parsed from `wlan_wps_lua.lua` (`OBJ_WLANSETTING_ID` + `OBJ_WPS_ID`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WpsEntryRaw {
+    pub radio_id: String,
+    pub wps_inst_id: String,
+    pub enabled: bool,
+    pub wps_mode: String,
+}
+
+/// Parses WPS status entries across radios from `wlan_wps_lua.lua`.
+pub fn parse_wps_entries(xml: &str) -> Result<Vec<WpsEntryRaw>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let radios = doc.instances("OBJ_WLANSETTING_ID");
+    let wps_list = doc.instances("OBJ_WPS_ID");
+    let mut entries = Vec::new();
+
+    for (idx, wps_inst) in wps_list.iter().enumerate() {
+        let Some(wps_inst_id) = non_empty(wps_inst, "_InstID") else {
+            continue;
+        };
+        let radio_id = radios
+            .get(idx)
+            .and_then(|r| non_empty(r, "_InstID"))
+            .unwrap_or_else(|| {
+                if matches!(parse_ap_index(&wps_inst_id), Some(5..=8)) {
+                    "DEV.WIFI.RD2".into()
+                } else {
+                    "DEV.WIFI.RD1".into()
+                }
+            });
+        let enabled = wps_inst.get("Enable").map(|s| s.trim()) == Some("1");
+        let wps_mode = non_empty(wps_inst, "WPSMode").unwrap_or_else(|| "0".into());
+
+        entries.push(WpsEntryRaw {
+            radio_id,
+            wps_inst_id,
+            enabled,
+            wps_mode,
+        });
+    }
+
+    Ok(entries)
+}
+
+/// Parses neighboring Wi-Fi access points from `wlan_sta_wlan_profile_lua.lua` (`OBJ_WLANGETNEBAP_ID`).
+///
+/// Results are sorted by strongest signal (`rssi` descending, `None` last).
+pub fn parse_nearby_wifi_networks(
+    xml: &str,
+    band: WifiBand,
+) -> Result<Vec<NearbyWifiNetwork>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let mut networks = Vec::new();
+    for inst in doc.instances("OBJ_WLANGETNEBAP_ID") {
+        let bssid = non_empty(inst, "MacAddr")
+            .or_else(|| non_empty(inst, "MACAddress"))
+            .map(|m| m.to_ascii_uppercase())
+            .unwrap_or_default();
+        let ssid = inst
+            .get("Essid")
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if bssid.is_empty() && ssid.is_empty() {
+            continue;
+        }
+        let channel = inst
+            .get("Channel")
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|&ch| ch > 0);
+        let rssi = inst
+            .get("Signal")
+            .or_else(|| inst.get("RSSI"))
+            .and_then(|v| v.trim().parse::<i32>().ok());
+        let security_mode = non_empty(inst, "AuthMode").unwrap_or_else(|| "Unknown".into());
+
+        networks.push(NearbyWifiNetwork {
+            ssid,
+            bssid,
+            band,
+            channel,
+            rssi,
+            security_mode,
+        });
+    }
+
+    networks.sort_by(|a, b| match (a.rssi, b.rssi) {
+        (Some(ra), Some(rb)) => rb.cmp(&ra),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => a.ssid.cmp(&b.ssid),
+    });
+
+    Ok(networks)
+}
+
+fn clean_net_value(inst: &InstanceMap, key: &str) -> Option<String> {
+    let val = non_empty(inst, key)?;
+    if val.eq_ignore_ascii_case("NULL") || val == "0.0.0.0" || val == "::" {
+        None
+    } else {
+        Some(val)
+    }
+}
+
+fn format_wan_status_label(raw: Option<&str>) -> String {
+    match raw.map(str::trim) {
+        Some("Connected") => "Connected".into(),
+        Some("Demand") => "Idle".into(),
+        Some("Connecting") => "Connecting".into(),
+        Some("Authenticating") => "Authenticating".into(),
+        Some("PendingDisconnect") => "Pending Disconnect".into(),
+        Some("Disconnecting") => "Disconnecting".into(),
+        Some("Unconfigured") | Some("") | None => "Disconnected".into(),
+        Some(other) => other.to_string(),
+    }
+}
+
+fn format_wan_connection_type(inst: &InstanceMap) -> String {
+    let mode = inst.get("mode").map(|s| s.trim()).unwrap_or("");
+    if mode.eq_ignore_ascii_case("bridge") {
+        return "Bridge".into();
+    }
+
+    let link_mode = inst.get("linkMode").map(|s| s.trim()).unwrap_or("");
+    let base = if link_mode.eq_ignore_ascii_case("PPP") {
+        non_empty(inst, "TransType").unwrap_or_else(|| "PPPoE".into())
+    } else {
+        non_empty(inst, "Addressingtype").unwrap_or_else(|| "IP".into())
+    };
+
+    let ip_mode = match inst.get("IpMode").map(|s| s.trim()) {
+        Some("Both") => Some("IPv4/v6"),
+        Some("IPv4") => Some("IPv4"),
+        Some("IPv6") => Some("IPv6"),
+        _ => None,
+    };
+
+    match ip_mode {
+        Some(ver) => format!("{base} ({ver})"),
+        None => base,
+    }
+}
+
+/// Parses WAN internet connection status from `wan_internetstatus_lua.lua` (`ID_WAN_COMFIG`).
+pub fn parse_wan_connections(xml: &str) -> Result<Vec<WanConnectionStatus>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let mut connections = Vec::new();
+    for inst in doc.instances("ID_WAN_COMFIG") {
+        let Some(id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+        let name = non_empty(inst, "WANCName").unwrap_or_else(|| id.clone());
+        let ip_mode = inst.get("IpMode").map(|s| s.trim()).unwrap_or("");
+
+        let raw_status = if ip_mode.eq_ignore_ascii_case("IPv6") {
+            non_empty(inst, "ConnStatus6").or_else(|| non_empty(inst, "LLAStatus"))
+        } else {
+            non_empty(inst, "ConnStatus")
+                .or_else(|| non_empty(inst, "ConnStatus6"))
+                .or_else(|| non_empty(inst, "LLAStatus"))
+        };
+        let status = format_wan_status_label(raw_status.as_deref());
+
+        let ip_address = clean_net_value(inst, "IPAddress");
+        let ipv6_address = clean_net_value(inst, "Gua1")
+            .or_else(|| clean_net_value(inst, "Gua2"))
+            .or_else(|| clean_net_value(inst, "LLA"));
+        let gateway = clean_net_value(inst, "GateWay")
+            .or_else(|| clean_net_value(inst, "Gateway6"))
+            .or_else(|| clean_net_value(inst, "RemoteLLA"));
+
+        let mut dns_servers = Vec::new();
+        for key in ["DNS1", "DNS2", "DNS3", "Dns1v6", "Dns2v6", "Dns3v6"] {
+            if let Some(dns) = clean_net_value(inst, key)
+                && !dns_servers.contains(&dns)
+            {
+                dns_servers.push(dns);
+            }
+        }
+
+        let uptime_seconds = inst
+            .get("UpTime")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&secs| secs > 0)
+            .or_else(|| {
+                inst.get("UpTimeV6")
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+                    .filter(|&secs| secs > 0)
+            });
+
+        let connection_type = format_wan_connection_type(inst);
+
+        connections.push(WanConnectionStatus {
+            id,
+            name,
+            status,
+            ip_address,
+            ipv6_address,
+            gateway,
+            dns_servers,
+            uptime_seconds,
+            connection_type,
+        });
+    }
+
+    Ok(connections)
+}
+
+/// Parses physical Ethernet LAN port telemetry from `status_lan_info_lua.lua`
+/// (`OBJ_PON_PORT_BASIC_STATUS_ID`).
+///
+/// Verified against live ZTE F670L JS (`prime_localNetStatus`):
+/// - `Status == 0` => Linked (`Up`); `1` => `NoLink`, `2` => `Error`, `3` => `Disabled`.
+/// - `Speed`: `1 => 10`, `2 => 100`, `3 => 1000`, `4 => 2500`, `5 => 5000`, `6 => 10000` Mbps.
+/// - `Duplex`: `0 => Auto`, `1 => Half`, `2 => Full`.
+pub fn parse_lan_ports(xml: &str) -> Result<Vec<LanPortStatus>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let mut ports = Vec::new();
+    for (idx, inst) in doc
+        .instances("OBJ_PON_PORT_BASIC_STATUS_ID")
+        .iter()
+        .enumerate()
+    {
+        let Some(id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+
+        let name = id
+            .rsplit_once("IF")
+            .and_then(|(_, num)| num.parse::<u32>().ok())
+            .map(|num| format!("LAN{num}"))
+            .unwrap_or_else(|| format!("LAN{}", idx + 1));
+
+        let linked = inst.get("Status").map(|s| s.trim()) == Some("0");
+
+        let speed_mbps = if linked {
+            match inst.get("Speed").and_then(|v| v.trim().parse::<u8>().ok()) {
+                Some(1) => Some(10),
+                Some(2) => Some(100),
+                Some(3) => Some(1000),
+                Some(4) => Some(2500),
+                Some(5) => Some(5000),
+                Some(6) => Some(10000),
+                _ => None,
+            }
+        } else {
+            None
+        };
+
+        let duplex = if linked {
+            match inst.get("Duplex").and_then(|v| v.trim().parse::<u8>().ok()) {
+                Some(0) => Some("Auto".into()),
+                Some(1) => Some("Half".into()),
+                Some(2) => Some("Full".into()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+
+        let rx_bytes = inst
+            .get("InBytes")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let tx_bytes = inst
+            .get("OutBytes")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let rx_packets = inst
+            .get("InPkts")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let tx_packets = inst
+            .get("OutPkts")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+
+        ports.push(LanPortStatus {
+            id,
+            name,
+            linked,
+            speed_mbps,
+            duplex,
+            rx_bytes,
+            tx_bytes,
+            rx_packets,
+            tx_packets,
+        });
+    }
+
+    Ok(ports)
+}
+
+/// Router user account entry parsed from `devauth_accountmgr_lua.lua` (`OBJ_USERINFO_ID`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountUserRaw {
+    pub inst_id: String,
+    pub username: String,
+    pub right: String,
+    pub enable: String,
+    pub keyword: String,
+}
+
+/// Parses router user account entries from `devauth_accountmgr_lua.lua` (`OBJ_USERINFO_ID`).
+pub fn parse_account_users(xml: &str) -> Result<Vec<AccountUserRaw>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let mut users = Vec::new();
+    for inst in doc.instances("OBJ_USERINFO_ID") {
+        let Some(inst_id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+        let username = non_empty(inst, "Username").unwrap_or_default();
+        let right = non_empty(inst, "Right").unwrap_or_else(|| "2".into());
+        let enable = non_empty(inst, "Enable").unwrap_or_else(|| "1".into());
+        let keyword = inst.get("Keyword").cloned().unwrap_or_default();
+
+        users.push(AccountUserRaw {
+            inst_id,
+            username,
+            right,
+            enable,
+            keyword,
+        });
+    }
+
+    Ok(users)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -693,6 +1377,16 @@ mod tests {
     const FIXTURE_WLAN_SSID_CONF: &str = include_str!("fixtures/wlan_ssid_conf.xml");
     const FIXTURE_ROUTER_STATUS: &str = include_str!("fixtures/router_status.xml");
     const FIXTURE_PARENT_CONTROL: &str = include_str!("fixtures/parent_control.xml");
+    const FIXTURE_WLAN_MAC_FILTER_POLICY: &str =
+        include_str!("fixtures/wlan_mac_filter_policy.xml");
+    const FIXTURE_WLAN_MAC_FILTER_RULES: &str = include_str!("fixtures/wlan_mac_filter_rules.xml");
+    const FIXTURE_WLAN_BASIC_ONOFF: &str = include_str!("fixtures/wlan_basic_onoff.xml");
+    const FIXTURE_WLAN_BAND_STEERING: &str = include_str!("fixtures/wlan_band_steering.xml");
+    const FIXTURE_WLAN_WPS: &str = include_str!("fixtures/wlan_wps.xml");
+    const FIXTURE_WLAN_SCAN_AP: &str = include_str!("fixtures/wlan_scan_ap.xml");
+    const FIXTURE_WAN_INTERNET_STATUS: &str = include_str!("fixtures/wan_internet_status.xml");
+    const FIXTURE_LAN_PORT_STATUS: &str = include_str!("fixtures/lan_port_status.xml");
+    const FIXTURE_ACCOUNT_MGR: &str = include_str!("fixtures/account_mgr.xml");
 
     #[test]
     fn parses_login_token_fixture() {
@@ -927,6 +1621,205 @@ mod tests {
             parse_parental_controls(FIXTURE_SESSION_TIMEOUT),
             Err(RouterError::SessionExpired)
         );
+        assert_eq!(
+            parse_wlan_mac_filter_policies(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_wlan_mac_filter_rules(FIXTURE_SESSION_TIMEOUT, &[]),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_wlan_basic_onoff(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_band_steering(FIXTURE_SESSION_TIMEOUT, None),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_isolation_status(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_wps_entries(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_nearby_wifi_networks(FIXTURE_SESSION_TIMEOUT, WifiBand::Band24g),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_wan_connections(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_lan_ports(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_account_users(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+    }
+
+    #[test]
+    fn parses_wlan_mac_filter_policies_and_rules_fixtures() {
+        let policies = parse_wlan_mac_filter_policies(FIXTURE_WLAN_MAC_FILTER_POLICY)
+            .expect("should parse MAC filter policies");
+        assert_eq!(policies.len(), 3);
+        assert_eq!(policies[0].ssid_id, "DEV.WIFI.AP1");
+        assert_eq!(policies[0].alias, "SSID1");
+        assert_eq!(policies[0].band, WifiBand::Band24g);
+        assert_eq!(policies[0].mode, WlanMacFilterMode::Ban);
+        assert_eq!(policies[1].mode, WlanMacFilterMode::Disabled);
+        assert_eq!(policies[2].ssid_id, "DEV.WIFI.AP5");
+        assert_eq!(policies[2].band, WifiBand::Band5g);
+        assert_eq!(policies[2].mode, WlanMacFilterMode::Allow);
+
+        let rules = parse_wlan_mac_filter_rules(FIXTURE_WLAN_MAC_FILTER_RULES, &policies)
+            .expect("should parse MAC filter rules");
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].id, "DEV.ACL1");
+        assert_eq!(rules[0].name, "Guest-Phone-24G");
+        assert_eq!(rules[0].ssid_id, "DEV.WIFI.AP1");
+        assert_eq!(rules[0].ssid_alias, "SSID1");
+        assert_eq!(rules[0].mac_address, "02:00:00:00:04:01");
+        assert_eq!(rules[1].ssid_alias, "SSID5");
+    }
+
+    #[test]
+    fn parses_wifi_advanced_fixtures_and_isolation_json_xml() {
+        let onoff =
+            parse_wlan_basic_onoff(FIXTURE_WLAN_BASIC_ONOFF).expect("should parse radio on/off");
+        assert_eq!(onoff.timer_enable, "0");
+        assert_eq!(onoff.time_start_hour, "6");
+        assert_eq!(onoff.radios.len(), 2);
+        assert_eq!(onoff.radios[0].id, "DEV.WIFI.RD1");
+        assert_eq!(onoff.radios[0].band, WifiBand::Band24g);
+        assert!(onoff.radios[0].enabled);
+        assert_eq!(onoff.radios[1].id, "DEV.WIFI.RD2");
+        assert_eq!(onoff.radios[1].band, WifiBand::Band5g);
+        assert!(!onoff.radios[1].enabled);
+
+        let bs = parse_band_steering(FIXTURE_WLAN_BAND_STEERING, None)
+            .expect("should parse band steering");
+        assert_eq!(bs.inst_id, "IGD");
+        assert_eq!(bs.ssid_sync, 1);
+        assert_eq!(bs.load_enable, "0");
+        assert_eq!(bs.rssi_lmt_24g, "-60");
+        assert_eq!(bs.rssi_lmt_5g, "-75");
+        assert_eq!(bs.slots.len(), 2);
+        assert_eq!(bs.slots[0].essid, "HomeWiFi");
+        assert_eq!(bs.slots[0].passphrase, "ExamplePass24G!");
+        let slot_debug = format!("{:?}", bs.slots[0]);
+        assert!(!slot_debug.contains("ExamplePass24G!"));
+        assert!(slot_debug.contains("[REDACTED]"));
+
+        // JSON isolation FAIL (graceful None), SUCC, and SessionTimeout
+        let fail_json =
+            r#"{"IF_ERRORPARAM":"SUCC","IF_ERRORTYPE":-1,"IF_ERRORSTR":"FAIL","IF_ERRORID":-1}"#;
+        assert_eq!(parse_isolation_status(fail_json).unwrap(), None);
+        assert!(check_xml_error(fail_json).is_err());
+
+        let succ_json = r#"{"IF_ERRORPARAM":"SUCC","IF_ERRORSTR":"SUCC","OBJ_ISOLATIONALL_ID":{"Instance":[{"_InstID":"IGD","IsolationEnable":"1"}]}}"#;
+        let iso = parse_isolation_status(succ_json).unwrap().unwrap();
+        assert_eq!(iso.inst_id, "IGD");
+        assert!(iso.enabled);
+        assert_eq!(check_xml_error(succ_json), Ok(()));
+
+        let timeout_json = r#"{"IF_ERRORSTR":"SessionTimeout"}"#;
+        assert!(is_session_timeout(timeout_json));
+        assert_eq!(
+            parse_isolation_status(timeout_json),
+            Err(RouterError::SessionExpired)
+        );
+
+        let wps = parse_wps_entries(FIXTURE_WLAN_WPS).expect("should parse WPS entries");
+        assert_eq!(wps.len(), 2);
+        assert_eq!(wps[0].radio_id, "DEV.WIFI.RD1");
+        assert_eq!(wps[0].wps_inst_id, "DEV.WIFI.AP1.WPS");
+        assert!(!wps[0].enabled);
+        assert_eq!(wps[1].radio_id, "DEV.WIFI.RD2");
+        assert_eq!(wps[1].wps_inst_id, "DEV.WIFI.AP5.WPS");
+        assert!(wps[1].enabled);
+    }
+
+    #[test]
+    fn parses_nearby_wifi_networks_sorted_by_rssi() {
+        let nets = parse_nearby_wifi_networks(FIXTURE_WLAN_SCAN_AP, WifiBand::Band24g)
+            .expect("should parse surrounding Wi-Fi scan");
+        assert_eq!(nets.len(), 3);
+        // Sorted descending by RSSI (-49, -65, -78)
+        assert_eq!(nets[0].ssid, "Neighbor_Strong");
+        assert_eq!(nets[0].rssi, Some(-49));
+        assert_eq!(nets[0].channel, Some(6));
+        assert_eq!(nets[0].security_mode, "WPA2/WPA3-SAE");
+        assert_eq!(nets[1].ssid, "");
+        assert_eq!(nets[1].bssid, "02:00:00:00:08:03");
+        assert_eq!(nets[1].rssi, Some(-65));
+        assert_eq!(nets[2].ssid, "Neighbor_Slow");
+        assert_eq!(nets[2].rssi, Some(-78));
+    }
+
+    #[test]
+    fn parses_wan_connections_and_lan_port_telemetry_fixtures() {
+        let wans =
+            parse_wan_connections(FIXTURE_WAN_INTERNET_STATUS).expect("should parse WAN status");
+        assert_eq!(wans.len(), 2);
+        assert_eq!(wans[0].id, "IGD.WD1.WCD1.WCIP1");
+        assert_eq!(wans[0].name, "1_INTERNET_R_VID_100");
+        assert_eq!(wans[0].status, "Connected");
+        assert_eq!(wans[0].ip_address.as_deref(), Some("198.51.100.42"));
+        assert_eq!(wans[0].ipv6_address.as_deref(), Some("2001:db8::42"));
+        assert_eq!(wans[0].gateway.as_deref(), Some("198.51.100.1"));
+        assert_eq!(
+            wans[0].dns_servers,
+            vec!["1.1.1.1", "8.8.8.8", "2001:4860:4860::8888"]
+        );
+        assert_eq!(wans[0].uptime_seconds, Some(86_400));
+        assert_eq!(wans[0].connection_type, "DHCP (IPv4/v6)");
+
+        assert_eq!(wans[1].status, "Disconnected");
+        assert_eq!(wans[1].ip_address, None);
+        assert_eq!(wans[1].gateway, None);
+        assert!(wans[1].dns_servers.is_empty());
+        assert_eq!(wans[1].uptime_seconds, None);
+        assert_eq!(wans[1].connection_type, "PPPoE (IPv4)");
+
+        let ports = parse_lan_ports(FIXTURE_LAN_PORT_STATUS).expect("should parse LAN ports");
+        assert_eq!(ports.len(), 4);
+        // Port 1: Status=1 => Unplugged
+        assert_eq!(ports[0].name, "LAN1");
+        assert!(!ports[0].linked);
+        assert_eq!(ports[0].speed_mbps, None);
+        assert_eq!(ports[0].duplex, None);
+        // Port 2: Status=0, Speed=3, Duplex=2 => 1000 Mbps Full
+        assert_eq!(ports[1].name, "LAN2");
+        assert!(ports[1].linked);
+        assert_eq!(ports[1].speed_mbps, Some(1000));
+        assert_eq!(ports[1].duplex.as_deref(), Some("Full"));
+        assert_eq!(ports[1].rx_bytes, 19_828_507_928);
+        assert_eq!(ports[1].tx_bytes, 99_729_915_558);
+        assert_eq!(ports[1].rx_packets, 58_807_038);
+        assert_eq!(ports[1].tx_packets, 93_522_900);
+        // Port 3: Status=0, Speed=2, Duplex=1 => 100 Mbps Half
+        assert_eq!(ports[2].name, "LAN3");
+        assert!(ports[2].linked);
+        assert_eq!(ports[2].speed_mbps, Some(100));
+        assert_eq!(ports[2].duplex.as_deref(), Some("Half"));
+    }
+
+    #[test]
+    fn parses_account_mgr_fixture_and_detects_encoded_password_fields() {
+        let users = parse_account_users(FIXTURE_ACCOUNT_MGR).expect("should parse account users");
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].inst_id, "IGD.AU2");
+        assert_eq!(users[0].username, "admin");
+        assert_eq!(users[0].right, "2");
+        assert_eq!(users[0].enable, "1");
+        assert!(is_field_encoded(FIXTURE_ACCOUNT_MGR, "Password"));
+        assert!(is_field_encoded(FIXTURE_ACCOUNT_MGR, "NewPassword"));
     }
 
     #[test]

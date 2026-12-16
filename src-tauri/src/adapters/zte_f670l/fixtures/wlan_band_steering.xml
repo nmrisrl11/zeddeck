@@ -1,0 +1,33 @@
+<ajax_response_xml_root>
+  <IF_ERRORPARAM>SUCC</IF_ERRORPARAM>
+  <IF_ERRORTYPE>SUCC</IF_ERRORTYPE>
+  <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+  <IF_ERRORID>0</IF_ERRORID>
+  <OBJ_SPLIT_BANDSTEERING_ID>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>IGD</ParaValue>
+      <ParaName>SSIDSync</ParaName><ParaValue>1</ParaValue>
+    </Instance>
+  </OBJ_SPLIT_BANDSTEERING_ID>
+  <OBJ_MULTIAP_BANDSTEER_ID>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>IGD.WiFi.RD1.BS</ParaValue>
+      <ParaName>BsRssiLmt5G</ParaName><ParaValue>-75</ParaValue>
+      <ParaName>BsLoadEnable</ParaName><ParaValue>0</ParaValue>
+      <ParaName>BsRssiLmt24G</ParaName><ParaValue>-60</ParaValue>
+    </Instance>
+  </OBJ_MULTIAP_BANDSTEER_ID>
+  <OBJ_SPLIT_BSWLANCONF_ID>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1</ParaValue>
+      <ParaName>SyncKeyPassphrase</ParaName><ParaValue>RXhhbXBsZVBhc3MyNEch</ParaValue>
+      <ParaName>SyncEssid</ParaName><ParaValue>HomeWiFi</ParaValue>
+    </Instance>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP2</ParaValue>
+      <ParaName>SyncKeyPassphrase</ParaName><ParaValue>R3Vlc3RQYXNzMTIzNCE=</ParaValue>
+      <ParaName>SyncEssid</ParaName><ParaValue>HomeWiFi_Guest</ParaValue>
+    </Instance>
+  </OBJ_SPLIT_BSWLANCONF_ID>
+  <encode>SyncKeyPassphrase</encode>
+</ajax_response_xml_root>

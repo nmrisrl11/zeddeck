@@ -1,8 +1,8 @@
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::de::{self, Deserializer};
 use serde::Deserialize;
+use serde::de::{self, Deserializer};
 use sha2::{Digest, Sha256};
 use url::Url;
 
@@ -78,7 +78,10 @@ pub struct LoginEntryResponse {
 impl fmt::Debug for LoginEntryResponse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LoginEntryResponse")
-            .field("sess_token", &self.sess_token.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "sess_token",
+                &self.sess_token.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("login_need_refresh", &self.login_need_refresh)
             .field("login_err_msg", &self.login_err_msg)
             .field("locking_time", &self.locking_time)
@@ -206,11 +209,7 @@ fn extract_xml_tag_value(input: &str, tag: &str) -> Option<String> {
     let token = unescape_js_hex_escapes(&input[start..start + end])
         .trim()
         .to_string();
-    if token.is_empty() {
-        None
-    } else {
-        Some(token)
-    }
+    if token.is_empty() { None } else { Some(token) }
 }
 
 /// Extracts a token from ZTE's `<ParaName>_sessionTOKEN</ParaName><ParaValue>...</ParaValue>` pattern.
@@ -232,7 +231,10 @@ fn extract_html_input_token(input: &str, name: &str) -> Option<String> {
     for pattern in &patterns {
         if let Some(pos) = input.find(pattern) {
             let tag_start = input[..pos].rfind('<').unwrap_or(pos);
-            let tag_end = input[pos..].find('>').map(|e| pos + e).unwrap_or(input.len());
+            let tag_end = input[pos..]
+                .find('>')
+                .map(|e| pos + e)
+                .unwrap_or(input.len());
             let tag_slice = &input[tag_start..tag_end];
             if let Some(val) = extract_js_assigned_token(tag_slice, "value") {
                 return Some(val);
@@ -323,9 +325,9 @@ pub async fn bootstrap_login_entry(
         )));
     }
 
-    resp.json::<LoginEntryResponse>()
-        .await
-        .map_err(|_| RouterError::ParseError("Invalid JSON in login_entry bootstrap response.".into()))
+    resp.json::<LoginEntryResponse>().await.map_err(|_| {
+        RouterError::ParseError("Invalid JSON in login_entry bootstrap response.".into())
+    })
 }
 
 /// Step 2 of ZTE F670L login: `GET /?_type=loginData&_tag=login_token&_=<ts>`.
@@ -338,11 +340,7 @@ pub async fn fetch_login_token(
     let ts = unix_timestamp_ms().to_string();
     let url = build_query_url(
         base_url,
-        &[
-            ("_type", "loginData"),
-            ("_tag", "login_token"),
-            ("_", &ts),
-        ],
+        &[("_type", "loginData"), ("_tag", "login_token"), ("_", &ts)],
     )?;
     let resp = client.get(url).send().await?;
 
@@ -387,10 +385,9 @@ pub async fn submit_login(
         )));
     }
 
-    let parsed = resp
-        .json::<LoginEntryResponse>()
-        .await
-        .map_err(|_| RouterError::ParseError("Invalid JSON in login_entry submit response.".into()))?;
+    let parsed = resp.json::<LoginEntryResponse>().await.map_err(|_| {
+        RouterError::ParseError("Invalid JSON in login_entry submit response.".into())
+    })?;
 
     classify_login_response(&parsed)?;
     Ok(parsed)
@@ -404,7 +401,10 @@ pub async fn submit_logout(
     base_url: &Url,
     session_token: &str,
 ) -> Result<(), RouterError> {
-    let url = build_query_url(base_url, &[("_type", "loginData"), ("_tag", "logout_entry")])?;
+    let url = build_query_url(
+        base_url,
+        &[("_type", "loginData"), ("_tag", "logout_entry")],
+    )?;
     let form = [("IF_LogOff", "1"), ("_sessionTOKEN", session_token)];
 
     let resp = client.post(url).form(&form).send().await?;
@@ -430,7 +430,10 @@ mod tests {
         // Standard FIPS 180-4 SHA-256("abc") via password "ab" + login_token "c"
         let fips = compute_password_hash("ab", "c");
         assert_eq!(fips.len(), 64);
-        assert!(fips.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(
+            fips.chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
         assert_eq!(
             fips,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -485,7 +488,10 @@ mod tests {
             Some("input_tok_000".to_string())
         );
 
-        assert_eq!(extract_session_token("<html><body>No token here</body></html>"), None);
+        assert_eq!(
+            extract_session_token("<html><body>No token here</body></html>"),
+            None
+        );
         assert_eq!(extract_session_token(r#"var _sessionTmpToken = "";"#), None);
     }
 

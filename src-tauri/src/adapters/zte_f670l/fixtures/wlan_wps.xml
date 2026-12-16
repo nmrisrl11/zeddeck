@@ -1,0 +1,32 @@
+<ajax_response_xml_root>
+  <IF_ERRORPARAM>SUCC</IF_ERRORPARAM>
+  <IF_ERRORTYPE>SUCC</IF_ERRORTYPE>
+  <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+  <IF_ERRORID>0</IF_ERRORID>
+  <OBJ_WLANSETTING_ID>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue>
+      <ParaName>Band</ParaName><ParaValue>2.4GHz</ParaValue>
+      <ParaName>RadioStatus</ParaName><ParaValue>1</ParaValue>
+    </Instance>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.RD2</ParaValue>
+      <ParaName>Band</ParaName><ParaValue>5GHz</ParaValue>
+      <ParaName>RadioStatus</ParaName><ParaValue>1</ParaValue>
+    </Instance>
+  </OBJ_WLANSETTING_ID>
+  <OBJ_WPS_ID>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1.WPS</ParaValue>
+      <ParaName>WPSMode</ParaName><ParaValue>0</ParaValue>
+      <ParaName>Enable</ParaName><ParaValue>0</ParaValue>
+    </Instance>
+  </OBJ_WPS_ID>
+  <OBJ_WPS_ID>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP5.WPS</ParaValue>
+      <ParaName>WPSMode</ParaName><ParaValue>0</ParaValue>
+      <ParaName>Enable</ParaName><ParaValue>1</ParaValue>
+    </Instance>
+  </OBJ_WPS_ID>
+</ajax_response_xml_root>

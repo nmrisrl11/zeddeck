@@ -1,0 +1,20 @@
+<ajax_response_xml_root>
+  <IF_ERRORPARAM>SUCC</IF_ERRORPARAM>
+  <IF_ERRORTYPE>SUCC</IF_ERRORTYPE>
+  <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+  <IF_ERRORID>0</IF_ERRORID>
+  <OBJ_ACLCFG_ID>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>DEV.ACL1</ParaValue>
+      <ParaName>MACAddress</ParaName><ParaValue>02:00:00:00:04:01</ParaValue>
+      <ParaName>Name</ParaName><ParaValue>Guest-Phone-24G</ParaValue>
+      <ParaName>Interface</ParaName><ParaValue>DEV.WIFI.AP1</ParaValue>
+    </Instance>
+    <Instance>
+      <ParaName>_InstID</ParaName><ParaValue>DEV.ACL2</ParaValue>
+      <ParaName>MACAddress</ParaName><ParaValue>02:00:00:00:04:01</ParaValue>
+      <ParaName>Name</ParaName><ParaValue>Guest-Phone-5G</ParaValue>
+      <ParaName>Interface</ParaName><ParaValue>DEV.WIFI.AP5</ParaValue>
+    </Instance>
+  </OBJ_ACLCFG_ID>
+</ajax_response_xml_root>
