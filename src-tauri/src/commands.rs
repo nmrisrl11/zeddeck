@@ -9,11 +9,14 @@ use crate::adapters::RouterAdapter;
 use crate::adapters::zte_f670l::ZteF670lAdapter;
 use crate::error::RouterError;
 use crate::models::{
-    DashboardState, ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus,
-    SavedProfile, WifiUpdatePayload,
+    AdminPasswordPayload, DashboardState, NearbyWifiNetwork, NetworkTelemetry,
+    ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus, SavedProfile,
+    WifiAdvancedSettings, WifiBand, WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload,
+    WlanMacFilterState,
 };
 use crate::security;
 use crate::state::{self, AppState};
+use crate::tray::TrayState;
 
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -80,6 +83,21 @@ async fn establish_session(
     Ok(info)
 }
 
+fn validate_non_empty_id<'a>(
+    raw: &'a str,
+    empty_message: &str,
+    reject_sentinel: bool,
+) -> Result<&'a str, RouterError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().any(char::is_control)
+        || (reject_sentinel && trimmed == "-1")
+    {
+        return Err(RouterError::ValidationError(empty_message.into()));
+    }
+    Ok(trimmed)
+}
+
 /// Connects to a local ZTE F670L router using user-supplied credentials.
 ///
 /// When `payload.save` is `true`, persists the password strictly in the native OS
@@ -120,17 +138,15 @@ pub async fn connect_saved_router(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RouterInfo, RouterError> {
-    let profile = state::load_saved_profile(&app)?.ok_or_else(|| {
-        RouterError::KeychainError("No saved router profile found.".into())
-    })?;
+    let profile = state::load_saved_profile(&app)?
+        .ok_or_else(|| RouterError::KeychainError("No saved router profile found.".into()))?;
 
-    let password = security::load_password(&profile.gateway_url, &profile.username)?.ok_or_else(
-        || {
+    let password =
+        security::load_password(&profile.gateway_url, &profile.username)?.ok_or_else(|| {
             RouterError::KeychainError(
                 "No saved password found in the OS credential manager.".into(),
             )
-        },
-    )?;
+        })?;
 
     establish_session(&state, &profile.gateway_url, &profile.username, &password).await
 }
@@ -227,25 +243,66 @@ pub async fn save_parental_control(
     adapter.save_parental_control(validated).await
 }
 
-fn validate_parental_rule_id(id: &str) -> Result<&str, RouterError> {
-    let trimmed = id.trim();
-    if trimmed.is_empty() {
-        return Err(RouterError::ValidationError(
-            "Parental control rule identifier cannot be empty.".into(),
-        ));
-    }
-    Ok(trimmed)
-}
-
 /// Deletes an existing parental control / MAC blocking rule by router instance ID.
 #[tauri::command]
 pub async fn delete_parental_control(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<(), RouterError> {
-    let trimmed_id = validate_parental_rule_id(&id)?;
+    let trimmed_id = validate_non_empty_id(
+        &id,
+        "Parental control rule identifier cannot be empty.",
+        false,
+    )?;
     let adapter = state.active_adapter().await?;
     adapter.delete_parental_control(trimmed_id).await
+}
+
+/// Reads per-SSID WLAN MAC filter policies (`disabled`/`ban`/`allow`) and rules.
+#[tauri::command]
+pub async fn get_wlan_mac_filter_state(
+    state: State<'_, AppState>,
+) -> Result<WlanMacFilterState, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_wlan_mac_filter_state().await
+}
+
+/// Updates the WLAN MAC filter policy mode for a single SSID.
+#[tauri::command]
+pub async fn set_wlan_mac_filter_policy(
+    state: State<'_, AppState>,
+    ssid_id: String,
+    mode: WlanMacFilterMode,
+) -> Result<(), RouterError> {
+    let trimmed_ssid_id =
+        validate_non_empty_id(&ssid_id, "Wi-Fi SSID identifier cannot be empty.", false)?;
+    let adapter = state.active_adapter().await?;
+    adapter
+        .set_wlan_mac_filter_policy(trimmed_ssid_id, mode)
+        .await
+}
+
+/// Validates and creates or updates a WLAN MAC filter rule on the router.
+#[tauri::command]
+pub async fn save_wlan_mac_filter_rule(
+    state: State<'_, AppState>,
+    payload: WlanMacFilterRulePayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_wlan_mac_filter_rule(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.save_wlan_mac_filter_rule(validated).await
+}
+
+/// Deletes a WLAN MAC filter rule by router instance ID (`_InstID`).
+#[tauri::command]
+pub async fn delete_wlan_mac_filter_rule(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), RouterError> {
+    let trimmed_id =
+        validate_non_empty_id(&id, "MAC filter rule identifier cannot be empty.", true)?;
+    let adapter = state.active_adapter().await?;
+    adapter.delete_wlan_mac_filter_rule(trimmed_id).await
 }
 
 /// Validates a Wi-Fi SSID/password update and applies it through the active router adapter.
@@ -257,6 +314,144 @@ pub async fn update_wifi_network(
     let validated = security::validate_wifi_update(&payload)?;
     let adapter = state.active_adapter().await?;
     adapter.update_wifi_network(validated).await
+}
+
+/// Reads physical Wi-Fi radio states and advanced toggles (Band Steering, Isolation, WPS).
+#[tauri::command]
+pub async fn get_wifi_advanced_settings(
+    state: State<'_, AppState>,
+) -> Result<WifiAdvancedSettings, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_wifi_advanced_settings().await
+}
+
+/// Enables or disables a physical Wi-Fi radio (`DEV.WIFI.RD1` / `DEV.WIFI.RD2`).
+#[tauri::command]
+pub async fn set_wifi_radio_enabled(
+    state: State<'_, AppState>,
+    radio_id: String,
+    enabled: bool,
+) -> Result<(), RouterError> {
+    let trimmed_radio_id =
+        validate_non_empty_id(&radio_id, "Wi-Fi radio identifier cannot be empty.", false)?;
+    let adapter = state.active_adapter().await?;
+    adapter
+        .set_wifi_radio_enabled(trimmed_radio_id, enabled)
+        .await
+}
+
+/// Enables or disables Wi-Fi Band Steering / primary SSID sync.
+#[tauri::command]
+pub async fn set_band_steering_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.set_band_steering_enabled(enabled).await
+}
+
+/// Enables or disables client isolation across all SSIDs.
+#[tauri::command]
+pub async fn set_isolate_all_ssid(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.set_isolate_all_ssid(enabled).await
+}
+
+/// Enables or disables WPS across Wi-Fi radios.
+#[tauri::command]
+pub async fn set_wps_enabled(state: State<'_, AppState>, enabled: bool) -> Result<(), RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.set_wps_enabled(enabled).await
+}
+
+/// Triggers an automatic Wi-Fi channel refresh scan on the router.
+#[tauri::command]
+pub async fn trigger_channel_refresh(state: State<'_, AppState>) -> Result<(), RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.trigger_channel_refresh().await
+}
+
+/// Scans neighboring Wi-Fi access points on the requested frequency band (`2.4G` or `5G`).
+#[tauri::command]
+pub async fn scan_surrounding_wifi(
+    state: State<'_, AppState>,
+    band: WifiBand,
+) -> Result<Vec<NearbyWifiNetwork>, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.scan_surrounding_wifi(band).await
+}
+
+/// Reads WAN uplink status and physical LAN Ethernet port telemetry (`LAN1`–`LAN4`).
+#[tauri::command]
+pub async fn get_network_telemetry(
+    state: State<'_, AppState>,
+) -> Result<NetworkTelemetry, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_network_telemetry().await
+}
+
+/// Validates and updates the active router admin password.
+///
+/// If a saved OS keychain entry exists for the active gateway and username,
+/// updates the stored password in the native OS keychain automatically.
+///
+/// Security invariant: Never logs or returns passwords to the WebView.
+#[tauri::command]
+pub async fn change_admin_password(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    payload: AdminPasswordPayload,
+) -> Result<(), RouterError> {
+    security::validate_admin_password_change(&payload)?;
+
+    let adapter = state.active_adapter().await?;
+    let new_password = payload.new_password.clone();
+    adapter.change_admin_password(payload).await?;
+
+    if let Some(meta) = state.active_metadata().await
+        && let Ok(Some(profile)) = state::load_saved_profile(&app)
+        && profile.gateway_url == meta.gateway_url
+        && profile.username == meta.username
+    {
+        let has_saved_entry = matches!(
+            security::load_password(&profile.gateway_url, &profile.username),
+            Ok(Some(_))
+        );
+        if profile.has_saved_password || has_saved_entry {
+            security::save_password(&profile.gateway_url, &profile.username, &new_password)
+                .map_err(|_| {
+                    RouterError::KeychainError(
+                        "Router admin password was updated, but the saved password in the OS credential manager could not be updated. Forget and re-save your credentials.".into(),
+                    )
+                })?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Enables or disables hiding the main window to the system tray on close.
+#[tauri::command]
+pub fn set_minimize_to_tray(
+    tray_state: State<'_, TrayState>,
+    enabled: bool,
+) -> Result<(), RouterError> {
+    tray_state.set_minimize_to_tray(enabled);
+    Ok(())
+}
+
+/// Updates the system tray tooltip and status menu item text.
+#[tauri::command]
+pub fn update_tray_status(
+    app: AppHandle,
+    tray_state: State<'_, TrayState>,
+    label: String,
+) -> Result<(), RouterError> {
+    tray_state.update_status(&app, &label);
+    Ok(())
 }
 
 /// Sends a reboot command to the router and clears the in-memory session on success.
@@ -310,14 +505,29 @@ mod tests {
     }
 
     #[test]
-    fn validate_parental_rule_id_rejects_blank_values() {
-        assert_eq!(validate_parental_rule_id(" IGD.PCTRL1 ").unwrap(), "IGD.PCTRL1");
+    fn validate_non_empty_id_rejects_blank_control_and_sentinel_values() {
+        assert_eq!(
+            validate_non_empty_id(" IGD.PCTRL1 ", "empty", false).unwrap(),
+            "IGD.PCTRL1"
+        );
+        assert_eq!(
+            validate_non_empty_id(" DEV.ACL3 ", "empty", true).unwrap(),
+            "DEV.ACL3"
+        );
         assert!(matches!(
-            validate_parental_rule_id(""),
+            validate_non_empty_id("", "empty", false),
             Err(RouterError::ValidationError(_))
         ));
         assert!(matches!(
-            validate_parental_rule_id("   "),
+            validate_non_empty_id("   ", "empty", false),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_non_empty_id("DEV\nACL1", "empty", true),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_non_empty_id("-1", "empty", true),
             Err(RouterError::ValidationError(_))
         ));
     }
