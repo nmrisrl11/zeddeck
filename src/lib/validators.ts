@@ -1,4 +1,9 @@
-import type { ParentalControlPayload, WifiUpdatePayload } from "@/types/router";
+import type {
+	AdminPasswordPayload,
+	ParentalControlPayload,
+	WifiUpdatePayload,
+	WlanMacFilterRulePayload,
+} from "@/types/router";
 
 export type ValidationResult<T = string> =
 	| { valid: true; value: T }
@@ -35,6 +40,27 @@ function isAllowedLanIpv4(a: number, b: number, c: number, d: number): boolean {
 		a === 10 ||
 		(a === 172 && b >= 16 && b <= 31) ||
 		(a === 127 && b === 0 && c === 0 && d === 1)
+	);
+}
+
+function isAsciiDigit(byte: number): boolean {
+	return byte >= 0x30 && byte <= 0x39;
+}
+
+function isAsciiLowercase(byte: number): boolean {
+	return byte >= 0x61 && byte <= 0x7a;
+}
+
+function isAsciiUppercase(byte: number): boolean {
+	return byte >= 0x41 && byte <= 0x5a;
+}
+
+function isAsciiPunctuation(byte: number): boolean {
+	return (
+		(byte >= 0x21 && byte <= 0x2f) ||
+		(byte >= 0x3a && byte <= 0x40) ||
+		(byte >= 0x5b && byte <= 0x60) ||
+		(byte >= 0x7b && byte <= 0x7e)
 	);
 }
 
@@ -371,6 +397,142 @@ export function validateParentalControlPayload(
 			daysMask: payload.daysMask,
 			startTime: startResult.value.canonical,
 			endTime: endResult.value.canonical,
+		},
+	};
+}
+
+/**
+ * Validates and normalizes a `WlanMacFilterRulePayload` before sending to the router.
+ *
+ * Mirrors `src-tauri/src/security.rs::validate_wlan_mac_filter_rule`.
+ */
+export function validateWlanMacFilterRule(
+	payload: WlanMacFilterRulePayload,
+): ValidationResult<WlanMacFilterRulePayload> {
+	let id: string | null = null;
+	if (payload.id !== null) {
+		const trimmedId = payload.id.trim();
+		if (trimmedId.length === 0 || trimmedId === "-1") {
+			return {
+				valid: false,
+				error: "MAC filter rule identifier cannot be empty when updating an existing rule.",
+			};
+		}
+		id = trimmedId;
+	}
+
+	const name = payload.name.trim();
+	if (name.length === 0) {
+		return { valid: false, error: "Rule name cannot be empty." };
+	}
+
+	if (utf8Encoder.encode(name).byteLength > 32) {
+		return { valid: false, error: "Rule name must be 32 bytes or fewer." };
+	}
+
+	if (CONTROL_CHAR_PATTERN.test(name)) {
+		return {
+			valid: false,
+			error: "Rule name cannot contain control characters.",
+		};
+	}
+
+	const ssidId = payload.ssidId.trim();
+	if (ssidId.length === 0 || CONTROL_CHAR_PATTERN.test(ssidId)) {
+		return {
+			valid: false,
+			error: "Select a valid Wi-Fi SSID for the MAC filter rule.",
+		};
+	}
+
+	const macResult = validateMacAddress(payload.macAddress);
+	if (!macResult.valid) {
+		return macResult;
+	}
+
+	return {
+		valid: true,
+		value: {
+			id,
+			name,
+			ssidId,
+			macAddress: macResult.value,
+		},
+	};
+}
+
+/**
+ * Validates a router admin password change payload against ZTE F670L firmware rules
+ * (printable ASCII `8..=63` chars; either >= 15 chars or at least 3 of 4 categories:
+ * uppercase, lowercase, digits, ASCII special symbols; new != current).
+ *
+ * Security invariant: Never echoes either password in error messages.
+ * Mirrors `src-tauri/src/security.rs::validate_admin_password_change`.
+ */
+export function validateAdminPasswordChange(
+	payload: AdminPasswordPayload,
+): ValidationResult<AdminPasswordPayload> {
+	if (payload.currentPassword.length === 0) {
+		return { valid: false, error: "Current password cannot be empty." };
+	}
+
+	const newBytes = utf8Encoder.encode(payload.newPassword);
+	if (newBytes.byteLength < 8 || newBytes.byteLength > 63) {
+		return {
+			valid: false,
+			error: "New password must be between 8 and 63 characters.",
+		};
+	}
+
+	for (const byte of newBytes) {
+		if (byte < 0x20 || byte > 0x7e) {
+			return {
+				valid: false,
+				error: "New password must use printable ASCII characters only.",
+			};
+		}
+	}
+
+	if (payload.newPassword === payload.currentPassword) {
+		return {
+			valid: false,
+			error: "New password must be different from the current password.",
+		};
+	}
+
+	if (newBytes.byteLength < 15) {
+		let hasDigit = false;
+		let hasLower = false;
+		let hasUpper = false;
+		let hasPunct = false;
+
+		for (const byte of newBytes) {
+			if (isAsciiDigit(byte)) {
+				hasDigit = true;
+			} else if (isAsciiLowercase(byte)) {
+				hasLower = true;
+			} else if (isAsciiUppercase(byte)) {
+				hasUpper = true;
+			} else if (isAsciiPunctuation(byte)) {
+				hasPunct = true;
+			}
+		}
+
+		const categories = Number(hasDigit) + Number(hasLower) + Number(hasUpper) + Number(hasPunct);
+		if (categories < 3) {
+			return {
+				valid: false,
+				error:
+					"New password must be at least 15 characters or include 3 of: uppercase, lowercase, digits, and special symbols.",
+			};
+		}
+	}
+
+	return {
+		valid: true,
+		value: {
+			currentPassword: payload.currentPassword,
+			newPassword: payload.newPassword,
 		},
 	};
 }

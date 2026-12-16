@@ -2,15 +2,23 @@ import { invoke } from "@tauri-apps/api/core";
 
 import {
 	ROUTER_ERROR_CODES,
+	type AdminPasswordPayload,
 	type ConnectRouterPayload,
 	type DashboardState,
+	type NearbyWifiNetwork,
+	type NetworkTelemetry,
 	type ParentalControlPayload,
 	type ParentalControlRule,
 	type RouterErrorCode,
 	type RouterErrorPayload,
 	type RouterInfo,
 	type SavedProfile,
+	type WifiAdvancedSettings,
+	type WifiBand,
 	type WifiUpdatePayload,
+	type WlanMacFilterMode,
+	type WlanMacFilterRulePayload,
+	type WlanMacFilterState,
 } from "@/types/router";
 
 const ROUTER_ERROR_CODE_SET: ReadonlySet<string> = new Set(ROUTER_ERROR_CODES);
@@ -127,8 +135,68 @@ export function deleteParentalControl(id: string): Promise<void> {
 	return invokeRouter<void>("delete_parental_control", { id });
 }
 
+export function getWlanMacFilterState(): Promise<WlanMacFilterState> {
+	return invokeRouter<WlanMacFilterState>("get_wlan_mac_filter_state");
+}
+
+export function setWlanMacFilterPolicy(ssidId: string, mode: WlanMacFilterMode): Promise<void> {
+	return invokeRouter<void>("set_wlan_mac_filter_policy", { ssidId, mode });
+}
+
+export function saveWlanMacFilterRule(payload: WlanMacFilterRulePayload): Promise<void> {
+	return invokeRouter<void>("save_wlan_mac_filter_rule", { payload });
+}
+
+export function deleteWlanMacFilterRule(id: string): Promise<void> {
+	return invokeRouter<void>("delete_wlan_mac_filter_rule", { id });
+}
+
 export function updateWifiNetwork(payload: WifiUpdatePayload): Promise<void> {
 	return invokeRouter<void>("update_wifi_network", { payload });
+}
+
+export function getWifiAdvancedSettings(): Promise<WifiAdvancedSettings> {
+	return invokeRouter<WifiAdvancedSettings>("get_wifi_advanced_settings");
+}
+
+export function setWifiRadioEnabled(radioId: string, enabled: boolean): Promise<void> {
+	return invokeRouter<void>("set_wifi_radio_enabled", { radioId, enabled });
+}
+
+export function setBandSteeringEnabled(enabled: boolean): Promise<void> {
+	return invokeRouter<void>("set_band_steering_enabled", { enabled });
+}
+
+export function setIsolateAllSsid(enabled: boolean): Promise<void> {
+	return invokeRouter<void>("set_isolate_all_ssid", { enabled });
+}
+
+export function setWpsEnabled(enabled: boolean): Promise<void> {
+	return invokeRouter<void>("set_wps_enabled", { enabled });
+}
+
+export function triggerChannelRefresh(): Promise<void> {
+	return invokeRouter<void>("trigger_channel_refresh");
+}
+
+export function scanSurroundingWifi(band: WifiBand): Promise<NearbyWifiNetwork[]> {
+	return invokeRouter<NearbyWifiNetwork[]>("scan_surrounding_wifi", { band });
+}
+
+export function getNetworkTelemetry(): Promise<NetworkTelemetry> {
+	return invokeRouter<NetworkTelemetry>("get_network_telemetry");
+}
+
+export function changeAdminPassword(payload: AdminPasswordPayload): Promise<void> {
+	return invokeRouter<void>("change_admin_password", { payload });
+}
+
+export function setMinimizeToTray(enabled: boolean): Promise<void> {
+	return invokeRouter<void>("set_minimize_to_tray", { enabled });
+}
+
+export function updateTrayStatus(label: string): Promise<void> {
+	return invokeRouter<void>("update_tray_status", { label });
 }
 
 export function rebootRouter(): Promise<void> {

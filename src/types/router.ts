@@ -97,6 +97,128 @@ export interface ParentalControlPayload {
 	endTime: string;
 }
 
+/**
+ * Enforcement mode for per-SSID WLAN MAC filtering.
+ */
+export type WlanMacFilterMode = "disabled" | "ban" | "allow";
+
+/**
+ * Per-SSID WLAN MAC filter policy.
+ */
+export interface WlanMacFilterPolicy {
+	ssidId: string;
+	alias: string;
+	band: WifiBand;
+	mode: WlanMacFilterMode;
+}
+
+/**
+ * Individual WLAN MAC filter entry configured on the router.
+ */
+export interface WlanMacFilterRule {
+	id: string;
+	name: string;
+	ssidId: string;
+	ssidAlias: string;
+	macAddress: string;
+}
+
+/**
+ * Combined per-SSID WLAN MAC filter policies and rules.
+ */
+export interface WlanMacFilterState {
+	policies: WlanMacFilterPolicy[];
+	rules: WlanMacFilterRule[];
+}
+
+/**
+ * Payload to create (`id: null`) or update (`id: "<instId>"`) a WLAN MAC filter rule.
+ */
+export interface WlanMacFilterRulePayload {
+	id: string | null;
+	name: string;
+	ssidId: string;
+	macAddress: string;
+}
+
+/**
+ * Physical Wi-Fi radio power state (`2.4G` / `5G`).
+ */
+export interface WifiRadioState {
+	id: string;
+	band: WifiBand;
+	enabled: boolean;
+}
+
+/**
+ * Aggregated Wi-Fi radio power and advanced toggle settings.
+ */
+export interface WifiAdvancedSettings {
+	radios: WifiRadioState[];
+	bandSteeringEnabled: boolean | null;
+	ssidSyncEnabled: boolean | null;
+	isolateAllSsid: boolean | null;
+	wpsEnabled: boolean | null;
+}
+
+/**
+ * Neighboring Wi-Fi access point discovered by the router's RF survey.
+ */
+export interface NearbyWifiNetwork {
+	ssid: string;
+	bssid: string;
+	band: WifiBand;
+	channel: number | null;
+	rssi: number | null;
+	securityMode: string;
+}
+
+/**
+ * Active or configured WAN internet uplink status.
+ */
+export interface WanConnectionStatus {
+	id: string;
+	name: string;
+	status: string;
+	ipAddress: string | null;
+	ipv6Address: string | null;
+	gateway: string | null;
+	dnsServers: string[];
+	uptimeSeconds: number | null;
+	connectionType: string;
+}
+
+/**
+ * Physical Ethernet LAN port link status and traffic counters (`LAN1`–`LAN4`).
+ */
+export interface LanPortStatus {
+	id: string;
+	name: string;
+	linked: boolean;
+	speedMbps: number | null;
+	duplex: string | null;
+	rxBytes: number;
+	txBytes: number;
+	rxPackets: number;
+	txPackets: number;
+}
+
+/**
+ * Combined WAN uplink and physical LAN Ethernet port telemetry.
+ */
+export interface NetworkTelemetry {
+	wanConnections: WanConnectionStatus[];
+	lanPorts: LanPortStatus[];
+}
+
+/**
+ * Payload for updating the active router admin account password.
+ */
+export interface AdminPasswordPayload {
+	currentPassword: string;
+	newPassword: string;
+}
+
 export interface DashboardState {
 	info: RouterInfo;
 	status: RouterStatus;
