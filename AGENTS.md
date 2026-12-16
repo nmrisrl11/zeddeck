@@ -13,13 +13,13 @@ Read the relevant blueprint before implementing any feature or changing protocol
 | Document                      | Purpose                                                                                                          |
 | :---------------------------- | :--------------------------------------------------------------------------------------------------------------- |
 | `docs/brand.md`               | Brand identity, naming rationale, voice, microcopy, open-source trademark notice, and icon direction             |
-| `docs/design-system.md`       | Dark-first Carbon/Slate console palette, band tokens, typography, desktop window geometry, and UI craft rules    |
+| `docs/design-system.md`       | Neutral Dark & Light console palette, semantic tokens, typography, window geometry, and UI craft rules           |
 | `docs/architecture.md`        | Tauri v2 + React/Vite stack, Rust `RouterAdapter` trait, IPC commands, feature-first folder tree, session model  |
 | `docs/zte-protocol.md`        | ZTE F670L HTTP/XML protocol spec (`login_token`, SHA-256 auth, `_sessionTOKEN`, `menuView`/`menuData` endpoints) |
-| `docs/security.md`            | Local-only privacy guarantees, RFC1918 TLS scoping, OS keychain storage, and safe Wi-Fi/reboot guardrails        |
+| `docs/security.md`            | Local-only privacy guarantees, hardened CSP, RFC1918 + `.no_proxy()` TLS scoping, OS keychain & mutation guards  |
 | `docs/mvp.md`                 | v1.0 MVP scope, user flows, out-of-scope boundaries, and acceptance criteria                                     |
 | `docs/implementation-plan.md` | Phased build checklist from Phase 0 (scaffold) through Phase 6 (packaging & open-source release)                 |
-| `docs/roadmap.md`             | Post-MVP roadmap (system tray, unknown-device alerts, MAC blocking, multi-router ZTE/Huawei/FiberHome adapters)  |
+| `docs/roadmap.md`             | Post-v1.0 roadmap (Port Forwarding/DMZ/Firewall, DHCP reservations, multi-router ZTE/Huawei/FiberHome adapters)  |
 | `docs/references.md`          | Open-source ZTE protocol references, Tauri v2 patterns, and desktop network utility UX inspirations              |
 | `docs/handoff.md`             | Live session handoff snapshot (verified environment, completed work, preferences, and immediate next step)       |
 | `docs/TODO.local.md`          | Personal local checklist (gitignored via `*.local.md`)                                                           |
@@ -43,9 +43,9 @@ Read the relevant blueprint before implementing any feature or changing protocol
    - React components (`src/`) must only consume normalized, router-agnostic TypeScript interfaces (`RouterStatus`, `ConnectedDevice`, `WifiNetwork`, `WifiUpdatePayload`) via `src/lib/tauri-api.ts`—never raw ZTE XML tags or `_tag=...` names.
 
 3. **Security & Credential Rules (Never Break These):**
-   - **OS Keychain only:** Never store router passwords in `localStorage`, plaintext JSON, `.env`, or unencrypted files. Store saved passwords exclusively in **Windows Credential Manager** via the Rust `keyring` crate. Never return saved passwords back to the WebView.
-   - **Zero secret logging:** Never log `Password`, `login_token`, `_sessionTOKEN`, or `SID`/`Set-Cookie` headers in Rust logs, panics, or UI errors.
-   - **RFC1918 LAN-only TLS scoping:** Accept self-signed certificates **only** after verifying the gateway host is a private RFC1918 IPv4 address (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, or `127.0.0.1` for local mock testing). Disable off-LAN redirects.
+   - **OS Keychain only:** Never store router passwords in `localStorage`, plaintext JSON, `.env`, or unencrypted files. Store saved passwords exclusively in the host OS native secret store (**Windows Credential Manager**, **macOS Keychain**, or **Linux Secret Service**) via the Rust `keyring` crate. Never return saved passwords back to the WebView.
+   - **Zero secret logging:** Never log `Password`, `NewPassword`, `KeyPassphrase`, `login_token`, `_sessionTOKEN`, or `SID`/`Set-Cookie` headers in Rust logs, `Debug` output, panics, or UI errors.
+   - **RFC1918 LAN-only TLS & proxy scoping:** Accept self-signed certificates **only** after verifying the gateway host is a private RFC1918 IPv4 address (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, or `127.0.0.1` for local mock testing). Disable system/env HTTP proxies (`.no_proxy()`) and off-LAN redirects, and preserve the strict local-only Tauri v2 CSP in `src-tauri/tauri.conf.json`.
    - **Safe mutation guardrails:** Validate SSID (`1–32` UTF-8 bytes) and WPA2/WPA3 passphrases (`8–63` printable ASCII chars) on both frontend and Rust; require explicit confirmation modals before applying Wi-Fi changes or rebooting; perform best-effort router logout on Disconnect/exit.
 
 4. **Open-Source Trademark Hygiene:**
@@ -60,16 +60,20 @@ Follow a clean **feature-first** frontend layout and layered Rust backend:
 ```text
 src/
 ├── components/
-│   ├── ui/               # shadcn/ui (Radix) primitives ONLY — no business logic
+│   ├── brand/            # ZedDeck ceramic pill logo mark
+│   ├── project-links.tsx # Allowlisted Open Source (GitHub) & Buy me a coffee links
+│   ├── theme-toggle.tsx  # Dark / Light theme switcher (segmented, icon, button)
+│   ├── ui/               # 16 shadcn/ui (Radix) primitives ONLY — no business logic
 │   └── layout/           # Shared app chrome (AppShell, Sidebar, TopBar, StatusPill)
 ├── features/             # Domain modules grouped by responsibility
-│   ├── connect/          # Router login form, gateway input, keychain toggle
-│   ├── overview/         # Summary metric cards, quick actions
-│   ├── devices/          # Connected devices table, band filter, search, nickname editor
-│   ├── wifi/             # 2.4G / 5G SSID & password cards + confirmation dialog
-│   └── system/           # Router metadata, reboot modal, credential controls
-├── hooks/                # Reusable React hooks (useDebouncedValue, useCopyToClipboard, useRouterPolling)
-├── lib/                  # Pure TS helpers & Tauri IPC bridge (tauri-api.ts, validators.ts, device-labels.ts, utils.ts)
+│   ├── connect/          # 2-column split login, Quick Connect banner, keychain toggle
+│   ├── overview/         # Summary metric cards, Router Info, WAN/LAN telemetry, Router Power
+│   ├── devices/          # Connected devices table, band filter, search, nickname editor, Block/Unblock
+│   ├── wifi/             # 2.4G / 5G SSID & password cards, offline QR, Radio/Advanced, Nearby Scan
+│   ├── parental/         # Access Control (WLAN MAC Filter & Scheduled Blocking)
+│   └── system/           # Router metadata, Admin Password, Desktop Preferences, Reboot & Keychain
+├── hooks/                # Reusable React hooks (useTheme, useDebouncedValue, useCopyToClipboard, useRouterPolling, useUnknownDeviceAlerts)
+├── lib/                  # Pure TS helpers & Tauri IPC bridge (tauri-api.ts, validators.ts, formatters.ts, platform.ts, device-display.ts, device-labels.ts, utils.ts)
 ├── stores/               # Lightweight Zustand state (only for cross-feature app/session state)
 ├── styles/               # Modular CSS grouped by responsibility (tokens.css, base.css, scrollbars.css)
 └── types/                # Shared TypeScript interfaces mirroring src-tauri/src/models.rs
@@ -114,13 +118,13 @@ src/
 1. **Modular `src/styles/` Architecture (No Monolithic CSS):**
    - Keep `src/index.css` strictly as an ordered import entry (`tailwindcss`, `tw-animate-css`, `shadcn/tailwind.css`, `./styles/tokens.css`, `./styles/base.css`, `./styles/scrollbars.css`).
    - Group styles by responsibility under `src/styles/` (`tokens.css` for `@theme inline` & CSS variables, `base.css` for element defaults & `prefers-reduced-motion`, `scrollbars.css` for desktop scrollbars). Add a new stylesheet only when a distinct responsibility emerges.
-   - Use semantic tokens (`bg-background`, `bg-card`, `text-muted-foreground`, `text-band-5g`) and canonical Tailwind v4 utilities (`tailwind-lint` clean).
+   - Use semantic Dark + Light tokens (`bg-background`, `bg-card`, `bg-muted`, `border-border`, `text-muted-foreground`, `text-status-online`, `text-status-warning`, `text-destructive-text`) and canonical Tailwind v4 utilities (`tailwind-lint` clean). Never hardcode dark-only utilities like `border-white/*` or `bg-zinc-*`.
 2. **Lucide `Icon` Suffix Rule (Strict):**
    - Always import Lucide icons directly from `lucide-react` with the **`Icon` suffix** (e.g., `RouterIcon`, `WifiIcon`, `LaptopIcon`, `ShieldCheckIcon`, `RefreshCwIcon`, `CopyIcon`, `CheckIcon`, `PowerIcon`, `XIcon`), including inside generated shadcn/ui components.
    - Use `LucideIcon` from `lucide-react` when typing reusable icon props.
 3. **shadcn/ui (Radix UI) & Anti-AI-Slop Craft:**
    - Always compose installed `@/components/ui/*` primitives before building custom controls. After running `shadcn add`, verify `cn` imports point to `@/lib/utils` and Lucide imports use the `Icon` suffix.
-   - Keep active states flat and crisp (`bg-muted text-foreground border border-white/10`), use concentric border radii (`rounded-xl` + `p-1.5` → `rounded-lg`), and avoid decorative eyebrow pills or drop-shadow clutter.
+   - Keep active states flat and crisp (`border-sidebar-border bg-sidebar-accent` in sidebar; `border-border bg-card shadow-2xs` in segmented controls), use neutral focus rings (never colored focus glows), use concentric border radii (`rounded-xl` + `p-1.5` → `rounded-lg`), and avoid rainbow metadata pills, decorative eyebrow pills, or drop-shadow clutter.
 4. **WCAG AA Accessibility & Motion:**
    - Maintain WCAG AA contrast (full `text-muted-foreground` or stronger—never sub-AA opacity modifiers on readable text).
    - Provide `aria-label` on icon-only buttons, pair status colors with text/badges, preserve keyboard navigation and visible focus rings, keep transitions crisp (`150–200ms` on explicit properties—never `transition-all`), and respect `prefers-reduced-motion`.

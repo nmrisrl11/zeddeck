@@ -1,59 +1,95 @@
 # ZEDDECK — Design System Specification
 
-> Defines the **Desktop Application UI** (dark-first precision hardware/network console built with Tailwind CSS v4 + shadcn/ui Radix primitives).
+> Defines the **Desktop Application UI** — a calm, high-craft precision hardware/network console built with **Tailwind CSS v4** and **shadcn/ui (Radix UI)**, shipping **Dark Mode by default** with full **Light Mode** parity.
 
 ---
 
-## 1. Color Palette (Dark-First Console UI)
+## 1. Theme System & Persistence
 
-ZedDeck ships **dark-first** to feel like a native Windows hardware utility (light mode can be added post-v1.0 if requested, keeping all tokens semantic via CSS variables in `src/index.css`).
-
-| Token                | Name            | Hex / Value                 | Role                                                        |
-| :------------------- | :-------------- | :-------------------------- | :---------------------------------------------------------- |
-| `--background`       | Carbon Black    | `#090B0E`                   | Main window canvas                                          |
-| `--card`             | Console Slate   | `#11151B`                   | Sidebar, cards, device table container, modals              |
-| `--muted`            | Panel Steel     | `#181E27`                   | Recessed tab wells, hover rows, secondary pills             |
-| `--foreground`       | Crisp White     | `#F1F5F9`                   | Primary headings, device hostnames, active nav items        |
-| `--muted-foreground` | Slate Gray      | `#94A3B8`                   | Secondary labels, helper copy, table column headers         |
-| `--border`           | Hairline Steel  | `rgba(255, 255, 255, 0.09)` | `1px` structural dividers and card borders                  |
-| `--primary`          | Signal Emerald  | `#10B981`                   | Primary CTAs (`Connect`, `Save Changes`), connected LED dot |
-| `--accent-5g`        | Band 5G Cyan    | `#38BDF8`                   | 5 GHz Wi-Fi band badge & indicator                          |
-| `--accent-24g`       | Band 2.4G Amber | `#F59E0B`                   | 2.4 GHz Wi-Fi band badge & caution callouts                 |
-| `--accent-lan`       | Wired Violet    | `#A78BFA`                   | Ethernet / LAN port badge                                   |
-| `--destructive`      | Alert Rose      | `#F43F5E`                   | `Reboot Router`, `Disconnect`, error states                 |
+- **Default Mode:** Dark (`#09090b` Carbon/Zinc console), with 1-click switching to Light (`#f8f8fa` Paper/Zinc console).
+- **Anti-FOUC Initialization (`index.html`):** An inline `<head>` script resolves `localStorage["zeddeck.theme.v1"]` before first paint and sets `html.dark` / `html.light`, `data-theme`, `color-scheme`, and `<meta name="color-scheme">`.
+- **Reactive State (`src/hooks/use-theme.ts`):** `useTheme()` uses `useSyncExternalStore` + `storage` events so Login, Sidebar, and System Appearance stay synchronized instantaneously.
+- **Theme Switcher (`src/components/theme-toggle.tsx`):** `<ThemeToggle variant="segmented" | "icon" | "button" />` — rendered as a crisp `Dark` / `Light` segmented control (`role="group"`, `aria-label="Theme"`, `aria-pressed`) in the Login header, Sidebar dock, and System **Appearance** row.
 
 ---
 
-## 2. Typography
+## 2. Color Palette (Semantic Dark + Light Tokens)
 
-| Role               | Font Family                  | Weights     | Usage                                                               |
-| :----------------- | :--------------------------- | :---------- | :------------------------------------------------------------------ |
-| **UI Sans**        | `Plus Jakarta Sans` / system | `400`–`600` | Sidebar nav, headings, form labels, buttons, dialogs                |
-| **Technical Mono** | `JetBrains Mono` / monospace | `400`–`500` | Gateway IP, client IPs (`192.168.1.x`), MACs, SSIDs, uptime, counts |
+All colors live in `src/styles/tokens.css` via `@theme inline`, `:root` / `:root.dark`, and `:root.light`. Components **must** use semantic utilities (`bg-background`, `bg-card`, `bg-muted`, `border-border`, `text-foreground`, `text-muted-foreground`) and **never** hardcode dark-only utilities like `border-white/*` or `bg-zinc-*`.
 
-Always apply `tabular-nums` to numeric counters, IPs, and timestamps so live refreshes never cause horizontal layout jitter.
+| Token                  | Dark (Default)              | Light                  | Role                                                                 |
+| :--------------------- | :-------------------------- | :--------------------- | :------------------------------------------------------------------- |
+| `--background`         | `#09090b`                   | `#f8f8fa`              | Main window canvas                                                   |
+| `--card`               | `#111114`                   | `#ffffff`              | Cards, device table container, modals, elevated active segments      |
+| `--popover`            | `#141418`                   | `#ffffff`              | Floating surfaces and tooltips                                       |
+| `--muted`              | `#18181c`                   | `#f1f1f4`              | Recessed segmented tracks, subtle fills, hover rows                  |
+| `--accent`             | `#222228`                   | `#ececf0`              | Quiet interactive hover backgrounds                                  |
+| `--foreground`         | `#fafafa`                   | `#09090b`              | Primary headings, hostnames, active nav items                        |
+| `--muted-foreground`   | `#a1a1aa`                   | `#52525b`              | Secondary labels, helper copy, table headers, monochrome icons       |
+| `--primary`            | `#fafafa`                   | `#18181b`              | High-contrast monochrome primary CTA (`Save Changes`, `Sign in`)     |
+| `--primary-foreground` | `#09090b`                   | `#fafafa`              | Text/icons inside primary CTAs                                       |
+| `--border`             | `rgba(255, 255, 255, 0.09)` | `rgba(9, 9, 11, 0.1)`  | `1px` structural dividers and card borders                           |
+| `--input`              | `rgba(255, 255, 255, 0.14)` | `rgba(9, 9, 11, 0.16)` | Form control borders                                                 |
+| `--ring`               | `#a1a1aa`                   | `#52525b`              | Neutral focus ring (zero green/colored focus rings)                  |
+| `--sidebar`            | `#0c0c0f`                   | `#f3f3f6`              | Fixed left navigation sidebar surface                                |
+| `--sidebar-accent`     | `#18181c`                   | `#e7e7ec`              | Active sidebar item fill                                             |
+| `--sidebar-border`     | `rgba(255, 255, 255, 0.08)` | `rgba(9, 9, 11, 0.09)` | Sidebar structural dividers and active item border                   |
+| `--status-online`      | `#34d399`                   | `#059669`              | **Reserved:** live connected/online LEDs, copied checkmarks, Good RF |
+| `--status-warning`     | `#f59e0b`                   | `#d97706`              | **Reserved:** genuine warnings, syncing state, caution callouts      |
+| `--destructive`        | `#e11d48`                   | `#dc2626`              | **Reserved:** destructive confirm buttons, error borders, Black List |
+| `--destructive-text`   | `#fb7185`                   | `#be123c`              | **Reserved:** WCAG AA-safe destructive text in both dark and light   |
+
+### Quiet Interface Metadata (`src/lib/device-display.ts`)
+
+Read-only network band labels (`5G`, `2.4G`, `LAN`) use restrained monochrome neutral badges so metadata never competes with interactive buttons or status LEDs:
+
+- **`5G`:** `border-border bg-muted/75 text-foreground/85`
+- **`2.4G`:** `border-border bg-muted/50 text-muted-foreground`
+- **`LAN`:** `border-border bg-transparent text-muted-foreground`
 
 ---
 
-## 3. Desktop Window & Layout Geometry
+## 3. Typography
+
+| Role               | Font Family             | Weights     | Usage                                                               |
+| :----------------- | :---------------------- | :---------- | :------------------------------------------------------------------ |
+| **UI Sans**        | System / geometric sans | `400`–`600` | Sidebar nav, headings, form labels, buttons, dialogs                |
+| **Technical Mono** | Monospace (`font-mono`) | `400`–`500` | Gateway IP, client IPs (`192.168.1.x`), MACs, SSIDs, uptime, counts |
+
+Always apply `tabular-nums` to numeric counters, IPs, signal strength, and timestamps so live refreshes never cause horizontal layout jitter.
+
+---
+
+## 4. Desktop Window & Layout Geometry
 
 - **Default Window Size:** `1100 × 740 px` (`minWidth: 900`, `minHeight: 620` in `src-tauri/tauri.conf.json`).
-- **App Shell Structure:**
-  - **Left Sidebar (`220px` fixed):** Brand mark (`ZedDeck`), connection status pill (`192.168.1.1`), primary navigation (`Overview`, `Devices`, `Wi-Fi`, `System`), and bottom `Disconnect` / `Settings` utility row.
-  - **Main Content Area (`flex-1`, `overflow-y-auto`, `p-6`):**
-    - Top header bar with page title, last-synced timestamp (`Updated 4s ago`), and `Refresh` button.
-    - Structured `Card` grid (`gap-4`) with equal-height summary metric cards and spacious data tables.
+- **Connect Screen (`src/features/connect/`):**
+  - 2-column desktop split (`h-dvh overflow-hidden flex-col`) with a persistent bottom-pinned `<footer>`.
+  - Left column: centered (`max-w-110 mx-auto`) hardware-console brand panel with `<ZedDeckLogo />`, tagline, silent hardware-console LAN schematic (`ConnectHeroVisual`: `This PC` <-> `Gateway` with GPU-only CSS bus pulse disabled under `prefers-reduced-motion` + `HTTPS · LAN` / `RFC1918` / `Keychain` / `0 Cloud` telemetry chips), and a 3-column hairline datasheet spec row (`Direct LAN` · `OS Keychain` · `Zero Cloud`).
+  - Right column: independently scrollable auth workspace with top-right `<ThemeToggle variant="segmented" size="sm" />`, optional `SavedProfileBanner` (**Quick Connect** + `destructive-outline` **Forget**), and manual `ConnectForm` (**Sign in to Router**).
+- **App Shell Structure (`src/components/layout/app-shell.tsx`):**
+  - Fixed `h-dvh` desktop frame with zero window-level scroll jitter.
+  - **Left Sidebar (`220px` fixed):** Brand mark (`ZedDeck`), grouped navigation (`Monitor`: Overview, Devices; `Network`: Wi-Fi, Access Control; `System`: System) with quiet right-aligned `font-mono tabular-nums` counters, and a bottom dock consolidating the quiet live gateway status readout (`StatusPill` with `role="status"`, semantic dot, gateway IP, and `Connected` / `Syncing…` / `Sync issue`), `<ThemeToggle variant="segmented" size="sm" />`, and `Disconnect`.
+  - **Main Content Column (`flex-1 flex-col min-w-0`):**
+    - `TopBar` (`shrink-0`): decluttered left side showing strictly the `<h1>` view title; right side shows quiet `Updated …` / `Syncing…` timestamp, `Auto` polling switch, and `Refresh` button.
+    - Scrollable `<main>` inside Radix `ScrollArea` (`min-h-0 flex-1`).
+    - Persistent `<footer>` (`shrink-0 border-t`) pinned to the bottom edge on every screen (`Open-source local tool for ZTE F670L routers. Not affiliated with ZTE Corporation or PLDT.` + `100% Local` + `ProjectLinks`: `Open Source` GitHub link and understated `Buy me a coffee` CTA).
 - **Concentric Border Radii:**
-  - Outer cards / dialogs: `rounded-xl` (`12px`) with `p-1.5`–`p-2` recessed wells wrapping `rounded-lg` (`8px`) inner controls.
+  - Outer cards / dialogs: `rounded-xl` (`12px`) with `p-0.5`–`p-1.5` recessed wells wrapping `rounded-lg` / `rounded-md` inner controls.
   - Buttons, inputs, badges: `rounded-md` (`6px`).
 
 ---
 
-## 4. Component & Anti-AI-Slop Rules
+## 5. Component & Anti-AI-Slop Rules
 
-1. **No decorative clutter:** No gratuitous marketing hero banners inside a desktop utility, no rainbow gradient text, no decorative eyebrow pills above every heading, and no heavy drop shadows.
-2. **Flat elevated active states:** Active sidebar items and segmented tabs use crisp flat elevation (`bg-muted text-foreground border border-white/10`), never glowing neon boxes.
-3. **Real `shadcn/ui` primitives:** Always use `@/components/ui/*` (`Button`, `Card`, `Input`, `Label`, `Badge`, `Tabs`, `Switch`, `Dialog`, `Table`, `Tooltip`) backed by Radix UI for accessible keyboard focus, Escape-to-close, and ARIA roles.
-4. **Lucide `Icon` suffix convention:** Import every Lucide icon with the `Icon` suffix (`RouterIcon`, `WifiIcon`, `LaptopIcon`, `CopyIcon`, `CheckIcon`, `RefreshCwIcon`, `PowerIcon`, `EyeIcon`, `EyeOffIcon`).
-5. **Restrained motion:** `150–200ms` ease-out transitions on explicit properties (`transition-colors`, `transition-opacity`), never `transition-all`; respect `prefers-reduced-motion`.
-6. **Zero-CLS refresh feedback:** Refreshing router data spins the `RefreshCwIcon` smoothly in place without shifting layout or blanking out the existing device table.
+1. **Restrained monochrome craft:** High-contrast monochrome primary CTAs, monochrome `text-muted-foreground` section icons, zero rainbow color-coding, zero decorative eyebrow pills, and zero heavy drop shadows.
+2. **Clear visual hierarchy between buttons and badges:**
+   - Read-only metadata uses flat `Badge` (`default`, `secondary`, `outline`, `status`, `warning`, `destructive`).
+   - Interactive table/utility destructive actions (`Block`, `Forget`, `Disconnect`, `Reboot Router` trigger) use `Button variant="destructive-outline"` (calm bordered surface at rest, rose tint on hover); final destructive modal confirmations use solid `Button variant="destructive"`.
+3. **Flat elevated active states:** Active sidebar items use `border-sidebar-border bg-sidebar-accent text-sidebar-accent-foreground`; segmented controls use recessed `bg-muted` tracks with `bg-card border-border shadow-2xs` active segments.
+4. **Neutral focus rings:** Inputs and interactive controls use neutral `ring-ring/60` or `border-foreground/40 ring-2 ring-foreground/12` — never colored focus glows.
+5. **Real `shadcn/ui` primitives:** Compose all 16 `@/components/ui/*` primitives (`Alert`, `Badge`, `Button`, `Card`, `Checkbox`, `Dialog`, `Input`, `Label`, `Progress`, `ScrollArea`, `Select`, `Separator`, `Switch`, `Table`, `Tabs`, `Tooltip`) backed by Radix UI for accessible keyboard focus, Escape-to-close, and ARIA roles (zero raw native `<select>` or `<input type="time">` controls).
+6. **Lucide `Icon` suffix convention:** Import every Lucide icon with the `Icon` suffix (`RouterIcon`, `WifiIcon`, `LaptopIcon`, `CopyIcon`, `CheckIcon`, `RefreshCwIcon`, `PowerIcon`, `MoonIcon`, `SunIcon`).
+7. **Crisp, purposeful motion:** `150–200ms` transitions using `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`) on explicit properties (`transition-[color,background-color,border-color,transform]`) — never `transition-all`. Include subtle press feedback (`active:scale-[0.97]`) with `motion-reduce:active:scale-100` and respect `prefers-reduced-motion`.
+8. **Zero-CLS refresh feedback:** Refreshing router data spins `RefreshCwIcon` in place without shifting layout or unmounting existing rows.
+9. **Calm, low-noise form validation & auto-formatting:** MAC inputs auto-format to uppercase `AA:BB:CC:DD:EE:FF` with subtle `font-mono tabular-nums` counters (`N/12 hex`, `N/32B`, `N / 63`), `aria-invalid`, and `role="alert"` inline feedback shown only once touched/dirty/submitted—never screaming red on initial dialog open.

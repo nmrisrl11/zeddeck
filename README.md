@@ -27,7 +27,8 @@ Checking who is connected to your home network, blocking a device, or updating y
 
 - **Zero cloud backends** — no remote servers, no user accounts, no phoning home.
 - **Zero telemetry** — no analytics, crash uploads, or background tracking.
-- **Cross-platform native OS security** — optional saved passwords live exclusively in **Windows Credential Manager**, **macOS Keychain**, or **Linux Secret Service** via Cargo target-specific `keyring` features and are never exposed to the WebView.
+- **Cross-platform native OS security** — optional saved passwords live exclusively in **Windows Credential Manager**, **macOS Keychain**, or **Linux Secret Service** via Cargo target-specific `keyring` features and are never exposed to the WebView, enforced under a strict local-only Tauri v2 CSP.
+- **Calm Dark & Light console themes** — neutral Carbon/Zinc dark mode by default with full crisp Light mode parity, persisted locally with zero flash on startup and synced across Login, Sidebar, and System preferences.
 - **Adapter-ready Rust core** — ZTE F670L protocol details are strictly isolated behind a shared `RouterAdapter` trait so future ZTE / ISP models can plug in cleanly.
 
 ---
@@ -46,8 +47,8 @@ Checking who is connected to your home network, blocking a device, or updating y
 
 - **Fast Local Connection & Session Management**
   - Direct Rust HTTPS client with SHA-256 challenge-response authentication (`login_token` + `_sessionTOKEN` rotation).
-  - Strict **RFC1918 private-LAN validation** (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, `127.0.0.1`) before accepting the router's self-signed TLS certificate, with off-LAN redirects disabled.
-  - Optional 1-click **Saved Profile Quick-Connect** backed by your native OS keychain.
+  - Strict **RFC1918 private-LAN validation** (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, `127.0.0.1`) with `.no_proxy()` proxy bypass and off-LAN redirects disabled before accepting the router's self-signed TLS certificate.
+  - 2-column desktop Connect screen with a hardware-console LAN schematic, bare private-IP URL normalization, and optional 1-click **Saved Profile Quick Connect** backed by your native OS keychain.
   - Actionable error guidance for wrong credentials, unreachable gateway, or ZTE's single-admin-session lock.
   - Automatic session re-authentication on idle `SessionTimeout` and bounded best-effort logout on Disconnect or app close.
 - **Overview Dashboard & WAN/LAN Telemetry**
@@ -56,7 +57,7 @@ Checking who is connected to your home network, blocking a device, or updating y
   - Router hardware summary (model, gateway, uptime, firmware/hardware versions, CPU/memory telemetry, and active wireless SSIDs).
   - Visibility-aware background auto-refresh (`15s` interval) plus zero-CLS manual refresh.
 - **Connected Devices**
-  - Real-time table merging wireless (`2.4G` / `5G`) and wired (`LAN`) clients with semantic band badges, SSID / LAN port info, and Wi-Fi signal strength (`RSSI`).
+  - Real-time table merging wireless (`2.4G` / `5G`) and wired (`LAN`) clients with quiet monochrome band badges, SSID / LAN port info, and Wi-Fi signal strength (`RSSI`).
   - Instant debounced search across custom nickname, router hostname, IP address, and MAC address, plus segmented band filters (`All`, `5G`, `2.4G`, `LAN`).
   - 1-click **Copy IP**, **Copy MAC**, **Local Device Nicknames** (persisted locally by MAC), and unified **Block / Unblock** supporting both immediate **Wi-Fi Blacklist** and **Scheduled Internet Blocking**.
 - **Wi-Fi Controls, Radio/Advanced Settings, Nearby Scan & Offline QR**
@@ -64,12 +65,12 @@ Checking who is connected to your home network, blocking a device, or updating y
   - **Radio & Advanced:** Master **2.4 GHz & 5 GHz Radio Power** switches (with disconnect confirmation), **WLAN Band Steering**, **Isolate All SSID (AP Isolation)**, **WPS** toggle, and **Automatic Channel Scan**.
   - **Nearby Scan:** On-demand surrounding **2.4 GHz** and **5 GHz** Wi-Fi RF analyzer sorted by RSSI with SSID, BSSID, channel, signal quality, and security mode.
 - **Access Control (WLAN MAC Filtering & Scheduled Blocking)**
-  - **Wi-Fi MAC Filter (`wlanAdvanced`):** Per-SSID `No Filter` / `Black List` / `White List` policies (with lockout warning before enabling `White List`) plus searchable MAC filter rules and dual-band (`2.4G + 5G`) rule creation.
+  - **Wi-Fi MAC Filter (`wlanAdvanced`):** Per-SSID `No Filter` / `Black List` / `White List` policies (with lockout warning before enabling `White List`), searchable MAC filter rules, automatic uppercase `AA:BB:CC:DD:EE:FF` MAC formatting & live validation, and dual-band (`2.4G + 5G`) rule creation.
   - **Scheduled Blocking (`parentCtrl`):** Create, edit, toggle, and delete MAC-based internet blocking rules (`firewall_parentctrl_lua.lua`) 24/7 or on custom days and 24-hour schedules with self-lockout guardrails.
 - **System, Admin Security & Desktop Preferences**
   - Router hardware/firmware details with masked-by-default serial number reveal & copy.
   - **Change Router Admin Password** (`accountMgr`) using verified AES-256-CBC + RSA-2048 encryption, confirmation modal, and automatic OS keychain update when credentials are saved.
-  - **Desktop Preferences:** Cross-platform **Minimize to System Tray** with live status label (`ZedDeck — Connected (N devices)`), **Unknown-Device Alerts** (in-app amber alert banner + native WebView notifications when an unseen MAC joins), and 1-click **Reset known devices** re-baselining.
+  - **Desktop Preferences:** **Dark & Light Appearance** toggle (synced across Login, Sidebar, and System), cross-platform **Minimize to System Tray** with live status label (`ZedDeck — Connected (N devices)`), **Unknown-Device Alerts** (dismissible inline alert banner + native WebView notifications when an unseen MAC joins), and 1-click **Reset known devices** re-baselining.
   - OS-aware keychain controls (**Forget Saved Credentials** in Windows Credential Manager, macOS Keychain, or Linux Keyring), clean **Disconnect**, and **Reboot Router**.
 
 ---
@@ -83,7 +84,7 @@ Checking who is connected to your home network, blocking a device, or updating y
 - **Wi-Fi Management:** SSID, WPA2/WPA3 password (`getEncode`/`setEncode` crypto), Enable/Hide SSID, 100% local offline **Wi-Fi QR Code** + PNG export, **2.4G/5G Radio Power**, **Band Steering**, **AP Isolation**, **WPS**, **Auto Channel Scan**, and **Surrounding Wi-Fi Analyzer**
 - **Access Control:** Per-SSID **WLAN MAC Filtering** (`No Filter` / `Black List` / `White List` + rules) and **Scheduled Parental Controls** (24/7 or custom days & hours)
 - **Router Admin & System:** **Admin Account Password Change** (`accountMgr` with automatic OS keychain sync), masked serial reveal, auto-relogin on timeout, best-effort logout on exit, and **Router Reboot** (supported on superadmin `adminpldt`; handled gracefully on standard `admin`)
-- **Desktop Utility Features:** Cross-platform **OS Keychain** (Windows/macOS/Linux), **System Tray** with live connected-device count & minimize-to-tray, and **Unknown-Device Alerts**
+- **Desktop Utility Features:** **Dark & Light console themes**, cross-platform **OS Keychain** (Windows/macOS/Linux), **System Tray** with live connected-device count & minimize-to-tray, and **Unknown-Device Alerts**
 
 ### Deferred — Intentionally Excluded for Safety (v1.x)
 
@@ -116,7 +117,7 @@ React 19 + shadcn/ui Frontend (WebView)
         │  Tauri invoke() JSON
 Rust Backend (src-tauri/)
   ├── AppState, Non-Sensitive Profile Store & System Tray (state.rs, tray.rs)
-  ├── 26 Tauri IPC Commands & Exit Logout Hook (commands.rs, lib.rs)
+  ├── 27 Tauri IPC Commands & Exit Logout Hook (commands.rs, lib.rs)
   ├── RFC1918 TLS Guard, Validators & OS Keychain Wrapper (security.rs)
   └── RouterAdapter Trait (adapters/mod.rs)
         └── ZteF670lAdapter (adapters/zte_f670l/{mod,auth,controls,crypto,xml}.rs)
@@ -187,7 +188,7 @@ Full architecture, protocol, design, and security blueprints live in [`docs/`](d
 | Document                                                   | Description                                                                                         |
 | :--------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
 | [docs/brand.md](docs/brand.md)                             | Brand identity, product voice, microcopy, and open-source trademark guidelines                      |
-| [docs/design-system.md](docs/design-system.md)             | Dark-first Carbon/Slate console palette, band tokens, typography, and desktop craft rules           |
+| [docs/design-system.md](docs/design-system.md)             | Neutral Dark & Light console palette, semantic tokens, typography, and desktop craft rules          |
 | [docs/architecture.md](docs/architecture.md)               | Tauri v2 two-layer architecture, `RouterAdapter` trait, IPC commands, and folder structure          |
 | [docs/zte-protocol.md](docs/zte-protocol.md)               | Live-verified ZTE F670L HTTP/XML protocol, `getEncode`/`setEncode` crypto, and full control schemas |
 | [docs/security.md](docs/security.md)                       | Zero-cloud privacy guarantees, RFC1918 TLS scoping, cross-platform OS keychain, and mutation guards |

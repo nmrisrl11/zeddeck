@@ -12,7 +12,7 @@ Not a cloud-tethered router app.
 Not an Electron RAM hog.
 Not a shady third-party service asking for your network credentials.
 
-Just a fast, open-source, 100% local desktop control deck that talks directly to your **ZTE F670L** router over your own LAN—showing connected devices, Wi-Fi settings, and quick controls in a clean, native Windows interface.
+Just a fast, open-source, 100% local desktop control deck that talks directly to your **ZTE F670L** router over your own LAN—showing connected devices, Wi-Fi settings, access controls, and router telemetry in a calm, native cross-platform interface.
 
 **Your router, without the 2008 web panel.**
 
@@ -34,15 +34,15 @@ A sharp compound word pairing **Zed** (a subtle nod to ZTE GPON routers without 
 
 ## Product Positioning
 
-| Attribute             | Value                                                                                                                                                                                   |
-| :-------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **App Name**          | ZedDeck                                                                                                                                                                                 |
-| **Window Title**      | `ZedDeck`                                                                                                                                                                               |
-| **Tagline / Slogan**  | `Your router, without the 2008 web panel.`                                                                                                                                              |
-| **Secondary Slogan**  | `Local-first desktop control for ZTE F670L routers.`                                                                                                                                    |
-| **Short Description** | An open-source, 100% local desktop control center for ZTE F670L (PLDT) routers. Inspect connected devices, manage Wi-Fi SSIDs & passwords, and reboot—all without leaving your desktop. |
-| **Audience**          | PLDT Fibr / ZTE F670L home users, developers, and power users who want a clean, private, browser-free desktop UI for their router.                                                      |
-| **Privacy Model**     | 100% local LAN-only. Zero cloud servers, zero telemetry, zero external requests. Credentials stored exclusively in Windows Credential Manager.                                          |
+| Attribute             | Value                                                                                                                                                                                                            |
+| :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **App Name**          | ZedDeck                                                                                                                                                                                                          |
+| **Window Title**      | `ZedDeck`                                                                                                                                                                                                        |
+| **Tagline / Slogan**  | `Your router, without the 2008 web panel.`                                                                                                                                                                       |
+| **Secondary Slogan**  | `Local-first desktop control for ZTE F670L routers.`                                                                                                                                                             |
+| **Short Description** | An open-source, 100% local desktop control center for ZTE F670L (PLDT) routers. Inspect connected devices, manage Wi-Fi & access controls, and monitor WAN/LAN telemetry—all without leaving your desktop.       |
+| **Audience**          | PLDT Fibr / ZTE F670L home users, developers, and power users who want a clean, private, browser-free desktop UI for their router.                                                                               |
+| **Privacy Model**     | 100% local LAN-only. Zero cloud servers, zero telemetry, zero external requests. Credentials stored exclusively in the native OS keychain (Windows Credential Manager, macOS Keychain, or Linux Secret Service). |
 
 ---
 
@@ -51,9 +51,9 @@ A sharp compound word pairing **Zed** (a subtle nod to ZTE GPON routers without 
 ZedDeck should feel:
 
 - **Precise** — hardware console clarity (think UniFi Network / Linear / Raycast): crisp tables, monospaced IPs & MACs, zero visual noise.
-- **Fast & Native** — lightweight Tauri v2 `.exe` that launches instantly and responds cleanly.
-- **Trustworthy** — transparent local-only indicators (`192.168.1.1 · Local LAN`), explicit confirmation before disconnecting Wi-Fi, open-source MIT code.
-- **Calm** — restrained dark-first UI with purposeful status colors (Online, 2.4G, 5G, LAN, Warning) instead of flashy gradients.
+- **Fast & Native** — lightweight Tauri v2 desktop binary that launches instantly and responds cleanly on Windows, macOS, and Linux.
+- **Trustworthy** — transparent local-only indicators (`192.168.1.1 · LAN`), explicit confirmation before disconnecting Wi-Fi or blocking devices, open-source MIT code.
+- **Calm** — restrained neutral Dark (default) and Light console surfaces with strictly reserved semantic status colors (Online, Warning, Destructive) instead of rainbow badges or flashy gradients.
 
 ---
 
@@ -63,8 +63,9 @@ ZedDeck should feel:
 | :-------------------------- | :--------------------------------------------------------------------------------------------------------- |
 | Connect Screen Title        | `Connect to your router`                                                                                   |
 | Connect Screen Subtitle     | `ZedDeck talks directly to your local gateway. Credentials never leave this PC.`                           |
-| Primary Connect CTA         | `Connect`                                                                                                  |
-| Remember Credentials Toggle | `Save credentials in Windows Credential Manager`                                                           |
+| Saved Profile CTA           | `Quick Connect`                                                                                            |
+| Manual Connect CTA          | `Sign in to Router`                                                                                        |
+| Remember Credentials Toggle | `Save credentials in Windows Credential Manager` (OS-aware on macOS / Linux)                               |
 | Status Pill (Connected)     | `Connected · 192.168.1.1`                                                                                  |
 | Status Pill (Offline/Error) | `Router unreachable`                                                                                       |
 | Devices Empty Search        | `No connected devices match your filter.`                                                                  |
@@ -76,6 +77,6 @@ ZedDeck should feel:
 
 ## Visual Identity Summary
 
-- **Color Philosophy:** Deep Graphite / Carbon (`#090B0E`) paired with Slate Surface (`#11151B`), Crisp Hairline Borders (`rgba(255, 255, 255, 0.08)`), Signal Emerald (`#10B981`) for online/connected status, Sky Cyan (`#38BDF8`) for 5 GHz Wi-Fi, Amber (`#F59E0B`) for 2.4 GHz / warnings, and Rose (`#F43F5E`) for destructive actions (`Reboot`, `Disconnect`).
-- **Typography:** Clean geometric sans (`Inter` / `Plus Jakarta Sans`) for navigation & controls, paired with `JetBrains Mono` (`tabular-nums`) for gateway IPs, device IPs, MAC addresses, SSIDs, and uptime readouts.
+- **Color Philosophy:** Neutral Carbon/Zinc Dark (`#09090b` canvas, `#111114` surface, `#fafafa` primary CTA) and crisp Paper/Zinc Light (`#f8f8fa` canvas, `#ffffff` surface, `#18181b` primary CTA) with neutral focus rings (`#a1a1aa` / `#52525b`) and strictly reserved semantic colors — Emerald (`#34d399` / `#059669`) for live online status, Amber (`#f59e0b` / `#d97706`) for warnings, and Rose (`#e11d48` / `#dc2626`) for destructive actions and errors.
+- **Typography:** Clean geometric sans for navigation & controls, paired with technical monospace (`font-mono tabular-nums`) for gateway IPs, device IPs, MAC addresses, SSIDs, and uptime readouts.
 - **App Icon & Logo Mark (Finalized):** Tactile dark-carbon squircle housing a sculpted dark-ceramic router console pill (glossy top specular bevel, jewel-bright emerald `#10B981` status LED on the left, three sky-cyan `#38BDF8` & ceramic-white indicator bars on the right) crowned by two bold glossy 3D Wi-Fi signal arcs—optimized with full alpha transparency for desktop icons (`src-tauri/icons/*`), system tray (`16×16`), web favicon (`public/favicon.png`), and in-app chrome (`src/components/brand/zeddeck-logo.tsx`).

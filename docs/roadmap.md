@@ -2,23 +2,21 @@
 
 > Planned enhancements after **ZedDeck v1.0** for ZTE F670L routers.
 >
-> **Note:** **Parental Controls / MAC Blocking** and **Cross-Platform Core & OS Keychain Support (Windows, macOS, Linux)** graduated early into **v1.0**.
+> **Graduated into v1.0:** **WLAN MAC Filtering**, **Scheduled Parental Controls**, **Wi-Fi Radio & Advanced Controls**, **Nearby Wi-Fi Scanner**, **Offline Wi-Fi QR Code Share**, **WAN & Ethernet Port Telemetry**, **Admin Account Password Change (`accountMgr`)**, **Cross-Platform System Tray**, **Unknown-Device Alerts**, **Dark & Light Mode**, and **Cross-Platform OS Keychain Support (Windows, macOS, Linux)** all shipped in **v1.0**.
 
 ---
 
 ## Safety Boundary (Intentionally Excluded in v1.x)
 
-- **ISP WAN / PON / TR-069 / VoIP Configuration:** Kept out of scope in v1.x to prevent accidental loss of ISP fiber provisioning or voice lines.
+- **ISP WAN / PON / TR-069 / VoIP Configuration:** Mutating ISP provisioning stays out of scope in v1.x to prevent accidental loss of fiber internet or voice service (read-only WAN status telemetry is supported in v1.0).
 
 ---
 
-## Phase 1 — Power-User Controls (v1.1)
+## Phase 1 — Power-User Networking Controls (v1.1)
 
-- **System Tray Mode:** Minimize to tray with live connected-device count tooltip and 1-click reopen.
-- **New / Unknown Device Alerts:** Optional native desktop notification when a previously unseen MAC address joins your Wi-Fi.
-- **Admin Account Password Change (`accountMgr`):** Guided router admin password update with automatic OS keychain sync.
-- **Port Forwarding, DMZ & Firewall Rule Editor:** Safe, validated management of common LAN port-mapping rules.
-- **Wi-Fi QR Code Share:** Generate a local `WIFI:T:WPA;S:...;P:...;;` QR code modal so guests can scan to join without reading out the password.
+- **Port Forwarding, DMZ & Firewall Rule Editor:** Safe, validated management of common LAN port-mapping and DMZ rules with conflict checks.
+- **DHCP Static Leases / LAN IP Reservations:** Bind friendly MAC-to-IP reservations directly from the Connected Devices view.
+- **Local Diagnostics Helpers:** Optional read-only ping / traceroute / DNS lookup tools invoked locally through router diagnostics views (when supported by firmware).
 
 ---
 
@@ -37,4 +35,4 @@
 
 - **Traffic & Uptime Telemetry (Local):** Live WAN/LAN RX/TX throughput sparklines polled locally while the app is open.
 - **Multi-Router Profiles:** Switch between home, office, or family router profiles.
-- **Signed Cross-Platform Release Bundles & Auto-Updater:** Signed GitHub Releases for Windows (`.exe` / `.msi`), macOS (`.dmg`), and Linux (`.AppImage` / `.deb`) with Tauri Updater support.
+- **Signed Cross-Platform Release Bundles & Auto-Updater:** Code-signed GitHub Releases for Windows (`.exe` / `.msi`), macOS (`.dmg`), and Linux (`.AppImage` / `.deb`) with Tauri Updater support.
