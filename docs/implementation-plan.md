@@ -88,9 +88,28 @@
 
 ---
 
-## Phase 6 — Polish, Packaging & Open-Source Release
+## Phase 5.6 — Full ZTE F670L Control Suite (#1–#7) (Complete)
 
-- [x] Add comprehensive `README.md`, `LICENSE` (MIT), `CONTRIBUTING.md`, and cross-platform CI (`.github/workflows/ci.yml`).
-- [ ] Design ZedDeck app icon and generate Tauri icon bundle (`pnpm.cmd tauri icon`).
+- [x] **#1 WLAN MAC Filtering (`wlanAdvanced`):** Implemented `wlan_macfilteraclpolicy_lua.lua` & `wlan_macfilterrule_lua.lua` in `src-tauri/src/adapters/zte_f670l/controls.rs`, dual client/Rust validation, per-SSID `No Filter` / `Black List` / `White List` controls (with whitelist lockout confirmation), searchable rules table with dual-band (`2.4G + 5G`) creation, unified **Access Control** 2-tab workspace, updated **Access Control** sidebar badge (active WLAN MAC rules + enabled scheduled rules), and unified **Devices** quick Block/Unblock (`Wi-Fi Blacklist` or `Scheduled Blocking`).
+- [x] **#2 Wi-Fi Radio & Advanced Controls:** Implemented `wlan_wlanbasiconoff_lua.lua` (2.4G/5G master radio power with disconnect confirmation), `wlan_BandSteering_lua.lua` (Band Steering / `SSIDSync`), `isolation_model.lua` (Isolate All SSID / AP Isolation), `wlan_wps_lua.lua` (WPS toggle), and `wlan_chanel_refresh_lua.lua` (Automatic Channel Scan) in the Wi-Fi **Radio & Advanced** tab.
+- [x] **#3 Surrounding Wi-Fi Scanner:** Implemented on-demand `wlanStaScanAP` / `wlan_sta_wlan_profile_lua.lua` (`ScanAP` / `ScanAP5g`, 30s timeout) RF analyzer in the Wi-Fi **Nearby Scan** tab sorted by RSSI.
+- [x] **#4 WAN & Ethernet Port Telemetry:** Implemented `ethWanStatus` / `wan_internetstatus_lua.lua` (`TypeUplink=2&pageType=1`) and `status_lan_info_lua.lua` (`OBJ_PON_PORT_BASIC_STATUS_ID`) rendered in Overview's **WAN / Internet Uplink & Ethernet Ports (`LAN1`–`LAN4`)** card.
+- [x] **#5 Router Admin Password Change:** Implemented `accountMgr` / `devauth_accountmgr_lua.lua` with verified AES-256-CBC + RSA-2048 encryption for both `Password` & `NewPassword`, redacted `Debug`, confirmation dialog, in-memory session password sync, and automatic OS keychain credential update.
+- [x] **#6 Local Offline Wi-Fi QR Code Share:** Added `qrcode` (`1.5.4`) for 100% local in-browser Wi-Fi QR modal (escaped `WIFI:` payload, reveal toggle, PNG download, zero network calls) on every Wi-Fi card.
+- [x] **#7 Cross-Platform System Tray & Unknown-Device Alerts:** Added `src-tauri/src/tray.rs` (`tauri` `tray-icon` feature, `minimize_to_tray`, live connected-device tray label synced from `src/App.tsx`, clean `Quit ZedDeck` logout), `src/hooks/use-unknown-device-alerts.ts`, **Desktop Preferences** card in System, and dismissible inline amber alert banner in `src/components/layout/app-shell.tsx`.
+- [x] Registered all 26 Tauri IPC commands with 1:1 Rust ↔ TypeScript parity, 16 anonymized XML fixtures, and 68 passing Rust unit tests.
+
+---
+
+## Phase 6 — Testing, CI Hardening, Release Polish, Brand Icon, Privacy Audit & Packaging
+
+- [x] Add comprehensive `README.md`, `LICENSE` (MIT), `CONTRIBUTING.md`, cross-platform CI (`.github/workflows/ci.yml`), and synchronized `docs/*` for Features #1–#7.
+- [x] Configure full automated testing, Git hooks, and parallel cached CI:
+  - Vitest + V8 coverage (`pnpm test`, `pnpm test:coverage`) covering validators, formatters, device labels, Wi-Fi diff/QR, parental/MAC helpers, Zustand router store, and unknown-device alerts
+  - Playwright Chromium E2E suite (`pnpm test:e2e`) with stateful mock Tauri IPC harness covering Connect, Overview, Devices, Access Control, Wi-Fi, and System flows
+  - Lefthook parallel `pre-commit` (`oxlint`, `tailwind-lint`, `oxfmt`, `rustfmt`) and `pre-push` (`typecheck`, `pnpm test`, `cargo test`, `cargo clippy`) Git hooks (`lefthook.yml`, bypassable via `LEFTHOOK=0`)
+  - 5-job parallel cached GitHub Actions CI (`frontend-quality`, `frontend-unit`, `frontend-build`, `frontend-e2e`, and 3-OS `rust-core` matrix) + `ci-pass` aggregate gate (`.github/workflows/ci.yml`) with pnpm store, Playwright Chromium, and `swatinem/rust-cache` caching
+- [ ] Perform final UI/UX visual & interaction polish pass across all views.
+- [ ] Design custom ZedDeck brand icon/logo and generate Tauri icon bundle (`pnpm.cmd tauri icon`).
 - [ ] Run `$audit-privacy` end-to-end check (zero-cloud, zero-plaintext-credential, zero-log-leak verification).
 - [ ] Capture app screenshots for `README.md`, run final verification + release packaging (`pnpm.cmd tauri build`), and publish `v1.0.0` on GitHub.

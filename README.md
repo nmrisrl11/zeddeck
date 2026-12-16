@@ -32,26 +32,27 @@ Checking who is connected to your home network, blocking a device, or updating y
   - Optional 1-click **Saved Profile Quick-Connect** backed by your native OS keychain.
   - Actionable error guidance for wrong credentials, unreachable gateway, or ZTE's single-admin-session lock.
   - Automatic session re-authentication on idle `SessionTimeout` and bounded best-effort logout on Disconnect or app close.
-- **Overview Dashboard**
+- **Overview Dashboard & WAN/LAN Telemetry**
   - Four click-through metric cards (**Total Connected**, **5 GHz**, **2.4 GHz**, **Wired LAN**) with `font-mono tabular-nums` counters.
+  - Live **WAN / Internet Uplink** telemetry (Online/Offline status, IPv4/IPv6 with 1-click Copy, Gateway, DNS servers, WAN uptime) and **Ethernet Ports (`LAN1`–`LAN4`)** link speed, duplex, and RX/TX byte counters.
   - Router hardware summary (model, gateway, uptime, firmware/hardware versions, CPU/memory telemetry, and active wireless SSIDs).
   - Visibility-aware background auto-refresh (`15s` interval) plus zero-CLS manual refresh.
 - **Connected Devices**
   - Real-time table merging wireless (`2.4G` / `5G`) and wired (`LAN`) clients with semantic band badges, SSID / LAN port info, and Wi-Fi signal strength (`RSSI`).
   - Instant debounced search across custom nickname, router hostname, IP address, and MAC address, plus segmented band filters (`All`, `5G`, `2.4G`, `LAN`).
-  - 1-click **Copy IP**, **Copy MAC**, **Local Device Nicknames** (persisted locally by MAC), and quick **Block / Unblock** internet access controls.
-- **Wi-Fi Controls**
-  - Dedicated **2.4 GHz** and **5 GHz** network cards (with collapsible secondary SSID slots and Band Steering hint when primary bands share an SSID).
-  - Edit SSID (`1–32` UTF-8 bytes), WPA2/WPA3 passphrase (`8–63` printable ASCII chars with Show/Hide + 1-click Copy), **Enable Network**, and **Hide SSID**.
-  - Verified live-firmware `KeyPassphrase` cryptography (`getEncode` AES-256-CBC decryption, `setEncode` AES-256-CBC + RSA-2048 encryption, and `Check` POST integrity header).
-  - Client + Rust dual validation and an explicit **Confirmation Dialog** showing a redacted before/after diff and wireless disconnect warning before applying changes.
-- **Access Control (Parental Controls / MAC Blocking)**
-  - Create, edit, toggle, and delete MAC-based internet blocking rules (`firewall_parentctrl_lua.lua`) either 24/7 or on custom days and 24-hour schedules.
-  - Connected-device quick-picker auto-fills normalized MAC addresses and UTF-8-safe rule names; strict client + Rust MAC and schedule validation plus self-lockout confirmation guardrails.
-- **System Controls**
+  - 1-click **Copy IP**, **Copy MAC**, **Local Device Nicknames** (persisted locally by MAC), and unified **Block / Unblock** supporting both immediate **Wi-Fi Blacklist** and **Scheduled Internet Blocking**.
+- **Wi-Fi Controls, Radio/Advanced Settings, Nearby Scan & Offline QR**
+  - **Networks:** Dedicated **2.4 GHz** and **5 GHz** network cards (with collapsible secondary SSID slots and Band Steering hint), SSID (`1–32` UTF-8 bytes) & WPA2/WPA3 passphrase (`8–63` ASCII) editing with verified `getEncode`/`setEncode` AES-256-CBC + RSA-2048 cryptography, redacted before/after confirmation diff, and **100% local offline Wi-Fi QR Code** modal with PNG download.
+  - **Radio & Advanced:** Master **2.4 GHz & 5 GHz Radio Power** switches (with disconnect confirmation), **WLAN Band Steering**, **Isolate All SSID (AP Isolation)**, **WPS** toggle, and **Automatic Channel Scan**.
+  - **Nearby Scan:** On-demand surrounding **2.4 GHz** and **5 GHz** Wi-Fi RF analyzer sorted by RSSI with SSID, BSSID, channel, signal quality, and security mode.
+- **Access Control (WLAN MAC Filtering & Scheduled Blocking)**
+  - **Wi-Fi MAC Filter (`wlanAdvanced`):** Per-SSID `No Filter` / `Black List` / `White List` policies (with lockout warning before enabling `White List`) plus searchable MAC filter rules and dual-band (`2.4G + 5G`) rule creation.
+  - **Scheduled Blocking (`parentCtrl`):** Create, edit, toggle, and delete MAC-based internet blocking rules (`firewall_parentctrl_lua.lua`) 24/7 or on custom days and 24-hour schedules with self-lockout guardrails.
+- **System, Admin Security & Desktop Preferences**
   - Router hardware/firmware details with masked-by-default serial number reveal & copy.
-  - OS-aware keychain controls (**Forget Saved Credentials** in Windows Credential Manager, macOS Keychain, or Linux Keyring) and clean **Disconnect**.
-  - **Reboot Router** with explicit confirmation dialog and graceful handling when ISP-managed standard `admin` accounts restrict remote reboot.
+  - **Change Router Admin Password** (`accountMgr`) using verified AES-256-CBC + RSA-2048 encryption, confirmation modal, and automatic OS keychain update when credentials are saved.
+  - **Desktop Preferences:** Cross-platform **Minimize to System Tray** with live status label (`ZedDeck — Connected (N devices)`), **Unknown-Device Alerts** (in-app amber alert banner + native WebView notifications when an unseen MAC joins), and 1-click **Reset known devices** re-baselining.
+  - OS-aware keychain controls (**Forget Saved Credentials** in Windows Credential Manager, macOS Keychain, or Linux Keyring), clean **Disconnect**, and **Reboot Router**.
 
 ---
 
@@ -59,35 +60,33 @@ Checking who is connected to your home network, blocking a device, or updating y
 
 ### Supported Now
 
-- **Connected Devices:** Live Wi-Fi (`2.4G` / `5G`) and wired (`LAN`) clients, search, band filters, Copy IP/MAC, local nicknames, and quick block/unblock
-- **Wi-Fi Controls:** SSID, WPA2/WPA3 password (with verified `getEncode`/`setEncode` crypto), Enable Network, Hide SSID, and confirmation diff
-- **Parental Controls / MAC Blocking:** Block or unblock internet access by MAC address (24/7 or scheduled days & hours)
-- **Router Telemetry & Clean Logout:** Hardware/firmware versions, uptime, CPU/memory usage, auto-relogin on timeout, and best-effort logout on exit
-- **Router Reboot:** Explicit confirmation modal (supported on superadmin accounts such as `adminpldt`; handled gracefully on standard `admin`)
-- **Cross-Platform OS Keychain:** Native credential storage on Windows, macOS, and Linux
+- **Overview & WAN/LAN Telemetry:** Live device counts, router uptime/CPU/memory, WAN IPv4/IPv6/Gateway/DNS/uptime, and `LAN1`–`LAN4` link speeds & RX/TX counters
+- **Connected Devices:** Live Wi-Fi (`2.4G` / `5G`) and wired (`LAN`) clients, search, band filters, Copy IP/MAC, local nicknames, and unified quick Block/Unblock
+- **Wi-Fi Management:** SSID, WPA2/WPA3 password (`getEncode`/`setEncode` crypto), Enable/Hide SSID, 100% local offline **Wi-Fi QR Code** + PNG export, **2.4G/5G Radio Power**, **Band Steering**, **AP Isolation**, **WPS**, **Auto Channel Scan**, and **Surrounding Wi-Fi Analyzer**
+- **Access Control:** Per-SSID **WLAN MAC Filtering** (`No Filter` / `Black List` / `White List` + rules) and **Scheduled Parental Controls** (24/7 or custom days & hours)
+- **Router Admin & System:** **Admin Account Password Change** (`accountMgr` with automatic OS keychain sync), masked serial reveal, auto-relogin on timeout, best-effort logout on exit, and **Router Reboot** (supported on superadmin `adminpldt`; handled gracefully on standard `admin`)
+- **Desktop Utility Features:** Cross-platform **OS Keychain** (Windows/macOS/Linux), **System Tray** with live connected-device count & minimize-to-tray, and **Unknown-Device Alerts**
 
 ### Deferred — Intentionally Excluded for Safety (v1.x)
 
-- **ISP WAN / PON / TR-069 / VoIP Configuration:** Excluded to prevent accidental loss of ISP fiber provisioning or telephone service.
+- **ISP WAN / PON / TR-069 / VoIP Configuration:** Mutating ISP provisioning remains excluded to prevent accidental loss of fiber internet or telephone service (read-only WAN uplink status telemetry is supported).
 
 ### Deferred — Planned for Later Releases
 
-- **Admin Account Password Change** (`accountMgr`)
 - **Port Forwarding, DMZ & Firewall Rule Editor**
-- **System Tray Mode & Unknown-Device Alerts**
 - **Multi-Router Adapters** (additional ZTE, Huawei, and FiberHome models)
 
 ---
 
 ## Tech Stack & Tools
 
-| Layer            | Technology / Tool                                                                                                                                        |
-| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Desktop Core** | [Tauri v2](https://v2.tauri.app/) (`2.13.x`), Rust (`edition = "2024"`)                                                                                  |
-| **Rust Crates**  | `reqwest` (`rustls-tls`, `cookies`), `quick-xml`, `sha2`, `hex`, `aes`, `cbc`, `rsa`, `rand`, `base64`, `keyring`, `tokio`, `thiserror`, `url`           |
-| **Frontend**     | [React 19](https://react.dev/), [Vite 8](https://vite.dev/), [TypeScript 6](https://www.typescriptlang.org/), [Zustand 5](https://zustand.docs.pmnd.rs/) |
-| **UI & Styling** | [Tailwind CSS v4](https://tailwindcss.com/), [shadcn/ui](https://ui.shadcn.com/) (Radix UI), [Lucide Icons](https://lucide.dev/)                         |
-| **DX & CI**      | [pnpm](https://pnpm.io/), [OXC](https://oxc.rs/) (`oxlint`, `oxfmt`), `tailwind-lint`, `cargo clippy`, GitHub Actions (`windows`/`macos`/`ubuntu`)       |
+| Layer              | Technology / Tool                                                                                                                                                                                                                                 |
+| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Desktop Core**   | [Tauri v2](https://v2.tauri.app/) (`2.13.x`, `tray-icon`), Rust (`edition = "2024"`)                                                                                                                                                              |
+| **Rust Crates**    | `reqwest` (`rustls-tls`, `cookies`), `quick-xml`, `sha2`, `hex`, `aes`, `cbc`, `rsa`, `rand`, `base64`, `keyring`, `tokio`, `thiserror`, `url`                                                                                                    |
+| **Frontend**       | [React 19](https://react.dev/), [Vite 8](https://vite.dev/), [TypeScript 6](https://www.typescriptlang.org/), [Zustand 5](https://zustand.docs.pmnd.rs/), `qrcode`                                                                                |
+| **UI & Styling**   | [Tailwind CSS v4](https://tailwindcss.com/), [shadcn/ui](https://ui.shadcn.com/) (Radix UI), [Lucide Icons](https://lucide.dev/)                                                                                                                  |
+| **DX, Tests & CI** | [pnpm](https://pnpm.io/), [OXC](https://oxc.rs/) (`oxlint`, `oxfmt`), `tailwind-lint`, [Vitest](https://vitest.dev/), [Playwright](https://playwright.dev/), [Lefthook](https://lefthook.dev/), `cargo clippy`, parallel cached GitHub Actions CI |
 
 ---
 
@@ -98,11 +97,11 @@ React 19 + shadcn/ui Frontend (WebView)
   └── Typed IPC Bridge (src/lib/tauri-api.ts)
         │  Tauri invoke() JSON
 Rust Backend (src-tauri/)
-  ├── AppState + Non-Sensitive Profile Store (state.rs)
-  ├── 11 Tauri IPC Commands & Exit Logout Hook (commands.rs, lib.rs)
+  ├── AppState, Non-Sensitive Profile Store & System Tray (state.rs, tray.rs)
+  ├── 26 Tauri IPC Commands & Exit Logout Hook (commands.rs, lib.rs)
   ├── RFC1918 TLS Guard, Validators & OS Keychain Wrapper (security.rs)
   └── RouterAdapter Trait (adapters/mod.rs)
-        └── ZteF670lAdapter (adapters/zte_f670l/{mod,auth,crypto,xml}.rs)
+        └── ZteF670lAdapter (adapters/zte_f670l/{mod,auth,controls,crypto,xml}.rs)
               │  Direct LAN HTTPS (192.168.1.1)
 Local ZTE F670L Router
 ```
@@ -131,21 +130,34 @@ pnpm tauri dev
 
 > **Windows PowerShell tip:** If PowerShell execution policy blocks `.ps1` shims, invoke `pnpm.cmd` instead of `pnpm` (e.g. `pnpm.cmd tauri dev`).
 
-### Verification Commands
+### Verification & Testing Commands
 
 ```bash
-# Frontend checks
+# Frontend quality & build
 pnpm typecheck
 pnpm lint:all
 pnpm format:check
 pnpm build
 
+# Frontend unit tests & coverage (Vitest + V8)
+pnpm test
+pnpm test:coverage
+
+# Frontend E2E tests (Playwright Chromium; first run: `pnpm exec playwright install chromium`)
+pnpm test:e2e
+
 # Rust backend checks (inside src-tauri/)
 cd src-tauri
+cargo fmt --check
 cargo check
 cargo test
 cargo clippy --all-targets -- -D warnings
 ```
+
+### Git Hooks & Parallel CI
+
+- **Lefthook (`lefthook.yml`):** Installed automatically via `pnpm install` (`prepare` script). Runs parallel `pre-commit` checks (`oxlint`, `tailwind-lint`, `oxfmt`, `rustfmt` on staged files) and parallel `pre-push` checks (`pnpm typecheck`, `pnpm test`, `cargo test`, `cargo clippy`). Bypass once if needed with `LEFTHOOK=0 git commit ...` (or `--no-verify`).
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** Runs 5 parallel cached job groups (`frontend-quality`, `frontend-unit`, `frontend-build`, `frontend-e2e`, and 3-OS `rust-core` matrix across `windows-latest`, `macos-latest`, and `ubuntu-latest`) with pnpm store, Playwright Chromium, and Cargo (`swatinem/rust-cache`) caching, gated by a single `ci-pass` summary check.
 
 ---
 
@@ -157,12 +169,12 @@ Full architecture, protocol, design, and security blueprints live in [`docs/`](d
 | :--------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
 | [docs/brand.md](docs/brand.md)                             | Brand identity, product voice, microcopy, and open-source trademark guidelines                      |
 | [docs/design-system.md](docs/design-system.md)             | Dark-first Carbon/Slate console palette, band tokens, typography, and desktop craft rules           |
-| [docs/architecture.md](docs/architecture.md)               | Tauri v2 two-layer architecture, `RouterAdapter` trait, 11 IPC commands, and folder structure       |
-| [docs/zte-protocol.md](docs/zte-protocol.md)               | Live-verified ZTE F670L HTTP/XML protocol, `getEncode`/`setEncode` crypto, and `parentCtrl` schemas |
+| [docs/architecture.md](docs/architecture.md)               | Tauri v2 two-layer architecture, `RouterAdapter` trait, IPC commands, and folder structure          |
+| [docs/zte-protocol.md](docs/zte-protocol.md)               | Live-verified ZTE F670L HTTP/XML protocol, `getEncode`/`setEncode` crypto, and full control schemas |
 | [docs/security.md](docs/security.md)                       | Zero-cloud privacy guarantees, RFC1918 TLS scoping, cross-platform OS keychain, and mutation guards |
 | [docs/mvp.md](docs/mvp.md)                                 | v1.0 MVP user flows, supported vs. deferred scope boundaries, and acceptance criteria               |
 | [docs/implementation-plan.md](docs/implementation-plan.md) | Phased engineering checklist (Phases 0–6)                                                           |
-| [docs/roadmap.md](docs/roadmap.md)                         | Post-MVP roadmap (system tray, alerts, admin password, firewall/DMZ, multi-router adapters)         |
+| [docs/roadmap.md](docs/roadmap.md)                         | Post-v1.0 roadmap (firewall/DMZ rule editor, multi-router ZTE/Huawei/FiberHome adapters)            |
 | [docs/references.md](docs/references.md)                   | Open-source ZTE protocol references, Tauri v2 patterns, and desktop UX inspirations                 |
 
 ---
@@ -170,7 +182,7 @@ Full architecture, protocol, design, and security blueprints live in [`docs/`](d
 ## Compatibility & Trademark Notice
 
 - **Supported Router (v1.0):** ZTE F670L (tested on PLDT Fibr firmware, `https://192.168.1.1`).
-- **Account Privileges:** Standard PLDT `admin` accounts support live device monitoring, Wi-Fi management, Parental Controls / MAC blocking, and router telemetry; PLDT restricts remote **Device Reboot** to superadmin accounts (`adminpldt`), which ZedDeck handles gracefully.
+- **Account Privileges:** Standard PLDT `admin` accounts support live device monitoring, WAN/LAN telemetry, Wi-Fi & radio/advanced controls, nearby Wi-Fi scanning, WLAN MAC filtering, Parental Controls, and admin password changes; PLDT restricts remote **Device Reboot** to superadmin accounts (`adminpldt`), which ZedDeck handles gracefully.
 - **Disclaimer:** ZedDeck is an independent, unofficial open-source project. It is **not affiliated with, endorsed by, or sponsored by ZTE Corporation or PLDT**. All product names and trademarks belong to their respective owners.
 
 ---

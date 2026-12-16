@@ -10,13 +10,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  LEFTHOOK: "0"
+
 jobs:
-  frontend:
-    name: Frontend (Typecheck, Lint, Format, Build)
+  frontend-quality:
+    name: Frontend Quality (Typecheck, Lint, Format)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -44,11 +48,124 @@ jobs:
       - name: Format check
         run: pnpm format:check
 
-      - name: Build
+  frontend-unit:
+    name: Frontend Unit Tests & Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run unit tests with coverage
+        run: pnpm test:coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: coverage/
+          retention-days: 7
+          if-no-files-found: warn
+
+  frontend-build:
+    name: Frontend Production Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend bundle
         run: pnpm build
+
+      - name: Upload frontend dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist/
+          retention-days: 1
+
+  frontend-e2e:
+    name: Frontend E2E (Playwright Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Playwright Chromium binaries
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium and OS dependencies (cache miss)
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --with-deps
+
+      - name: Install Playwright Chromium OS dependencies (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+
+      - name: Run Playwright E2E tests
+        run: pnpm test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
 
   rust-core:
     name: Rust Core (${{ matrix.os }})
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +182,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             build-essential \
             libgtk-3-dev \
             libwebkit2gtk-4.1-dev \
@@ -79,16 +196,24 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt, clippy
 
       - name: Cache Cargo artifacts
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: "src-tauri -> target"
+          workspaces: src-tauri
+          cache-on-failure: true
+          shared-key: rust-core
 
-      - name: Ensure frontendDist directory exists for Tauri compile-time checks
+      - name: Ensure frontendDist stub exists for Tauri compile-time checks
         shell: bash
-        run: mkdir -p dist
+        run: |
+          mkdir -p dist
+          touch dist/index.html
+
+      - name: Cargo fmt check
+        working-directory: src-tauri
+        run: cargo fmt --check
 
       - name: Cargo check
         working-directory: src-tauri
@@ -101,3 +226,39 @@ jobs:
       - name: Cargo clippy
         working-directory: src-tauri
         run: cargo clippy --all-targets -- -D warnings
+
+  ci-pass:
+    name: CI Gate
+    needs:
+      - frontend-quality
+      - frontend-unit
+      - frontend-build
+      - frontend-e2e
+      - rust-core
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all CI jobs succeeded
+        env:
+          FRONTEND_QUALITY: ${{ needs.frontend-quality.result }}
+          FRONTEND_UNIT: ${{ needs.frontend-unit.result }}
+          FRONTEND_BUILD: ${{ needs.frontend-build.result }}
+          FRONTEND_E2E: ${{ needs.frontend-e2e.result }}
+          RUST_CORE: ${{ needs.rust-core.result }}
+        run: |
+          failed=0
+          for pair in \
+            "frontend-quality:${FRONTEND_QUALITY}" \
+            "frontend-unit:${FRONTEND_UNIT}" \
+            "frontend-build:${FRONTEND_BUILD}" \
+            "frontend-e2e:${FRONTEND_E2E}" \
+            "rust-core:${RUST_CORE}"; do
+            name="${pair%%:*}"
+            result="${pair#*:}"
+            echo "${name}: ${result}"
+            if [ "${result}" != "success" ]; then
+              failed=1
+            fi
+          done
+          exit "${failed}"

@@ -38,6 +38,19 @@ pnpm tauri dev
 
 On Windows PowerShell (if `.ps1` execution policy is restricted), use `pnpm.cmd` and `npx.cmd`.
 
+### Git Hooks (Lefthook)
+
+Running `pnpm install` automatically installs Git hooks from [`lefthook.yml`](lefthook.yml) via the `prepare` script:
+
+- **`pre-commit` (parallel on staged files):** `oxlint --deny-warnings`, `tailwind-lint`, `oxfmt --check`, and `cargo fmt --check` (when `src-tauri/**/*.rs` changes).
+- **`pre-push` (parallel):** `pnpm typecheck`, `pnpm test`, `cargo test`, and `cargo clippy --all-targets -- -D warnings`.
+
+To bypass hooks for a single Git command (for example, a WIP commit), prefix with `LEFTHOOK=0`:
+
+```bash
+LEFTHOOK=0 git commit -m "chore: wip"
+```
+
 ---
 
 ## Adding a New Router Adapter
@@ -53,17 +66,23 @@ ZedDeck isolates all model-specific endpoints and parsers behind the `RouterAdap
 
 ## Verification Gate (Required Before Opening a PR)
 
-GitHub Actions CI (`.github/workflows/ci.yml`) enforces frontend checks on Ubuntu and Rust checks across `windows-latest`, `macos-latest`, and `ubuntu-latest`. Run all checks locally with **0 errors and 0 warnings**:
+GitHub Actions CI (`.github/workflows/ci.yml`) runs 5 parallel cached job groups (`frontend-quality`, `frontend-unit`, `frontend-build`, `frontend-e2e` on Ubuntu, and `rust-core` across `windows-latest`, `macos-latest`, and `ubuntu-latest`) with pnpm store, Playwright Chromium, and Cargo (`swatinem/rust-cache`) caching, aggregated by the `ci-pass` gate job.
+
+Run all checks locally with **0 errors and 0 warnings** (for Playwright E2E, install Chromium once with `pnpm exec playwright install chromium`):
 
 ```bash
-# Frontend
+# Frontend quality, build & tests
 pnpm typecheck
 pnpm lint:all
 pnpm format:check
+pnpm test
+pnpm test:coverage
+pnpm test:e2e
 pnpm build
 
 # Backend (from src-tauri/)
 cd src-tauri
+cargo fmt --check
 cargo check
 cargo test
 cargo clippy --all-targets -- -D warnings
