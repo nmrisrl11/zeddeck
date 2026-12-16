@@ -1,7 +1,8 @@
-import { AlertCircleIcon, BellRingIcon, XIcon } from "lucide-react";
+import { AlertCircleIcon, BellRingIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 
 import { Sidebar } from "@/components/layout/sidebar";
 import { TopBar } from "@/components/layout/top-bar";
+import { ProjectLinks } from "@/components/project-links";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -34,14 +35,14 @@ export function AppShell() {
 		<div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
 			<Sidebar />
 
-			<div className="flex min-w-0 flex-1 flex-col">
+			<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
 				<TopBar />
 
-				<ScrollArea className="min-h-0 flex-1">
+				<ScrollArea className="min-h-0 flex-1 overflow-hidden">
 					<main className="mx-auto w-full max-w-5xl space-y-6 p-6">
 						{recentUnknownDevices.length > 0 ? (
-							<Alert className="rounded-xl border-band-24g/40 bg-card pr-10">
-								<BellRingIcon className="size-4 text-band-24g" aria-hidden="true" />
+							<Alert variant="warning" className="rounded-xl pr-10">
+								<BellRingIcon className="size-4" aria-hidden="true" />
 								<AlertTitle className="text-foreground">
 									{recentUnknownDevices.length === 1
 										? "New device detected on your network"
@@ -82,7 +83,7 @@ export function AppShell() {
 											variant="outline"
 											size="xs"
 											onClick={() => openDevicesWithBand("all")}
-											className="shrink-0 border-band-24g/35 bg-band-24g/10 text-foreground transition-colors duration-150 hover:bg-band-24g/20"
+											className="shrink-0"
 										>
 											View Devices
 										</Button>
@@ -94,7 +95,7 @@ export function AppShell() {
 									size="icon-xs"
 									aria-label="Dismiss unknown device alert"
 									onClick={dismissUnknownDevices}
-									className="absolute top-2.5 right-2.5 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+									className="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
 								>
 									<XIcon className="size-3.5" aria-hidden="true" />
 								</Button>
@@ -102,10 +103,7 @@ export function AppShell() {
 						) : null}
 
 						{errorGuidance ? (
-							<Alert
-								variant="destructive"
-								className="rounded-xl border-destructive/40 bg-card pr-10"
-							>
+							<Alert variant="destructive" className="rounded-xl pr-10">
 								<AlertCircleIcon className="size-4" aria-hidden="true" />
 								<AlertTitle>{errorGuidance.title}</AlertTitle>
 								<AlertDescription>{errorGuidance.description}</AlertDescription>
@@ -115,7 +113,7 @@ export function AppShell() {
 									size="icon-xs"
 									aria-label="Dismiss refresh error"
 									onClick={clearError}
-									className="absolute top-2.5 right-2.5 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+									className="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
 								>
 									<XIcon className="size-3.5" aria-hidden="true" />
 								</Button>
@@ -127,13 +125,23 @@ export function AppShell() {
 						{activeView === "wifi" ? <WifiView /> : null}
 						{activeView === "parental" ? <ParentalView /> : null}
 						{activeView === "system" ? <SystemView /> : null}
-
-						<footer className="border-t border-border pt-4 text-xs text-muted-foreground">
-							Open-source local tool for ZTE F670L routers. Not affiliated with ZTE Corporation or
-							PLDT.
-						</footer>
 					</main>
 				</ScrollArea>
+
+				<footer className="flex shrink-0 items-center justify-between gap-4 border-t border-border bg-background/95 px-6 py-2 text-xs text-muted-foreground">
+					<p className="min-w-0 truncate">
+						Open-source local tool for ZTE F670L routers. Not affiliated with ZTE Corporation or
+						PLDT.
+					</p>
+					<div className="flex shrink-0 items-center gap-3">
+						<span className="hidden shrink-0 items-center gap-1.5 font-mono text-[11px] lg:inline-flex">
+							<ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
+							<span>100% Local</span>
+						</span>
+						<span className="hidden h-3 w-px bg-border lg:block" aria-hidden="true" />
+						<ProjectLinks variant="footer" />
+					</div>
+				</footer>
 			</div>
 		</div>
 	);

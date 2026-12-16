@@ -6,7 +6,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getKeychainName } from "@/lib/platform";
-import { validateGatewayUrl } from "@/lib/validators";
+import {
+	MAX_GATEWAY_URL_LENGTH,
+	MAX_LOGIN_PASSWORD_LENGTH,
+	MAX_USERNAME_LENGTH,
+	normalizeGatewayUrlInput,
+	stripControlChars,
+	validateGatewayUrl,
+	validateUsername,
+} from "@/lib/validators";
 import type { ConnectRouterPayload } from "@/types/router";
 
 const DEFAULT_GATEWAY_URL = "https://192.168.1.1";
@@ -15,6 +23,7 @@ const DEFAULT_USERNAME = "admin";
 interface ConnectFormProps {
 	defaultGatewayUrl?: string;
 	defaultUsername?: string;
+	hasSavedProfile?: boolean;
 	isConnecting: boolean;
 	disabled: boolean;
 	onFieldEdit: () => void;
@@ -35,7 +44,7 @@ function FormField({ id, errorId, label, error, children }: FormFieldProps) {
 			<Label htmlFor={id}>{label}</Label>
 			{children}
 			{error ? (
-				<p id={errorId} role="alert" className="text-xs text-destructive">
+				<p id={errorId} role="alert" className="text-xs text-destructive-text">
 					{error}
 				</p>
 			) : null}
@@ -46,6 +55,7 @@ function FormField({ id, errorId, label, error, children }: FormFieldProps) {
 export function ConnectForm({
 	defaultGatewayUrl,
 	defaultUsername,
+	hasSavedProfile = false,
 	isConnecting,
 	disabled,
 	onFieldEdit,
@@ -57,6 +67,8 @@ export function ConnectForm({
 	const [showPassword, setShowPassword] = useState(false);
 	const [saveCredentials, setSaveCredentials] = useState(false);
 	const [gatewayTouched, setGatewayTouched] = useState(false);
+	const [usernameTouched, setUsernameTouched] = useState(false);
+	const [passwordTouched, setPasswordTouched] = useState(false);
 	const [submitted, setSubmitted] = useState(false);
 
 	const id = useId();
@@ -64,45 +76,80 @@ export function ConnectForm({
 	const gateway = gatewayInput ?? defaultGatewayUrl ?? DEFAULT_GATEWAY_URL;
 	const username = usernameInput ?? defaultUsername ?? DEFAULT_USERNAME;
 
-	const gatewayValidation = validateGatewayUrl(gateway);
+	const normalizedGateway = normalizeGatewayUrlInput(gateway);
+	const gatewayValidation = validateGatewayUrl(normalizedGateway);
 	const gatewayError =
 		(gatewayTouched || submitted) && !gatewayValidation.valid ? gatewayValidation.error : null;
-	const usernameError = submitted && username.trim().length === 0 ? "Username is required." : null;
-	const passwordError = submitted && password.length === 0 ? "Router password is required." : null;
+
+	const usernameValidation = validateUsername(username);
+	const usernameError =
+		(usernameTouched || submitted) && !usernameValidation.valid ? usernameValidation.error : null;
+
+	const passwordError =
+		(passwordTouched || submitted) && password.length === 0 ? "Router password is required." : null;
 
 	const handleChange =
-		(setter: (value: string) => void) => (event: ChangeEvent<HTMLInputElement>) => {
-			setter(event.target.value);
+		(setter: (value: string) => void, transform?: (value: string) => string) =>
+		(event: ChangeEvent<HTMLInputElement>) => {
+			const nextValue = transform ? transform(event.target.value) : event.target.value;
+			setter(nextValue);
 			onFieldEdit();
 		};
+
+	const handleGatewayBlur = () => {
+		if (normalizedGateway !== gateway) {
+			setGatewayInput(normalizedGateway);
+		}
+		setGatewayTouched(true);
+	};
+
+	const handleUsernameBlur = () => {
+		const trimmed = username.trim();
+		if (trimmed !== username) {
+			setUsernameInput(trimmed);
+		}
+		setUsernameTouched(true);
+	};
 
 	const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		setSubmitted(true);
 		setGatewayTouched(true);
+		setUsernameTouched(true);
+		setPasswordTouched(true);
 
+		if (normalizedGateway !== gateway) {
+			setGatewayInput(normalizedGateway);
+		}
 		const trimmedUsername = username.trim();
-		if (!gatewayValidation.valid || trimmedUsername.length === 0 || password.length === 0) {
+		if (trimmedUsername !== username) {
+			setUsernameInput(trimmedUsername);
+		}
+
+		if (!gatewayValidation.valid || !usernameValidation.valid || password.length === 0) {
 			return;
 		}
 
 		onSubmit({
 			gateway: gatewayValidation.value,
-			username: trimmedUsername,
+			username: usernameValidation.value,
 			password,
 			save: saveCredentials,
 		});
 	};
 
 	return (
-		<form onSubmit={handleSubmit} noValidate className="space-y-4">
+		<form onSubmit={handleSubmit} noValidate className="space-y-3.5">
 			<FormField id={`${id}-gw`} errorId={`${id}-gw-err`} label="Gateway URL" error={gatewayError}>
 				<Input
 					id={`${id}-gw`}
 					type="url"
 					value={gateway}
-					onChange={handleChange(setGatewayInput)}
-					onBlur={() => setGatewayTouched(true)}
+					maxLength={MAX_GATEWAY_URL_LENGTH}
+					onChange={handleChange(setGatewayInput, (value) =>
+						stripControlChars(value).slice(0, MAX_GATEWAY_URL_LENGTH),
+					)}
+					onBlur={handleGatewayBlur}
 					placeholder={DEFAULT_GATEWAY_URL}
 					autoComplete="url"
 					spellCheck={false}
@@ -124,7 +171,11 @@ export function ConnectForm({
 					id={`${id}-user`}
 					type="text"
 					value={username}
-					onChange={handleChange(setUsernameInput)}
+					maxLength={MAX_USERNAME_LENGTH}
+					onChange={handleChange(setUsernameInput, (value) =>
+						stripControlChars(value).slice(0, MAX_USERNAME_LENGTH),
+					)}
+					onBlur={handleUsernameBlur}
 					placeholder={DEFAULT_USERNAME}
 					autoComplete="username"
 					spellCheck={false}
@@ -141,7 +192,11 @@ export function ConnectForm({
 						id={`${id}-pw`}
 						type={showPassword ? "text" : "password"}
 						value={password}
-						onChange={handleChange(setPassword)}
+						maxLength={MAX_LOGIN_PASSWORD_LENGTH}
+						onChange={handleChange(setPassword, (value) =>
+							value.slice(0, MAX_LOGIN_PASSWORD_LENGTH),
+						)}
+						onBlur={() => setPasswordTouched(true)}
 						autoComplete="current-password"
 						disabled={disabled}
 						aria-required="true"
@@ -149,20 +204,22 @@ export function ConnectForm({
 						aria-describedby={passwordError ? `${id}-pw-err` : undefined}
 						className="pr-10"
 					/>
-					<button
+					<Button
 						type="button"
+						variant="ghost"
+						size="icon-xs"
 						onClick={() => setShowPassword((prev) => !prev)}
 						disabled={disabled}
 						aria-label={showPassword ? "Hide password" : "Show password"}
 						aria-pressed={showPassword}
-						className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-md text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+						className="absolute top-1/2 right-1.5 -translate-y-1/2"
 					>
 						{showPassword ? (
-							<EyeOffIcon className="size-4" aria-hidden="true" />
+							<EyeOffIcon className="size-3.5" aria-hidden="true" />
 						) : (
-							<EyeIcon className="size-4" aria-hidden="true" />
+							<EyeIcon className="size-3.5" aria-hidden="true" />
 						)}
-					</button>
+					</Button>
 				</div>
 			</FormField>
 
@@ -181,7 +238,12 @@ export function ConnectForm({
 				</Label>
 			</div>
 
-			<Button type="submit" className="w-full transition-colors duration-150" disabled={disabled}>
+			<Button
+				type="submit"
+				variant={hasSavedProfile ? "secondary" : "default"}
+				className="w-full"
+				disabled={disabled}
+			>
 				{isConnecting ? (
 					<>
 						<Loader2Icon className="size-4 motion-safe:animate-spin" aria-hidden="true" />
@@ -190,7 +252,7 @@ export function ConnectForm({
 				) : (
 					<>
 						<LockIcon className="size-4" aria-hidden="true" />
-						Connect
+						<span>Sign in to Router</span>
 					</>
 				)}
 			</Button>

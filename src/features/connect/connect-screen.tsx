@@ -2,14 +2,37 @@ import { useState } from "react";
 import { ShieldCheckIcon } from "lucide-react";
 
 import { ZedDeckLogo } from "@/components/brand/zeddeck-logo";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ProjectLinks } from "@/components/project-links";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { ConnectErrorAlert } from "@/features/connect/connect-error-alert";
 import { ConnectForm } from "@/features/connect/connect-form";
+import { ConnectHeroVisual } from "@/features/connect/connect-hero-visual";
 import { SavedProfileBanner } from "@/features/connect/saved-profile-banner";
+import { formatGatewayHost } from "@/lib/formatters";
+import { detectPlatform } from "@/lib/platform";
 import { useRouterStore } from "@/stores/router-store";
 import type { ConnectRouterPayload } from "@/types/router";
 
 type ConnectAttemptSource = "manual" | "saved" | null;
+
+interface DatasheetSpec {
+	id: string;
+	label: string;
+	value: string;
+}
+
+function getShortKeychainLabel(): string {
+	switch (detectPlatform()) {
+		case "windows":
+			return "Cred. Manager";
+		case "macos":
+			return "macOS Keychain";
+		case "linux":
+			return "Linux Keyring";
+		case "unknown":
+			return "Native Vault";
+	}
+}
 
 export function ConnectScreen() {
 	const connection = useRouterStore((state) => state.connection);
@@ -20,6 +43,16 @@ export function ConnectScreen() {
 
 	const isConnecting = connection.status === "connecting";
 	const isBusy = isConnecting || isForgetting;
+	const hasSavedProfile = Boolean(savedProfile?.hasSavedPassword);
+	const savedGatewayHost = savedProfile?.gatewayUrl
+		? formatGatewayHost(savedProfile.gatewayUrl)
+		: undefined;
+
+	const datasheetSpecs: readonly DatasheetSpec[] = [
+		{ id: "lan", label: "Direct LAN", value: "RFC1918 only" },
+		{ id: "keychain", label: "OS Keychain", value: getShortKeychainLabel() },
+		{ id: "cloud", label: "Zero Cloud", value: "Local Rust core" },
+	];
 
 	const handleFieldEdit = () => {
 		if (useRouterStore.getState().connection.status === "error") {
@@ -46,60 +79,131 @@ export function ConnectScreen() {
 	};
 
 	return (
-		<main className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-8">
-			<div className="w-full max-w-md space-y-4">
-				<Card className="gap-5 rounded-xl border-border bg-card py-6 shadow-none">
-					<CardHeader className="gap-3">
+		<div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
+			<main className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(360px,0.96fr)_minmax(0,1.04fr)]">
+				<section
+					aria-label="ZedDeck overview"
+					className="relative hidden flex-col overflow-hidden border-r border-border bg-sidebar p-6 md:flex lg:p-10"
+				>
+					<div
+						aria-hidden="true"
+						className="pointer-events-none absolute inset-0 opacity-55"
+						style={{
+							backgroundImage: "radial-gradient(var(--border) 1px, transparent 1px)",
+							backgroundSize: "20px 20px",
+						}}
+					/>
+
+					<div className="relative mx-auto flex h-full w-full max-w-110 flex-col justify-between">
 						<div className="flex items-center gap-3">
 							<ZedDeckLogo size="md" />
 							<div className="min-w-0">
-								<CardTitle className="text-lg tracking-tight">
-									<h1>Connect to your router</h1>
-								</CardTitle>
-								<p className="text-xs font-medium text-muted-foreground">ZedDeck</p>
+								<p className="truncate text-base leading-tight font-semibold tracking-tight text-sidebar-foreground">
+									ZedDeck
+								</p>
+								<p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+									Local Router Control Deck
+								</p>
 							</div>
 						</div>
-						<CardDescription>
-							ZedDeck talks directly to your local gateway. Credentials never leave this PC.
-						</CardDescription>
-					</CardHeader>
 
-					<CardContent className="space-y-4">
-						{connection.status === "error" ? <ConnectErrorAlert error={connection.error} /> : null}
+						<div className="my-auto space-y-5 py-4">
+							<div className="space-y-2">
+								<p className="text-xl leading-snug font-semibold tracking-tight text-sidebar-foreground lg:text-2xl">
+									Your router, without the 2008 web panel.
+								</p>
+								<p className="text-xs leading-relaxed text-muted-foreground lg:text-sm">
+									Inspect connected devices, configure Wi-Fi networks, and manage access rules
+									directly over your local network.
+								</p>
+							</div>
 
-						{savedProfile?.hasSavedPassword ? (
-							<SavedProfileBanner
-								profile={savedProfile}
-								isConnecting={isConnecting && attemptSource === "saved"}
-								isForgetting={isForgetting}
+							<ConnectHeroVisual gatewayHost={savedGatewayHost} />
+
+							<dl className="grid grid-cols-3 divide-x divide-border border-y border-border py-2.5">
+								{datasheetSpecs.map((spec) => (
+									<div key={spec.id} className="min-w-0 px-3 first:pl-0 last:pr-0">
+										<dt className="truncate text-xs font-medium text-foreground">{spec.label}</dt>
+										<dd className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+											{spec.value}
+										</dd>
+									</div>
+								))}
+							</dl>
+						</div>
+
+						<div className="flex items-center justify-between gap-4 border-t border-border pt-3.5 font-mono text-xs text-muted-foreground">
+							<span className="truncate">Target · ZTE F670L</span>
+							<span className="shrink-0">Scope · RFC1918 LAN</span>
+						</div>
+					</div>
+				</section>
+
+				<section
+					aria-label="Router authentication"
+					className="flex min-h-0 flex-col overflow-hidden bg-background"
+				>
+					<div className="flex shrink-0 items-center justify-between gap-3 px-6 pt-4 pb-2 md:justify-end">
+						<div className="flex items-center gap-2.5 md:hidden">
+							<ZedDeckLogo size="sm" />
+							<span className="text-sm font-semibold tracking-tight text-foreground">ZedDeck</span>
+						</div>
+						<ThemeToggle variant="segmented" size="sm" />
+					</div>
+
+					<div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6 lg:px-10">
+						<div className="mx-auto my-auto w-full max-w-100 space-y-5 py-2">
+							<div className="space-y-1">
+								<h1 className="text-xl font-semibold tracking-tight text-foreground">
+									Connect to your router
+								</h1>
+								<p className="text-sm text-muted-foreground">
+									ZedDeck talks directly to your local gateway. Credentials never leave this PC.
+								</p>
+							</div>
+
+							{connection.status === "error" ? (
+								<ConnectErrorAlert error={connection.error} />
+							) : null}
+
+							{savedProfile?.hasSavedPassword ? (
+								<SavedProfileBanner
+									profile={savedProfile}
+									isConnecting={isConnecting && attemptSource === "saved"}
+									isForgetting={isForgetting}
+									disabled={isBusy}
+									onConnectSaved={handleConnectSaved}
+									onForget={handleForgetSaved}
+								/>
+							) : null}
+
+							<ConnectForm
+								defaultGatewayUrl={savedProfile?.gatewayUrl}
+								defaultUsername={savedProfile?.username}
+								hasSavedProfile={hasSavedProfile}
+								isConnecting={isConnecting && attemptSource === "manual"}
 								disabled={isBusy}
-								onConnectSaved={handleConnectSaved}
-								onForget={handleForgetSaved}
+								onFieldEdit={handleFieldEdit}
+								onSubmit={handleManualSubmit}
 							/>
-						) : null}
+						</div>
+					</div>
+				</section>
+			</main>
 
-						<ConnectForm
-							defaultGatewayUrl={savedProfile?.gatewayUrl}
-							defaultUsername={savedProfile?.username}
-							isConnecting={isConnecting && attemptSource === "manual"}
-							disabled={isBusy}
-							onFieldEdit={handleFieldEdit}
-							onSubmit={handleManualSubmit}
-						/>
-					</CardContent>
-				</Card>
-
-				<footer className="space-y-1 text-center text-xs text-muted-foreground">
-					<p className="inline-flex items-center justify-center gap-1.5 font-medium text-foreground">
-						<ShieldCheckIcon className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-						<span>100% local · zero cloud</span>
-					</p>
-					<p>
-						Open-source local tool for ZTE F670L routers. Not affiliated with ZTE Corporation or
-						PLDT.
-					</p>
-				</footer>
-			</div>
-		</main>
+			<footer className="flex shrink-0 items-center justify-between gap-4 border-t border-border bg-background/95 px-6 py-2 text-xs text-muted-foreground">
+				<p className="min-w-0 truncate">
+					Open-source local tool for ZTE F670L routers. Not affiliated with ZTE Corporation or PLDT.
+				</p>
+				<div className="flex shrink-0 items-center gap-3">
+					<span className="hidden shrink-0 items-center gap-1.5 font-mono text-[11px] md:inline-flex">
+						<ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
+						<span>100% Local</span>
+					</span>
+					<span className="hidden h-3 w-px bg-border md:block" aria-hidden="true" />
+					<ProjectLinks variant="footer" />
+				</div>
+			</footer>
+		</div>
 	);
 }

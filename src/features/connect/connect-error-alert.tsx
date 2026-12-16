@@ -12,14 +12,10 @@ export function ConnectErrorAlert({ error }: ConnectErrorAlertProps) {
 	const guidance = getRouterErrorGuidance(error);
 
 	return (
-		<Alert
-			variant="destructive"
-			role="alert"
-			className="border-destructive/35 bg-destructive/10 text-destructive"
-		>
+		<Alert variant="destructive" role="alert" className="rounded-xl">
 			<AlertCircleIcon className="size-4" aria-hidden="true" />
-			<AlertTitle className="text-foreground">{guidance.title}</AlertTitle>
-			<AlertDescription className="text-muted-foreground">
+			<AlertTitle>{guidance.title}</AlertTitle>
+			<AlertDescription>
 				<p>{guidance.description}</p>
 			</AlertDescription>
 		</Alert>

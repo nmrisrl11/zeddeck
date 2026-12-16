@@ -1,4 +1,4 @@
-import { Loader2Icon, ShieldCheckIcon, Trash2Icon } from "lucide-react";
+import { ArrowRightIcon, KeyRoundIcon, Loader2Icon, Trash2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -30,31 +30,32 @@ export function SavedProfileBanner({
 		<div className="space-y-4">
 			<section
 				aria-label="Saved router profile"
-				className="rounded-lg border border-border bg-muted/60 p-3.5"
+				className="rounded-xl border border-border bg-card p-4 shadow-2xs"
 			>
-				<div className="flex min-w-0 items-start gap-2.5">
-					<div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-primary">
-						<ShieldCheckIcon className="size-4" aria-hidden="true" />
+				<div className="flex min-w-0 items-start gap-3">
+					<div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+						<KeyRoundIcon className="size-4" aria-hidden="true" />
 					</div>
-					<div className="min-w-0">
+					<div className="min-w-0 flex-1">
 						<p className="text-xs font-medium text-muted-foreground">Saved in {keychainName}</p>
 						<p
 							title={host}
-							className="truncate font-mono text-sm font-medium text-foreground tabular-nums"
+							className="mt-0.5 truncate font-mono text-sm font-medium text-foreground tabular-nums"
 						>
 							{host}
 						</p>
-						<p title={profile.username} className="truncate text-xs text-muted-foreground">
+						<p title={profile.username} className="mt-0.5 truncate text-xs text-muted-foreground">
 							Account: <span className="font-mono text-foreground">{profile.username}</span>
 						</p>
 					</div>
 				</div>
 
-				<div className="mt-3 flex items-center gap-2">
+				<div className="mt-3.5 flex items-center gap-2">
 					<Button
 						type="button"
+						variant="default"
 						size="sm"
-						className="flex-1 transition-colors duration-150"
+						className="flex-1"
 						disabled={disabled}
 						onClick={onConnectSaved}
 					>
@@ -64,27 +65,29 @@ export function SavedProfileBanner({
 								Connecting…
 							</>
 						) : (
-							"Connect"
+							<>
+								<span>Quick Connect</span>
+								<ArrowRightIcon className="size-3.5" aria-hidden="true" />
+							</>
 						)}
 					</Button>
 					<Button
 						type="button"
-						variant="outline"
+						variant="destructive-outline"
 						size="sm"
-						className="transition-colors duration-150"
 						disabled={disabled}
 						aria-label="Forget saved credentials"
 						onClick={onForget}
 					>
 						<Trash2Icon className="size-3.5" aria-hidden="true" />
-						{isForgetting ? "Removing…" : "Forget"}
+						<span>{isForgetting ? "Removing…" : "Forget"}</span>
 					</Button>
 				</div>
 			</section>
 
 			<div className="flex items-center gap-3 py-0.5">
 				<Separator className="flex-1 shrink data-[orientation=horizontal]:w-auto" />
-				<span className="shrink-0 text-xs text-muted-foreground">Or connect manually</span>
+				<span className="shrink-0 text-xs text-muted-foreground">Or sign in manually</span>
 				<Separator className="flex-1 shrink data-[orientation=horizontal]:w-auto" />
 			</div>
 		</div>
