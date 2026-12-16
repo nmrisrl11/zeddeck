@@ -43,17 +43,33 @@ export function Sidebar() {
 		return "ZTE F670L";
 	});
 	const totalDevices = useRouterStore((state) => state.dashboard?.status.totalDevices ?? null);
-	const activeParentalRules = useRouterStore((state) => {
-		const rules = state.dashboard?.parentalControls;
-		if (!rules) {
-			return 0;
-		}
+	const activeAccessRules = useRouterStore((state) => {
 		let count = 0;
-		for (const rule of rules) {
-			if (rule.enabled) {
-				count += 1;
+
+		const parentalRules = state.dashboard?.parentalControls;
+		if (parentalRules) {
+			for (const rule of parentalRules) {
+				if (rule.enabled) {
+					count += 1;
+				}
 			}
 		}
+
+		const macFilter = state.wlanMacFilter;
+		if (macFilter && macFilter.rules.length > 0) {
+			const enforcedSsidIds = new Set<string>();
+			for (const policy of macFilter.policies) {
+				if (policy.mode === "ban" || policy.mode === "allow") {
+					enforcedSsidIds.add(policy.ssidId);
+				}
+			}
+			for (const rule of macFilter.rules) {
+				if (enforcedSsidIds.has(rule.ssidId)) {
+					count += 1;
+				}
+			}
+		}
+
 		return count;
 	});
 
@@ -79,8 +95,8 @@ export function Sidebar() {
 					const badgeCount =
 						item.id === "devices"
 							? totalDevices
-							: item.id === "parental" && activeParentalRules > 0
-								? activeParentalRules
+							: item.id === "parental" && activeAccessRules > 0
+								? activeAccessRules
 								: null;
 
 					return (
