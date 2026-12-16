@@ -16,12 +16,32 @@ use super::crypto;
 type InstanceMap = HashMap<String, String>;
 
 /// Parsed representation of a ZTE F670L `<ajax_response_xml_root>` XML payload.
-#[derive(Debug, Default)]
+///
+/// Security invariant: Custom `Debug` implementation omits raw `ParaValue` contents
+/// and `root_text` so secrets (`KeyPassphrase`, `login_token`, `_sessionTOKEN`) are
+/// never printed in logs or panic traces.
+#[derive(Default)]
 struct ZteXmlDocument {
     error_str: Option<String>,
     objects: HashMap<String, Vec<InstanceMap>>,
     encoded_fields: HashSet<String>,
     root_text: String,
+}
+
+impl fmt::Debug for ZteXmlDocument {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let object_counts: HashMap<&str, usize> = self
+            .objects
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.len()))
+            .collect();
+        f.debug_struct("ZteXmlDocument")
+            .field("error_str", &self.error_str)
+            .field("object_counts", &object_counts)
+            .field("encoded_fields", &self.encoded_fields)
+            .field("has_root_text", &!self.root_text.trim().is_empty())
+            .finish()
+    }
 }
 
 impl ZteXmlDocument {
@@ -1330,13 +1350,32 @@ pub fn parse_lan_ports(xml: &str) -> Result<Vec<LanPortStatus>, RouterError> {
 }
 
 /// Router user account entry parsed from `devauth_accountmgr_lua.lua` (`OBJ_USERINFO_ID`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Security invariant: Custom `Debug` implementation redacts `keyword` when non-empty.
+#[derive(Clone, PartialEq, Eq)]
 pub struct AccountUserRaw {
     pub inst_id: String,
     pub username: String,
     pub right: String,
     pub enable: String,
     pub keyword: String,
+}
+
+impl fmt::Debug for AccountUserRaw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let keyword_display = if self.keyword.is_empty() {
+            ""
+        } else {
+            "[REDACTED]"
+        };
+        f.debug_struct("AccountUserRaw")
+            .field("inst_id", &self.inst_id)
+            .field("username", &self.username)
+            .field("right", &self.right)
+            .field("enable", &self.enable)
+            .field("keyword", &keyword_display)
+            .finish()
+    }
 }
 
 /// Parses router user account entries from `devauth_accountmgr_lua.lua` (`OBJ_USERINFO_ID`).
@@ -1828,5 +1867,28 @@ mod tests {
         let err = parse_wifi_networks(bad).expect_err("malformed XML should fail");
         let msg = err.to_string();
         assert!(!msg.contains("SuperSecret"));
+    }
+
+    #[test]
+    fn debug_redacts_xml_document_values_and_account_keyword() {
+        let doc = parse_zte_xml(
+            "<ajax_response_xml_root>99887766<OBJ_WLANPSK_ID><Instance><ParaName>KeyPassphrase</ParaName><ParaValue>TopSecretWifiPass!</ParaValue></Instance></OBJ_WLANPSK_ID></ajax_response_xml_root>",
+        )
+        .expect("should parse XML");
+        let doc_debug = format!("{doc:?}");
+        assert!(!doc_debug.contains("TopSecretWifiPass!"));
+        assert!(!doc_debug.contains("99887766"));
+        assert!(doc_debug.contains("OBJ_WLANPSK_ID"));
+
+        let user = AccountUserRaw {
+            inst_id: "IGD.AU2".into(),
+            username: "admin".into(),
+            right: "2".into(),
+            enable: "1".into(),
+            keyword: "SecretAccountKeyword!".into(),
+        };
+        let user_debug = format!("{user:?}");
+        assert!(!user_debug.contains("SecretAccountKeyword!"));
+        assert!(user_debug.contains("[REDACTED]"));
     }
 }

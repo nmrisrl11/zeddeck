@@ -94,6 +94,8 @@ pub fn normalize_gateway_str(url: &Url) -> String {
 ///
 /// Security invariants:
 /// - Re-validates RFC1918 LAN IPv4 before enabling `danger_accept_invalid_certs(true)`.
+/// - Disables system/environment HTTP proxies (`no_proxy()`) so local router credentials
+///   and session tokens can never be routed off-LAN through `HTTP_PROXY`/`HTTPS_PROXY`.
 /// - Disables automatic redirects (`redirect::Policy::none()`) to prevent off-LAN redirects.
 /// - Enables an in-memory cookie store for router session cookies (`SID`).
 pub fn build_lan_http_client(gateway_url: &Url) -> Result<reqwest::Client, RouterError> {
@@ -101,6 +103,7 @@ pub fn build_lan_http_client(gateway_url: &Url) -> Result<reqwest::Client, Route
     let _validated = validate_gateway_url(gateway_url.as_str())?;
 
     reqwest::Client::builder()
+        .no_proxy()
         .danger_accept_invalid_certs(true)
         .redirect(redirect::Policy::none())
         .cookie_store(true)
