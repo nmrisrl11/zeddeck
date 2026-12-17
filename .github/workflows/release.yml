@@ -181,11 +181,11 @@ jobs:
           - label: macOS (Apple Silicon)
             platform: macos-latest
             rust_target: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin --bundles dmg
+            args: --target aarch64-apple-darwin --bundles dmg,app
           - label: macOS (Intel)
             platform: macos-latest
             rust_target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin --bundles dmg
+            args: --target x86_64-apple-darwin --bundles dmg,app
           - label: Linux (x64)
             platform: ubuntu-22.04
             rust_target: x86_64-unknown-linux-gnu

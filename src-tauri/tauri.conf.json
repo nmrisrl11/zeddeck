@@ -39,7 +39,18 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "wix": {
+        "dialogImagePath": "icons/windows/wix-dialog.bmp",
+        "bannerPath": "icons/windows/wix-banner.bmp"
+      },
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "sidebarImage": "icons/windows/nsis-sidebar.bmp",
+        "headerImage": "icons/windows/nsis-header.bmp"
+      }
+    }
   },
   "plugins": {
     "updater": {
