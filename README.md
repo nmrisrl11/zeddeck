@@ -48,7 +48,7 @@ Checking who is connected to your home network, blocking a device, or updating y
 ## Features
 
 - **Fast Local Connection, Multi-Router Profiles & Session Management**
-  - Direct Rust HTTPS client with SHA-256 challenge-response authentication (`login_token` + `_sessionTOKEN` rotation).
+  - Direct Rust HTTPS client with SHA-256 challenge-response authentication (`login_token` + `_sessionTOKEN` rotation) and automatic `/PLDTadminLogin` superadmin portal handling when signing in as `adminpldt`.
   - Strict **RFC1918 private-LAN validation** (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, `127.0.0.1`) supporting custom private gateway subnets (e.g., `192.168.100.1`, `192.168.0.1`, `10.0.0.1` behind mesh or cascaded routers), with `.no_proxy()` proxy bypass and off-LAN redirects disabled before accepting the router's self-signed TLS certificate.
   - 2-column desktop Connect screen with a hardware-console LAN schematic, bare private-IP URL normalization, and **Multi-Router Saved Profiles** (home, office, family gateways) with 1-click **Quick Connect**, rename, and forget—backed exclusively by your native OS keychain.
   - Actionable error guidance for wrong credentials, unreachable gateway, or ZTE's single-admin-session lock.
@@ -67,9 +67,10 @@ Checking who is connected to your home network, blocking a device, or updating y
   - **Networks:** Dedicated **2.4 GHz** and **5 GHz** network cards (with collapsible secondary SSID slots and Band Steering hint), SSID (`1–32` UTF-8 bytes) & WPA2/WPA3 passphrase (`8–63` ASCII) editing with verified `getEncode`/`setEncode` AES-256-CBC + RSA-2048 cryptography, per-SSID **Client Isolation (VAP Isolation)** & **Max Clients (`1–64`)**, redacted before/after confirmation diff, and **100% local offline Wi-Fi QR Code** modal with PNG download.
   - **Radio & Advanced:** Master **2.4 GHz & 5 GHz Radio Power** switches (with disconnect confirmation), **Wi-Fi Radio Sleep Schedule** (24-hour Radix `Select` pickers supporting overnight windows), **WLAN Band Steering** with **Load Balancing & 2.4G/5G RSSI Threshold Tuning (`-95` to `-30` dBm)**, **Isolate All SSID (AP Isolation)**, **WPS** toggle, and **Automatic Channel Scan**.
   - **Nearby Scan:** On-demand surrounding **2.4 GHz** and **5 GHz** Wi-Fi RF analyzer sorted by RSSI with SSID, BSSID, channel, signal quality, and security mode.
-- **Access Control (WLAN MAC Filtering & Scheduled Blocking)**
+- **Access Control (WLAN MAC Filtering, Scheduled Blocking & Port Forwarding)**
   - **Wi-Fi MAC Filter (`wlanAdvanced`):** Per-SSID `No Filter` / `Black List` / `White List` policies (with lockout warning before enabling `White List`), searchable MAC filter rules, automatic uppercase `AA:BB:CC:DD:EE:FF` MAC formatting & live validation, and dual-band (`2.4G + 5G`) rule creation.
   - **Scheduled Blocking (`parentCtrl`):** Create, edit, toggle, and delete MAC-based internet blocking rules (`firewall_parentctrl_lua.lua`) 24/7 or on custom days and 24-hour schedules with self-lockout guardrails.
+  - **Port Forwarding (`portForwarding`, `adminpldt` superadmin):** Create, edit, toggle, and delete LAN port-mapping rules (`firewall_portforwarding_lua.lua`) with TCP/UDP/Both protocol filters, RFC1918 LAN IP validation, external port overlap conflict warnings, connected-device quick-picker, optional remote host bounds, and automatic WAN CGNAT (`100.64.0.0/10`) caution notice (handled gracefully with a calm privilege notice on standard `admin` accounts).
 - **System, Diagnostics, Privacy-First Updates & Local Backup**
   - **General:** Router hardware/firmware details with masked-by-default serial reveal & copy, **Multi-Router Saved Profiles** management, **Change Router Admin Password** (`accountMgr` with verified AES/RSA crypto & OS keychain sync), **Desktop Preferences** (**Dark & Light Appearance**, **Auto-Refresh Interval**, **Launch at OS Login** starting `--minimized` to tray, **Minimize to System Tray**, **Unknown-Device Alerts** & **WAN Outage Alerts** with **Native OS Toast Notifications**), clean **Disconnect**, and **Reboot Router**.
   - **Diagnostics:** Read-only local host **Gateway Latency**, **Ping**, **DNS Lookup**, and **Traceroute** executed directly from Rust with zero shell invocation, strict target sanitization, and concurrency/cooldown throttling.
@@ -85,8 +86,8 @@ Checking who is connected to your home network, blocking a device, or updating y
 - **Overview & Telemetry:** Live device counts, router uptime/CPU/memory with local sparklines, WAN IPv4/IPv6/Gateway/DNS/uptime + WAN Outage Alerts, `LAN1`–`LAN4` link speeds & RX/TX counters, and live local LAN/Wi-Fi RX/TX throughput sparklines
 - **Connected Devices:** Live Wi-Fi (`2.4G` / `5G`) and wired (`LAN`) clients, search (`/` / `Ctrl+K`), band filters, CSV/JSON export, rich **Device Details** inspection dialog, **Wake-on-LAN** magic packets, local **Device Activity Log**, local nicknames, and unified quick Block/Unblock
 - **Wi-Fi Management:** SSID, WPA2/WPA3 password (`getEncode`/`setEncode` crypto), Enable/Hide SSID, per-SSID **Client Isolation & Max Clients (`1–64`)**, 100% local offline **Wi-Fi QR Code** + PNG export, **2.4G/5G Radio Power**, **Wi-Fi Radio Sleep Schedule**, **Band Steering + RSSI/Load-Balance Tuning**, **AP Isolation**, **WPS**, **Auto Channel Scan**, and **Surrounding Wi-Fi Analyzer**
-- **Access Control:** Per-SSID **WLAN MAC Filtering** (`No Filter` / `Black List` / `White List` + rules) and **Scheduled Parental Controls** (24/7 or custom days & hours)
-- **Router Admin, Diagnostics & System:** **Multi-Router Saved Profiles**, **Admin Account Password Change** (`accountMgr` with automatic OS keychain sync), masked serial reveal, **Local Host Diagnostics** (Gateway Latency, Ping, DNS, Traceroute), **Local JSON Backup Export/Import**, auto-relogin on timeout, best-effort logout on exit, and **Router Reboot** (supported on superadmin `adminpldt`; handled gracefully on standard `admin`)
+- **Access Control:** Per-SSID **WLAN MAC Filtering** (`No Filter` / `Black List` / `White List` + rules), **Scheduled Parental Controls** (24/7 or custom days & hours), and **Port Forwarding** (`firewall_portforwarding_lua.lua` with CGNAT caution & port conflict checks, available on superadmin `adminpldt` and handled gracefully on standard `admin`)
+- **Router Admin, Diagnostics & System:** Automatic `/PLDTadminLogin` support for **`adminpldt`** superadmin accounts, **Multi-Router Saved Profiles**, **Admin Account Password Change** (`accountMgr` with automatic OS keychain sync), masked serial reveal, **Local Host Diagnostics** (Gateway Latency, Ping, DNS, Traceroute), **Local JSON Backup Export/Import**, auto-relogin on timeout, best-effort logout on exit, and **Router Reboot** (supported on superadmin `adminpldt`; handled gracefully on standard `admin`)
 - **Desktop Utility Features:** **Dark & Light console themes**, cross-platform **OS Keychain** (Windows/macOS/Linux), **System Tray** with live connected-device count & **Launch at OS Login (`--minimized`)**, **Native OS Toast Notifications** (`tauri-plugin-notification`), **Configurable Auto-Refresh**, **Keyboard Shortcuts**, and **Privacy-First User-Triggered / Opt-In Signed Updates** (`tauri-plugin-updater` + core `app.request_restart()`)
 
 ### Deferred — Intentionally Excluded for Safety
@@ -95,7 +96,7 @@ Checking who is connected to your home network, blocking a device, or updating y
 
 ### Deferred — Planned for Post-v1.0 Releases ([docs/roadmap.md](docs/roadmap.md))
 
-- **Group 2 ZTE F670L Capture Backlog (v1.1):** DHCP Static Leases (+ DHCP pool/DNS view), Read-Only Optical/PON Fiber Signal Telemetry (GPON Rx/Tx dBm, temp/voltage), Port Forwarding & UPnP Status, DMZ Host & Firewall Level/Anti-DoS, Manual Wi-Fi Channel/Width/TX Power, URL Filtering, Router-Side Ping/Traceroute & System Logs (`logMgr`), Dynamic DNS (DDNS), and Exact WAN Interface Byte Counters (requires live router captures — see [docs/zte-protocol.md](docs/zte-protocol.md#7-future-capture-targets-group-2-backlog--devtools-capture-guide))
+- **Group 2 ZTE F670L Capture Backlog (v1.1):** DHCP Static Leases (+ DHCP pool/DNS view), Read-Only Optical/PON Fiber Signal Telemetry (GPON Rx/Tx dBm, temp/voltage), UPnP Status & Active Mappings, DMZ Host & Firewall Level/Anti-DoS, Manual Wi-Fi Channel/Width/TX Power, URL Filtering, Router-Side Ping/Traceroute & System Logs (`logMgr`), Dynamic DNS (DDNS), and Exact WAN Interface Byte Counters (requires live router captures — see [docs/zte-protocol.md](docs/zte-protocol.md#7-future-capture-targets-group-2-backlog--devtools-capture-guide))
 - **Multi-Router Adapters (v1.2):** v1.0 ships `ZteF670lAdapter`, while `RouterAdapter` isolates all protocol logic so additional ZTE, Huawei, and FiberHome adapters plug in without frontend changes
 
 ---
@@ -120,7 +121,7 @@ React 19 + shadcn/ui Frontend (WebView)
         │  Tauri invoke() JSON
 Rust Backend (src-tauri/)
   ├── AppState, Multi-Profile Store (profiles.json) & System Tray (state.rs, tray.rs)
-  ├── 41 Tauri IPC Commands & Exit Logout / --minimized Hook (commands.rs, lib.rs)
+  ├── 44 Tauri IPC Commands & Exit Logout / --minimized Hook (commands.rs, lib.rs)
   ├── RFC1918 TLS Guard, Validators & OS Keychain Wrapper (security.rs)
   ├── Native Notifications, Opt-In Minisign Updater, WoL & Shell-Free Diagnostics
   └── RouterAdapter Trait (adapters/mod.rs)
@@ -153,7 +154,7 @@ pnpm tauri dev
 
 > **Windows PowerShell tip:** If PowerShell execution policy blocks `.ps1` shims, invoke `pnpm.cmd` instead of `pnpm` (e.g. `pnpm.cmd tauri dev`).
 >
-> **Offline UI development:** Running `pnpm dev` or `pnpm tauri dev` includes a dev-only **Dev Simulator** (`Ctrl+Shift+D`, stripped from production builds) for previewing all views and mock IPC flows without a live router (see [CONTRIBUTING.md](CONTRIBUTING.md#offline-ui-development-dev-simulator)).
+> **Offline UI development:** Running `pnpm dev` or `pnpm tauri dev` includes a dev-only **Dev Simulator** (`Ctrl+Shift+D` on the Connect screen, strictly hidden during real live router sessions, sandboxed from live `localStorage`, and stripped from production builds) for previewing all views and mock IPC flows without a live router (see [CONTRIBUTING.md](CONTRIBUTING.md#offline-ui-development-dev-simulator)).
 
 ### Verification & Testing Commands
 
@@ -191,24 +192,24 @@ cargo clippy --all-targets -- -D warnings
 
 Full architecture, protocol, design, and security blueprints live in [`docs/`](docs/):
 
-| Document                                                   | Description                                                                                                                                                         |
-| :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [docs/brand.md](docs/brand.md)                             | Brand identity, product voice, microcopy, and open-source trademark guidelines                                                                                      |
-| [docs/design-system.md](docs/design-system.md)             | Neutral Dark & Light console palette, semantic tokens, typography, and desktop craft rules                                                                          |
-| [docs/architecture.md](docs/architecture.md)               | Tauri v2 two-layer architecture, `RouterAdapter` trait, IPC commands, and folder structure                                                                          |
-| [docs/zte-protocol.md](docs/zte-protocol.md)               | Live-verified ZTE F670L HTTP/XML protocol, `getEncode`/`setEncode` crypto, and full control schemas                                                                 |
-| [docs/security.md](docs/security.md)                       | Zero-cloud privacy guarantees, RFC1918 TLS scoping, cross-platform OS keychain, mutation guards, and minisign updater signing                                       |
-| [docs/mvp.md](docs/mvp.md)                                 | v1.0 MVP user flows, supported vs. deferred scope boundaries, and acceptance criteria                                                                               |
-| [docs/implementation-plan.md](docs/implementation-plan.md) | Phased engineering checklist (Phases 0–6)                                                                                                                           |
-| [docs/roadmap.md](docs/roadmap.md)                         | Post-v1.0 roadmap (Group 2 ZTE F670L capture backlog: DHCP leases, PON optical telemetry, Port Forwarding/DMZ/Firewall; multi-router ZTE/Huawei/FiberHome adapters) |
-| [docs/references.md](docs/references.md)                   | Open-source ZTE protocol references, Tauri v2 patterns, and desktop UX inspirations                                                                                 |
+| Document                                                   | Description                                                                                                                                              |
+| :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [docs/brand.md](docs/brand.md)                             | Brand identity, product voice, microcopy, and open-source trademark guidelines                                                                           |
+| [docs/design-system.md](docs/design-system.md)             | Neutral Dark & Light console palette, semantic tokens, typography, and desktop craft rules                                                               |
+| [docs/architecture.md](docs/architecture.md)               | Tauri v2 two-layer architecture, `RouterAdapter` trait, IPC commands, and folder structure                                                               |
+| [docs/zte-protocol.md](docs/zte-protocol.md)               | Live-verified ZTE F670L HTTP/XML protocol, `getEncode`/`setEncode` crypto, and full control schemas                                                      |
+| [docs/security.md](docs/security.md)                       | Zero-cloud privacy guarantees, RFC1918 TLS scoping, cross-platform OS keychain, mutation guards, and minisign updater signing                            |
+| [docs/mvp.md](docs/mvp.md)                                 | v1.0 MVP user flows, supported vs. deferred scope boundaries, and acceptance criteria                                                                    |
+| [docs/implementation-plan.md](docs/implementation-plan.md) | Phased engineering checklist (Phases 0–6)                                                                                                                |
+| [docs/roadmap.md](docs/roadmap.md)                         | Post-v1.0 roadmap (Group 2 ZTE F670L capture backlog: DHCP leases, PON optical telemetry, UPnP/DMZ/Firewall; multi-router ZTE/Huawei/FiberHome adapters) |
+| [docs/references.md](docs/references.md)                   | Open-source ZTE protocol references, Tauri v2 patterns, and desktop UX inspirations                                                                      |
 
 ---
 
 ## Compatibility & Trademark Notice
 
 - **Supported Router (v1.0):** ZTE F670L via `ZteF670lAdapter` (tested on PLDT Fibr firmware at `https://192.168.1.1`; supports custom RFC1918 private gateway subnets such as `192.168.100.1`, `192.168.0.1`, or `10.0.0.1` behind mesh/cascaded routers). Additional ZTE, Huawei, and FiberHome adapters plug into `RouterAdapter` in v1.2 without frontend changes.
-- **Account Privileges:** Standard PLDT `admin` accounts support live device monitoring, WAN/LAN telemetry, Wi-Fi & radio/advanced controls, nearby Wi-Fi scanning, WLAN MAC filtering, Parental Controls, and admin password changes; PLDT restricts remote **Device Reboot** to superadmin accounts (`adminpldt`), which ZedDeck handles gracefully.
+- **Account Privileges:** Standard PLDT `admin` accounts support live device monitoring, WAN/LAN telemetry, Wi-Fi & radio/advanced controls, nearby Wi-Fi scanning, WLAN MAC filtering, Parental Controls, and admin password changes; signing in as superadmin **`adminpldt`** (automatically routed through `/PLDTadminLogin`) additionally unlocks **Port Forwarding** and remote **Device Reboot** (both handled gracefully with clear privilege notices on standard `admin`).
 - **Disclaimer:** ZedDeck is an independent, unofficial open-source project. It is **not affiliated with, endorsed by, or sponsored by ZTE Corporation or PLDT**. All product names and trademarks belong to their respective owners.
 
 ---

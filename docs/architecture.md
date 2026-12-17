@@ -30,7 +30,7 @@ ZedDeck uses a strict **local two-layer architecture** with zero external server
 ┌────────────────────────────────────────────────────────────────┐
 │  React 19 + shadcn/ui Frontend (WebView — Dark & Light Modes)  │
 │  - Connect (2-col), Overview, Devices, Wi-Fi, Access, System   │
-│  - Calls 41 typed Tauri IPC commands via invoke()              │
+│  - Calls 44 typed Tauri IPC commands via invoke()              │
 │  - Holds UI state + non-sensitive local prefs, events & labels │
 └────────────────────────────┬───────────────────────────────────┘
                              │  Tauri IPC (JSON over invoke)
@@ -43,7 +43,7 @@ ZedDeck uses a strict **local two-layer architecture** with zero external server
 │  - RouterAdapter Trait (adapters/mod.rs)                       │
 │      └── ZteF670lAdapter (adapters/zte_f670l/)                 │
 │           - LAN-scoped reqwest client (.no_proxy(), cookie jar)│
-│           - login_token + SHA-256 + _sessionTOKEN auth         │
+│           - login_token + SHA-256 + _sessionTOKEN (+ /PLDTadminLogin) │
 │           - AES-256-CBC / RSA-2048 field crypto & Check header │
 │           - XML parser -> normalized domain structs            │
 └────────────────────────────┬───────────────────────────────────┘
@@ -57,10 +57,10 @@ ZedDeck uses a strict **local two-layer architecture** with zero external server
 
 ## 3. `RouterAdapter` Trait Contract
 
-All router operations flow through the object-safe `RouterAdapter` trait (`src-tauri/src/adapters/mod.rs`, 25 methods). Core methods (`login`, `logout`, `get_status`, `get_connected_devices`, `get_wifi_networks`, `update_wifi_network`, `reboot`) are required; extended capabilities provide default `UnsupportedPrivilege` implementations so new model adapters can start lean:
+All router operations flow through the object-safe `RouterAdapter` trait (`src-tauri/src/adapters/mod.rs`, 28 methods). Core methods (`login`, `logout`, `get_status`, `get_connected_devices`, `get_wifi_networks`, `update_wifi_network`, `reboot`) are required; extended capabilities provide default `UnsupportedPrivilege` implementations so new model adapters can start lean:
 
 - **Core session & telemetry:** `login`, `logout`, `get_status`, `get_connected_devices`, `get_wifi_networks`, `update_wifi_network`, `reboot`
-- **Access Control:** `get_parental_controls`, `save_parental_control`, `delete_parental_control`, `get_wlan_mac_filter_state`, `set_wlan_mac_filter_policy`, `save_wlan_mac_filter_rule`, `delete_wlan_mac_filter_rule`
+- **Access Control:** `get_parental_controls`, `save_parental_control`, `delete_parental_control`, `get_wlan_mac_filter_state`, `set_wlan_mac_filter_policy`, `save_wlan_mac_filter_rule`, `delete_wlan_mac_filter_rule`, `get_port_forwarding_rules`, `save_port_forwarding_rule`, `delete_port_forwarding_rule`
 - **Wi-Fi Radio, Schedule, Band Steering & RF Scan:** `get_wifi_advanced_settings`, `set_wifi_radio_enabled`, `set_wifi_radio_schedule`, `set_band_steering_enabled`, `update_band_steering_config`, `set_isolate_all_ssid`, `set_wps_enabled`, `trigger_channel_refresh`, `scan_surrounding_wifi`
 - **WAN/LAN Telemetry & Admin:** `get_network_telemetry`, `change_admin_password`
 
@@ -69,6 +69,7 @@ All router operations flow through the object-safe `RouterAdapter` trait (`src-t
 - `RouterInfo`, `RouterStatus`, `ConnectedDevice` (including optional `currentMode`, `channelWidth`, `snr`, `noise`, `mcs`, `connectTime`, `linkTimeSeconds`, `rxBytes`, `txBytes`, `rxPackets`, `txPackets`), `WifiNetwork` & `WifiUpdatePayload` (including optional `vapIsolationEnabled`, `maxClients`)
 - `ParentalControlAction`, `ParentalControlRule`, `ParentalControlPayload`
 - `WlanMacFilterMode`, `WlanMacFilterPolicy`, `WlanMacFilterRule`, `WlanMacFilterRulePayload`, `WlanMacFilterState`
+- `PortForwardingProtocol`, `PortForwardingRule`, `PortForwardingPayload`
 - `WifiRadioState`, `WifiRadioSchedule`, `BandSteeringConfig`, `WifiAdvancedSettings`, `NearbyWifiNetwork`
 - `WanConnectionStatus`, `LanPortStatus`, `NetworkTelemetry`
 - `AdminPasswordPayload`, `SavedProfile`, `SavedRouterProfile`, `SavedProfilesStore`, `SaveRouterProfilePayload`, `DashboardState` (`info`, `status`, `devices`, `wifi`, `parentalControls`)
@@ -76,16 +77,16 @@ All router operations flow through the object-safe `RouterAdapter` trait (`src-t
 
 ---
 
-## 4. Tauri IPC Command Surface (`src-tauri/src/commands.rs` — 41 Commands)
+## 4. Tauri IPC Command Surface (`src-tauri/src/commands.rs` — 44 Commands)
 
-| Group                                                     | Commands                                                                                                                                                                                                                                                                  | Notes                                                                                                                                             |
-| :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Connection, Profiles & Keychain (9)**                   | `connect_router`, `connect_saved_router`, `connect_saved_profile`, `disconnect_router`, `get_saved_profile`, `get_saved_profiles`, `save_router_profile`, `delete_router_profile`, `clear_saved_profile`                                                                  | RFC1918 + `.no_proxy()` validation, multi-router `profiles.json` (auto-migrating legacy `profile.json`), OS keychain passwords, bounded logout    |
-| **Dashboard & Telemetry (2)**                             | `fetch_dashboard_state`, `get_network_telemetry`                                                                                                                                                                                                                          | Batched core refresh (`info`, `status`, `devices`, `wifi`, `parentalControls`); `wlanMacFilter`, `wifiAdvanced`, and `telemetry` fetch separately |
-| **Wi-Fi Networks, Radio, Schedule & Band Steering (10)**  | `update_wifi_network`, `get_wifi_advanced_settings`, `set_wifi_radio_enabled`, `set_wifi_radio_schedule`, `set_band_steering_enabled`, `update_band_steering_config`, `set_isolate_all_ssid`, `set_wps_enabled`, `trigger_channel_refresh`, `scan_surrounding_wifi`       | Dual client/Rust validation, verified AES/RSA encryption, per-SSID isolation & max-clients (`1..=64`), sleep schedule, RSSI tuning, RF scan       |
-| **Access Control (7)**                                    | `get_parental_controls`, `save_parental_control`, `delete_parental_control`, `get_wlan_mac_filter_state`, `set_wlan_mac_filter_policy`, `save_wlan_mac_filter_rule`, `delete_wlan_mac_filter_rule`                                                                        | Per-SSID WLAN MAC filtering + scheduled MAC blocking with strict MAC/ID validation                                                                |
-| **Local Network Utilities (2)**                           | `send_wake_on_lan`, `run_local_diagnostic`                                                                                                                                                                                                                                | Pure-Rust 102-byte WoL UDP broadcast (`:9`, RFC1918/255.255.255.255 only); shell-free Ping/DNS/Traceroute/GatewayLatency with cooldown throttle   |
-| **System, Tray, Alerts, Autostart, Updates & Links (11)** | `change_admin_password`, `set_minimize_to_tray`, `update_tray_status`, `get_native_notification_status`, `send_native_notification`, `get_autostart_enabled`, `set_autostart_enabled`, `check_for_app_update`, `install_app_update`, `open_project_link`, `reboot_router` | Encrypted admin password + keychain sync, tray, Rust-gated native toasts, OS login `--minimized`, opt-in minisign updater, allowlisted links      |
+| Group                                                     | Commands                                                                                                                                                                                                                                                                                    | Notes                                                                                                                                                            |
+| :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Connection, Profiles & Keychain (9)**                   | `connect_router`, `connect_saved_router`, `connect_saved_profile`, `disconnect_router`, `get_saved_profile`, `get_saved_profiles`, `save_router_profile`, `delete_router_profile`, `clear_saved_profile`                                                                                    | RFC1918 + `.no_proxy()` validation, automatic `/PLDTadminLogin` for `adminpldt`, multi-router `profiles.json`, OS keychain passwords, logout                     |
+| **Dashboard & Telemetry (2)**                             | `fetch_dashboard_state`, `get_network_telemetry`                                                                                                                                                                                                                                            | Batched core refresh (`info`, `status`, `devices`, `wifi`, `parentalControls`); `wlanMacFilter`, `wifiAdvanced`, `portForwarding` & `telemetry` fetch separately |
+| **Wi-Fi Networks, Radio, Schedule & Band Steering (10)**  | `update_wifi_network`, `get_wifi_advanced_settings`, `set_wifi_radio_enabled`, `set_wifi_radio_schedule`, `set_band_steering_enabled`, `update_band_steering_config`, `set_isolate_all_ssid`, `set_wps_enabled`, `trigger_channel_refresh`, `scan_surrounding_wifi`                         | Dual client/Rust validation, verified AES/RSA encryption, per-SSID isolation & max-clients (`1..=64`), sleep schedule, RSSI tuning, RF scan                      |
+| **Access Control (10)**                                   | `get_parental_controls`, `save_parental_control`, `delete_parental_control`, `get_wlan_mac_filter_state`, `set_wlan_mac_filter_policy`, `save_wlan_mac_filter_rule`, `delete_wlan_mac_filter_rule`, `get_port_forwarding_rules`, `save_port_forwarding_rule`, `delete_port_forwarding_rule` | Per-SSID WLAN MAC filtering, scheduled MAC blocking & `adminpldt`-only Port Forwarding with strict MAC/IP/port/ID validation                                     |
+| **Local Network Utilities (2)**                           | `send_wake_on_lan`, `run_local_diagnostic`                                                                                                                                                                                                                                                  | Pure-Rust 102-byte WoL UDP broadcast (`:9`, RFC1918/255.255.255.255 only); shell-free Ping/DNS/Traceroute/GatewayLatency with cooldown throttle                  |
+| **System, Tray, Alerts, Autostart, Updates & Links (11)** | `change_admin_password`, `set_minimize_to_tray`, `update_tray_status`, `get_native_notification_status`, `send_native_notification`, `get_autostart_enabled`, `set_autostart_enabled`, `check_for_app_update`, `install_app_update`, `open_project_link`, `reboot_router`                   | Encrypted admin password + keychain sync, tray, Rust-gated native toasts, OS login `--minimized`, opt-in minisign updater, allowlisted links                     |
 
 ### Session Expiry & Auto-Relogin
 
@@ -123,7 +124,7 @@ zeddeck/
 │   │   └── scrollbars.css          # Theme-aware desktop scrollbars
 │   ├── config/
 │   │   └── app.ts                  # Centralized APP_CONFIG identity, defaults, compatibility metadata & allowlisted links
-│   ├── dev/                        # Dev-only offline UI & stateful IPC simulator (Ctrl+Shift+D; mocks all 41 IPC commands, hidden in WebDriver, stripped from dist/)
+│   ├── dev/                        # Dev-only offline UI & stateful IPC sandbox (dev-simulator-mount.tsx, ipc/, scenarios/, actions/, ui/, __tests__/; mocks all 44 IPC commands; hidden during real live sessions, isolated via storage-scope.ts, hidden under WebDriver, stripped from dist/)
 │   ├── types/
 │   │   └── router.ts               # Mirror of Rust IPC structs
 │   ├── hooks/
@@ -135,8 +136,9 @@ zeddeck/
 │   │   └── use-copy-to-clipboard.ts
 │   ├── lib/
 │   │   ├── utils.ts                # shadcn cn() helper
-│   │   ├── tauri-api.ts            # 41 typed wrappers around invoke()
-│   │   ├── validators.ts           # MAC auto-format, gateway normalization, UTF-8 byte/ASCII, schedule/RSSI/target & password guards
+│   │   ├── tauri-api.ts            # 44 typed wrappers around invoke()
+│   │   ├── storage-scope.ts        # Live vs. Demo storage isolation ("live" -> localStorage, "demo" -> ephemeral in-memory Map)
+│   │   ├── validators.ts           # MAC auto-format, gateway normalization, UTF-8 byte/ASCII, schedule/RSSI/port/target & password guards
 │   │   ├── formatters.ts           # Uptime, counts, gateway host & actionable error guidance
 │   │   ├── platform.ts             # Cross-platform OS & keychain label detection
 │   │   ├── device-display.ts       # Quiet monochrome interface metadata & RSSI formatter
@@ -149,23 +151,24 @@ zeddeck/
 │   │   ├── project-links.tsx       # Allowlisted Open Source (GitHub) & Buy me a coffee links
 │   │   ├── sparkline.tsx           # Lightweight memoized SVG sparkline using semantic CSS tokens
 │   │   ├── theme-toggle.tsx        # Dark / Light segmented, icon & button theme switcher
+│   │   ├── time-select-field.tsx   # Shared 24-hour HH:MM Radix Select picker (used by Wi-Fi & Access Control)
 │   │   ├── brand/zeddeck-logo.tsx  # Custom ZedDeck ceramic pill brand mark
 │   │   ├── ui/                     # shadcn/ui (Radix) primitives ONLY (alert, badge, button, card, checkbox, dialog, input, label, progress, scroll-area, select, separator, switch, table, tabs, tooltip)
 │   │   └── layout/                 # Fixed h-dvh AppShell, grouped Sidebar (+ GatewaySyncDock), TopBar (+ ThemeToggle), pinned Footer
 │   └── features/
-│       ├── connect/                # 2-column split Login, hardware-console LAN schematic hero, multi-router Quick Connect, manual form
-│       ├── overview/               # Metric cards, Router Info + CPU/Mem sparklines, WAN/LAN + local RX/TX throughput strip, Router Power
-│       ├── devices/                # Device table, recessed band filter, CSV/JSON export, Inspect dialog + WoL, activity log, nicknames, Block/Unblock
-│       ├── wifi/                   # 3-tab Wi-Fi workspace (Networks + VAP isolation/max-clients + offline QR, Radio/Schedule/Band Steering Tuning, Nearby Scan)
-│       ├── parental/               # 2-tab Access Control workspace (WLAN MAC Filter & Scheduled Blocking)
-│       └── system/                 # 3-tab System workspace (General: Hardware, 2-col Profiles & Admin Password, full-width 2-col Desktop Preferences, compact Power Control; Diagnostics; Updates & Backup)
+│       ├── connect/                # Flat (7 files): 2-column split Login, hardware-console LAN schematic hero, multi-router Quick Connect, manual form
+│       ├── overview/               # Flat (7 files): Metric cards, Router Info + CPU/Mem sparklines, WAN/LAN + local RX/TX throughput strip, Router Power
+│       ├── devices/                # Core table/view + index.ts, details/ (Inspect + WoL), activity/ (Recent Activity log)
+│       ├── wifi/                   # wifi-view.tsx + index.ts, networks/ (SSID + VAP isolation/max-clients + offline QR), advanced/ (Radio/Schedule/Band Steering), scanner/ (Nearby Scan)
+│       ├── parental/               # parental-view.tsx + index.ts, mac-filter/, scheduled-blocking/, port-forwarding/, quick-block/
+│       └── system/                 # system-view.tsx + index.ts, general/ (Hardware, Profiles & Admin Password, Preferences, Power), diagnostics/, updates-backup/
 └── src-tauri/
     ├── Cargo.toml                  # Tauri v2 (tray-icon + 4 Rust-only plugins), target-specific keyring, pure-Rust ZTE crypto
     ├── tauri.conf.json             # Window geometry, strict local-only CSP & updater endpoint config
     ├── capabilities/default.json   # Minimal core:default capability (zero direct WebView plugin surface)
     └── src/
         ├── main.rs
-        ├── lib.rs                  # Tauri Builder, 4 plugin registrations, 41 commands, tray/--minimized setup & exit logout hook
+        ├── lib.rs                  # Tauri Builder, 4 plugin registrations, 44 commands, tray/--minimized setup & exit logout hook
         ├── state.rs                # Managed AppState & multi-profile profiles.json store (auto-migrating legacy profile.json)
         ├── tray.rs                 # Native system tray menu, status label & minimize-to-tray state
         ├── notifications.rs        # Rust-gated native OS toast notifications (sanitization + 2s burst throttle)
@@ -175,14 +178,14 @@ zeddeck/
         ├── error.rs                # Typed RouterError enum
         ├── models.rs               # Normalized serde structs (redacted Debug)
         ├── security.rs             # RFC1918 + .no_proxy() HTTP client, OS keyring, input validators
-        ├── commands.rs             # 41 #[tauri::command] handlers
+        ├── commands.rs             # 44 #[tauri::command] handlers
         └── adapters/
-            ├── mod.rs              # RouterAdapter trait (25 methods)
+            ├── mod.rs              # RouterAdapter trait (28 methods)
             └── zte_f670l/
                 ├── mod.rs          # ZteF670lAdapter (menuView priming, retry, core flows)
-                ├── auth.rs         # login_token, SHA-256, _sessionTOKEN, logout
-                ├── controls.rs     # WLAN MAC filter, Wi-Fi radio/schedule/band steering/advanced, RF scan, admin password
+                ├── auth.rs         # login_token, SHA-256, _sessionTOKEN, /PLDTadminLogin, logout
+                ├── controls.rs     # WLAN MAC filter, Port Forwarding, Wi-Fi radio/schedule/band steering/advanced, RF scan, admin password
                 ├── crypto.rs       # AES-256-CBC, RSA-2048 PKCS#1 v1.5, Check header
                 ├── xml.rs          # quick-xml parsers + unit tests (redacted Debug)
-                └── fixtures/       # 16 anonymized XML test fixtures
+                └── fixtures/       # 17 anonymized XML test fixtures
 ```

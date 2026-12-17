@@ -10,19 +10,19 @@
 
 Read the relevant blueprint before implementing any feature or changing protocol/security behavior:
 
-| Document                      | Purpose                                                                                                                                                             |
-| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `docs/brand.md`               | Brand identity, naming rationale, voice, microcopy, open-source trademark notice, and icon direction                                                                |
-| `docs/design-system.md`       | Neutral Dark & Light console palette, semantic tokens, typography, window geometry, and UI craft rules                                                              |
-| `docs/architecture.md`        | Tauri v2 + React/Vite stack, Rust `RouterAdapter` trait, IPC commands, feature-first folder tree, session model                                                     |
-| `docs/zte-protocol.md`        | ZTE F670L HTTP/XML protocol spec (`login_token`, SHA-256 auth, `_sessionTOKEN`, `menuView`/`menuData` endpoints)                                                    |
-| `docs/security.md`            | Local-only privacy guarantees, hardened CSP, RFC1918 + `.no_proxy()` TLS scoping, OS keychain, mutation guards & minisign updater key setup/rotation                |
-| `docs/mvp.md`                 | v1.0 MVP scope, user flows, out-of-scope boundaries, and acceptance criteria                                                                                        |
-| `docs/implementation-plan.md` | Phased build checklist from Phase 0 (scaffold) through Phase 6 (packaging & open-source release)                                                                    |
-| `docs/roadmap.md`             | Post-v1.0 roadmap (Group 2 ZTE F670L capture backlog: DHCP leases, PON optical telemetry, Port Forwarding/DMZ/Firewall; multi-router ZTE/Huawei/FiberHome adapters) |
-| `docs/references.md`          | Open-source ZTE protocol references, Tauri v2 patterns, and desktop network utility UX inspirations                                                                 |
-| `docs/handoff.md`             | Live session handoff snapshot (verified environment, completed work, preferences, and immediate next step)                                                          |
-| `docs/TODO.local.md`          | Personal local checklist (gitignored via `*.local.md`)                                                                                                              |
+| Document                      | Purpose                                                                                                                                                  |
+| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/brand.md`               | Brand identity, naming rationale, voice, microcopy, open-source trademark notice, and icon direction                                                     |
+| `docs/design-system.md`       | Neutral Dark & Light console palette, semantic tokens, typography, window geometry, and UI craft rules                                                   |
+| `docs/architecture.md`        | Tauri v2 + React/Vite stack, Rust `RouterAdapter` trait, IPC commands, feature-first folder tree, session model                                          |
+| `docs/zte-protocol.md`        | ZTE F670L HTTP/XML protocol spec (`login_token`, SHA-256 auth, `_sessionTOKEN`, `menuView`/`menuData` endpoints)                                         |
+| `docs/security.md`            | Local-only privacy guarantees, hardened CSP, RFC1918 + `.no_proxy()` TLS scoping, OS keychain, mutation guards & minisign updater key setup/rotation     |
+| `docs/mvp.md`                 | v1.0 MVP scope, user flows, out-of-scope boundaries, and acceptance criteria                                                                             |
+| `docs/implementation-plan.md` | Phased build checklist from Phase 0 (scaffold) through Phase 6 (packaging & open-source release)                                                         |
+| `docs/roadmap.md`             | Post-v1.0 roadmap (Group 2 ZTE F670L capture backlog: DHCP leases, PON optical telemetry, UPnP/DMZ/Firewall; multi-router ZTE/Huawei/FiberHome adapters) |
+| `docs/references.md`          | Open-source ZTE protocol references, Tauri v2 patterns, and desktop network utility UX inspirations                                                      |
+| `docs/handoff.md`             | Live session handoff snapshot (verified environment, completed work, preferences, and immediate next step)                                               |
+| `docs/TODO.local.md`          | Personal local checklist (gitignored via `*.local.md`)                                                                                                   |
 
 ### Installed Project Skills (`.agents/skills/` & `skills-lock.json`)
 
@@ -64,25 +64,28 @@ src/
 │   ├── project-links.tsx # Allowlisted Open Source (GitHub) & Buy me a coffee links
 │   ├── sparkline.tsx     # Zero-dependency memoized SVG sparkline using semantic CSS tokens
 │   ├── theme-toggle.tsx  # Dark / Light theme switcher (segmented, icon, button)
+│   ├── time-select-field.tsx # Shared 24-hour HH:MM Radix Select picker (used by Wi-Fi & Access Control)
 │   ├── ui/               # 16 shadcn/ui (Radix) primitives ONLY — no business logic
 │   └── layout/           # Shared app chrome (AppShell, Sidebar, GatewaySyncDock, TopBar, StatusPill)
 ├── config/               # Centralized APP_CONFIG identity, defaults, compatibility metadata & allowlisted links (app.ts)
-├── dev/                  # Dev-only offline UI & stateful IPC simulator (Ctrl+Shift+D; lazily mounted in src/main.tsx under import.meta.env.DEV, stripped from prod builds)
+├── dev/                  # Dev-only offline UI & stateful IPC sandbox (dev-simulator-mount.tsx, ipc/, scenarios/, actions/, ui/, __tests__/; Ctrl+Shift+D when disconnected or in Demo; hidden during real live sessions; stripped from prod builds)
 ├── features/             # Domain modules grouped by responsibility
-│   ├── connect/          # 2-column split login, multi-router Saved Profiles Quick Connect, keychain toggle
-│   ├── overview/         # Summary metric cards, Router Info + CPU/Mem sparklines, WAN/LAN + local RX/TX throughput sparklines, Router Power
-│   ├── devices/          # Connected devices table, band filter, search, Inspect dialog + WoL, CSV/JSON export, activity log, nicknames, Block/Unblock
-│   ├── wifi/             # 2.4G / 5G SSID & password + VAP isolation/max-clients cards, offline QR, Radio/Schedule/Band Steering Tuning, Nearby Scan
-│   ├── parental/         # Access Control (WLAN MAC Filter & Scheduled Blocking)
-│   └── system/           # General (Hardware, 2-col Profiles/Admin Password, full-width 2-col Preferences, compact Power Control), Diagnostics, Updates & Local Backup
+│   ├── connect/          # Flat (7 files): 2-column split login, multi-router Saved Profiles Quick Connect, keychain toggle
+│   ├── overview/         # Flat (7 files): metric cards, Router Info + CPU/Mem sparklines, WAN/LAN + local RX/TX sparklines, Router Power
+│   ├── devices/          # Devices table, band filter, search, export, nicknames + details/ (Inspect + WoL) & activity/ (Recent Activity)
+│   ├── wifi/             # networks/ (2.4G/5G SSID + VAP isolation/max-clients + QR), advanced/ (Radio/Schedule/Band Steering), scanner/ (Nearby Scan)
+│   ├── parental/         # Access Control: mac-filter/, scheduled-blocking/, port-forwarding/, quick-block/
+│   └── system/           # general/ (Hardware, Profiles/Admin Password, Preferences, Power), diagnostics/, updates-backup/
 ├── hooks/                # Reusable React hooks (useTheme, useDebouncedValue, useCopyToClipboard, useRouterPolling, useUnknownDeviceAlerts, useKeyboardShortcuts)
-├── lib/                  # Pure TS helpers & Tauri IPC bridge (tauri-api.ts, validators.ts, formatters.ts, platform.ts, device-display.ts, device-labels.ts, device-events.ts, telemetry-history.ts, utils.ts)
+├── lib/                  # Pure TS helpers & Tauri IPC bridge (tauri-api.ts, storage-scope.ts, validators.ts, formatters.ts, platform.ts, device-display.ts, device-labels.ts, device-events.ts, telemetry-history.ts, utils.ts)
 ├── stores/               # Lightweight Zustand state (only for cross-feature app/session state)
 ├── styles/               # Modular CSS grouped by responsibility (tokens.css, base.css, scrollbars.css)
 └── types/                # Shared TypeScript interfaces mirroring src-tauri/src/models.rs
 ```
 
-- Keep feature-specific components, helpers, and sub-types inside `src/features/<feature>/`. Promote to `src/components/`, `src/hooks/`, or `src/lib/` only when shared across 2+ features.
+- Keep feature-specific components, helpers, and sub-types inside `src/features/<feature>/`. Group large features into focused responsibility subfolders (`devices/{details,activity}`, `wifi/{networks,advanced,scanner}`, `parental/{mac-filter,scheduled-blocking,port-forwarding,quick-block}`, `system/{general,diagnostics,updates-backup}`), while keeping small focused features (`connect/`, `overview/`) flat—never over-nest small folders. Promote to `src/components/`, `src/hooks/`, or `src/lib/` only when shared across 2+ features.
+- **Smart Barrel Policy:** Place `index.ts` **only** at genuine feature root public boundaries (`src/features/<feature>/index.ts` exporting strictly the components/helpers consumed outside that feature). Do **not** add `index.ts` barrels inside every leaf subfolder when direct `@/` file imports are clearer and better for tree-shaking, and maintain **zero** dead re-exports and **zero** circular imports.
+- **Live vs. Demo Storage Isolation:** All router-data `localStorage` persistence (`device-events.ts`, `device-labels.ts`, `use-unknown-device-alerts.ts`, and `router-store.ts` `PREF_*`) must flow through `src/lib/storage-scope.ts` (`"live"` → `window.localStorage`, `"demo"` → ephemeral in-memory `Map`) so the dev-only Demo Sandbox can never read, overwrite, or leak into real user data.
 - Delete unused template files, dead code, and obsolete CSS immediately—never leave orphaned files in the repo.
 
 ---

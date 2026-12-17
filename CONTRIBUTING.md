@@ -40,7 +40,11 @@ On Windows PowerShell (if `.ps1` execution policy is restricted), use `pnpm.cmd`
 
 ### Offline UI Development (Dev Simulator)
 
-When running `pnpm dev` (browser) or `pnpm tauri dev` (desktop), `src/main.tsx` lazily mounts a dev-only **Dev Simulator** (`src/dev/`, toggled with `Ctrl+Shift+D` or the top-right `DEV` pill and automatically hidden under WebDriver/Playwright). It mocks all 41 Tauri IPC commands in memory with Session, Alerts, Telemetry, and System presets so you can test every view without a live ZTE F670L router. The entire `src/dev/` module is gated behind `import.meta.env.DEV` and stripped from production builds.
+When running `pnpm dev` (browser) or `pnpm tauri dev` (desktop), `src/main.tsx` lazily mounts a dev-only **Dev Simulator** (`src/dev/`, organized into `ipc/`, `scenarios/`, `actions/`, `ui/`, and `__tests__/`). It mocks all 44 Tauri IPC commands in memory (including `adminpldt` vs. `admin` privilege modes) with Session, Alerts, Telemetry, and System presets so you can test every view without a live ZTE F670L router:
+
+- **Strict Live vs. Demo Separation:** While connected to (or connecting to) a **real live router**, the Dev Simulator is completely hidden and disabled (the floating `DEV` pill is unmounted, any open drawer auto-closes, and `Ctrl+Shift+D` is ignored). On the disconnected Connect screen, the `DEV` pill (`Ctrl+Shift+D`, hidden under WebDriver/Playwright) lets you enter an unmistakable **`DEMO` sandbox session** (amber `DEMO` pill + `"Demo Session — Sandbox"` header banner with 1-click **Exit Demo**).
+- **Zero Data Leak (`src/lib/storage-scope.ts`):** Entering Demo Session switches scoped storage (`deviceEvents`, `deviceLabels`, `knownMacs`, and `PREF_*`) to an ephemeral in-memory `Map` so real `window.localStorage` is never touched. Exiting Demo Session (or clicking **Disconnect**) wipes the demo map, restores real IPC, switches back to `"live"` scope, and rehydrates live state cleanly.
+- **Zero Production Footprint:** The entire `src/dev/` module is gated behind `import.meta.env.DEV` and stripped from production builds.
 
 ### Git Hooks (Lefthook)
 

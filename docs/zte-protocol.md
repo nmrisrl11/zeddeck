@@ -44,7 +44,15 @@
   | `_sessionTOKEN` | `sess_token` from Step 1                                           |
 - **Response:** `200 OK`, `Content-Type: application/json; charset=utf-8` containing `sess_token`, `login_need_refresh`, `loginErrMsg`, `lockingTime`, `promptMsg`.
 
-### Step 4: Clean Logout (Verified from Live Router JS)
+### Step 4: Superadmin `adminpldt` Login Portal (`/PLDTadminLogin`)
+
+On PLDT ZTE F670L firmware, the superadmin account (`adminpldt`) authenticates via the `/PLDTadminLogin` portal rather than `/`:
+
+- **Automatic detection:** Users still enter the standard RFC1918 root gateway URL (`https://192.168.1.1`) and username `adminpldt` (matched case-insensitively).
+- **Portal priming & `Referer` header:** Before Step 1, `ZteF670lAdapter` primes `GET <gateway>/PLDTadminLogin` and attaches `Referer: <gateway>/PLDTadminLogin` on `GET login_entry`, `GET login_token`, `POST login_entry`, and the post-login shell fetch (`GET <gateway>/PLDTadminLogin`) used to extract `_sessionTOKEN` and `_sessionTmpToken`. Standard `admin` sessions keep the existing `/` path untouched.
+- **Unlocked superadmin views:** Authenticating as `adminpldt` grants access to superadmin-gated `menuView` tags such as `portForwarding` and Device Reboot (which return privilege denials on standard `admin` accounts).
+
+### Step 5: Clean Logout (Verified from Live Router JS)
 
 - **Request:** `POST https://192.168.1.1/?_type=loginData&_tag=logout_entry`
 - **Form Data:** `IF_LogOff=1`, `_sessionTOKEN=<current_session_token>`
@@ -56,45 +64,48 @@
 
 > **Important ZTE state-machine quirk:** ZTE's Lua web backend requires calling the owning `menuView` endpoint before its `menuData` endpoints return data (otherwise `menuData` returns `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`). Calling `menuView` also refreshes `_sessionTOKEN` for subsequent write `POST`s.
 
-| Purpose                        | Method       | Endpoint                                                                                             | Format | Owning `menuView` |
-| :----------------------------- | :----------- | :--------------------------------------------------------------------------------------------------- | :----- | :---------------- |
-| Prime Local Network Status     | `GET`        | `/?_type=menuView&_tag=localNetStatus&_=<ts>`                                                        | HTML   | —                 |
-| Wired LAN Connected Clients    | `GET`        | `/?_type=menuData&_tag=accessdev_landevs_lua.lua&_=<ts>`                                             | XML    | `localNetStatus`  |
-| Connected Wi-Fi Clients        | `GET`        | `/?_type=menuData&_tag=wlan_client_stat_lua.lua&_=<ts>`                                              | XML    | `localNetStatus`  |
-| Ethernet Port Link & Stats     | `GET`        | `/?_type=menuData&_tag=status_lan_info_lua.lua&_=<ts>`                                               | XML    | `localNetStatus`  |
-| WLAN Status Overview           | `GET`        | `/?_type=menuData&_tag=wlan_wlanstatus_lua.lua&_=<ts>`                                               | XML    | `localNetStatus`  |
-| Prime WAN / Internet Status    | `GET`        | `/?_type=menuView&_tag=ethWanStatus&_=<ts>`                                                          | HTML   | —                 |
-| WAN Uplink IP / DNS / Uptime   | `GET`        | `/?_type=menuData&_tag=wan_internetstatus_lua.lua&TypeUplink=2&pageType=1&_=<ts>`                    | XML    | `ethWanStatus`    |
-| Prime WLAN Basic / SSIDs       | `GET`        | `/?_type=menuView&_tag=wlanBasic&_=<ts>`                                                             | HTML   | —                 |
-| WLAN SSID & Password Config    | `GET`        | `/?_type=menuData&_tag=wlan_wlansssidconf_lua.lua&_=<ts>`                                            | XML    | `wlanBasic`       |
-| Update WLAN SSID / Password    | `POST`       | `/?_type=menuData&_tag=wlan_wlansssidconf_lua.lua`                                                   | XML    | `wlanBasic`       |
-| WLAN 2.4G / 5G Radio Power     | `GET`        | `/?_type=menuData&_tag=wlan_wlanbasiconoff_lua.lua&_=<ts>`                                           | XML    | `wlanBasic`       |
-| Toggle WLAN 2.4G / 5G Radio    | `POST`       | `/?_type=menuData&_tag=wlan_wlanbasiconoff_lua.lua`                                                  | XML    | `wlanBasic`       |
-| Prime WLAN MAC Filtering       | `GET`        | `/?_type=menuView&_tag=wlanAdvanced&_=<ts>`                                                          | HTML   | —                 |
-| Per-SSID MAC Filter Policies   | `GET`        | `/?_type=menuData&_tag=wlan_macfilteraclpolicy_lua.lua&_=<ts>`                                       | XML    | `wlanAdvanced`    |
-| Update Per-SSID MAC Policy     | `POST`       | `/?_type=menuData&_tag=wlan_macfilteraclpolicy_lua.lua`                                              | XML    | `wlanAdvanced`    |
-| Read WLAN MAC Filter Rules     | `GET`        | `/?_type=menuData&_tag=wlan_macfilterrule_lua.lua&_=<ts>`                                            | XML    | `wlanAdvanced`    |
-| Save / Delete WLAN MAC Rule    | `POST`       | `/?_type=menuData&_tag=wlan_macfilterrule_lua.lua`                                                   | XML    | `wlanAdvanced`    |
-| Prime Band Steering            | `GET`        | `/?_type=menuView&_tag=wifibandsteer&_=<ts>`                                                         | HTML   | —                 |
-| Read / Update Band Steering    | `GET`/`POST` | `/?_type=menuData&_tag=wlan_BandSteering_lua.lua`                                                    | XML    | `wifibandsteer`   |
-| Prime AP Isolation             | `GET`        | `/?_type=menuView&_tag=isolate&_=<ts>`                                                               | HTML   | —                 |
-| Read / Update Isolate All SSID | `GET`/`POST` | `/?_type=menuData&_tag=isolation_model.lua`                                                          | XML    | `isolate`         |
-| Prime WPS Settings             | `GET`        | `/?_type=menuView&_tag=wps&_=<ts>`                                                                   | HTML   | —                 |
-| Read / Update WPS Toggle       | `GET`/`POST` | `/?_type=menuData&_tag=wlan_wps_lua.lua`                                                             | XML    | `wps`             |
-| Prime Auto Channel Scan        | `GET`        | `/?_type=menuView&_tag=ChanelRefresh&_=<ts>`                                                         | HTML   | —                 |
-| Trigger Auto Channel Refresh   | `POST`       | `/?_type=menuData&_tag=wlan_chanel_refresh_lua.lua`                                                  | XML    | `ChanelRefresh`   |
-| Prime Surrounding Wi-Fi Scan   | `GET`        | `/?_type=menuView&_tag=wlanStaScanAP&_=<ts>`                                                         | HTML   | —                 |
-| Scan Nearby 2.4G / 5G Networks | `GET`        | `/?_type=menuData&_tag=wlan_sta_wlan_profile_lua.lua&APGetFrom=ScanAP\|ScanAP5g&_sessionTOKEN=<tok>` | XML    | `wlanStaScanAP`   |
-| Prime Parental Controls        | `GET`        | `/?_type=menuView&_tag=parentCtrl&_=<ts>`                                                            | HTML   | —                 |
-| Read Parental Control Rules    | `GET`        | `/?_type=menuData&_tag=firewall_parentctrl_lua.lua&_=<ts>`                                           | XML    | `parentCtrl`      |
-| Save / Delete Parental Rule    | `POST`       | `/?_type=menuData&_tag=firewall_parentctrl_lua.lua`                                                  | XML    | `parentCtrl`      |
-| Prime Admin Account Manager    | `GET`        | `/?_type=menuView&_tag=accountMgr&_=<ts>`                                                            | HTML   | —                 |
-| Read / Change Admin Password   | `GET`/`POST` | `/?_type=menuData&_tag=devauth_accountmgr_lua.lua`                                                   | XML    | `accountMgr`      |
-| Prime Router Status / Info     | `GET`        | `/?_type=menuView&_tag=statusMgr&_=<ts>`                                                             | HTML   | —                 |
-| Router Metadata & Uptime       | `GET`        | `/?_type=menuData&_tag=devmgr_statusmgr_lua.lua&_=<ts>`                                              | XML    | `statusMgr`       |
-| Prime Home Overview            | `GET`        | `/?_type=menuView&_tag=homePage&_=<ts>`                                                              | HTML   | —                 |
-| Wi-Fi Homepage Summary         | `GET`        | `/?_type=menuData&_tag=wlan_homepage_lua.lua&InstNum=5&_=<ts>`                                       | XML    | `homePage`        |
-| Router Time / SNTP Heartbeat   | `GET`        | `/?_type=hiddenData&_tag=sntp_data&_=<ts>`                                                           | XML    | any               |
+| Purpose                             | Method       | Endpoint                                                                                             | Format | Owning `menuView` |
+| :---------------------------------- | :----------- | :--------------------------------------------------------------------------------------------------- | :----- | :---------------- |
+| Prime Local Network Status          | `GET`        | `/?_type=menuView&_tag=localNetStatus&_=<ts>`                                                        | HTML   | —                 |
+| Wired LAN Connected Clients         | `GET`        | `/?_type=menuData&_tag=accessdev_landevs_lua.lua&_=<ts>`                                             | XML    | `localNetStatus`  |
+| Connected Wi-Fi Clients             | `GET`        | `/?_type=menuData&_tag=wlan_client_stat_lua.lua&_=<ts>`                                              | XML    | `localNetStatus`  |
+| Ethernet Port Link & Stats          | `GET`        | `/?_type=menuData&_tag=status_lan_info_lua.lua&_=<ts>`                                               | XML    | `localNetStatus`  |
+| WLAN Status Overview                | `GET`        | `/?_type=menuData&_tag=wlan_wlanstatus_lua.lua&_=<ts>`                                               | XML    | `localNetStatus`  |
+| Prime WAN / Internet Status         | `GET`        | `/?_type=menuView&_tag=ethWanStatus&_=<ts>`                                                          | HTML   | —                 |
+| WAN Uplink IP / DNS / Uptime        | `GET`        | `/?_type=menuData&_tag=wan_internetstatus_lua.lua&TypeUplink=2&pageType=1&_=<ts>`                    | XML    | `ethWanStatus`    |
+| Prime WLAN Basic / SSIDs            | `GET`        | `/?_type=menuView&_tag=wlanBasic&_=<ts>`                                                             | HTML   | —                 |
+| WLAN SSID & Password Config         | `GET`        | `/?_type=menuData&_tag=wlan_wlansssidconf_lua.lua&_=<ts>`                                            | XML    | `wlanBasic`       |
+| Update WLAN SSID / Password         | `POST`       | `/?_type=menuData&_tag=wlan_wlansssidconf_lua.lua`                                                   | XML    | `wlanBasic`       |
+| WLAN 2.4G / 5G Radio Power          | `GET`        | `/?_type=menuData&_tag=wlan_wlanbasiconoff_lua.lua&_=<ts>`                                           | XML    | `wlanBasic`       |
+| Toggle WLAN 2.4G / 5G Radio         | `POST`       | `/?_type=menuData&_tag=wlan_wlanbasiconoff_lua.lua`                                                  | XML    | `wlanBasic`       |
+| Prime WLAN MAC Filtering            | `GET`        | `/?_type=menuView&_tag=wlanAdvanced&_=<ts>`                                                          | HTML   | —                 |
+| Per-SSID MAC Filter Policies        | `GET`        | `/?_type=menuData&_tag=wlan_macfilteraclpolicy_lua.lua&_=<ts>`                                       | XML    | `wlanAdvanced`    |
+| Update Per-SSID MAC Policy          | `POST`       | `/?_type=menuData&_tag=wlan_macfilteraclpolicy_lua.lua`                                              | XML    | `wlanAdvanced`    |
+| Read WLAN MAC Filter Rules          | `GET`        | `/?_type=menuData&_tag=wlan_macfilterrule_lua.lua&_=<ts>`                                            | XML    | `wlanAdvanced`    |
+| Save / Delete WLAN MAC Rule         | `POST`       | `/?_type=menuData&_tag=wlan_macfilterrule_lua.lua`                                                   | XML    | `wlanAdvanced`    |
+| Prime Band Steering                 | `GET`        | `/?_type=menuView&_tag=wifibandsteer&_=<ts>`                                                         | HTML   | —                 |
+| Read / Update Band Steering         | `GET`/`POST` | `/?_type=menuData&_tag=wlan_BandSteering_lua.lua`                                                    | XML    | `wifibandsteer`   |
+| Prime AP Isolation                  | `GET`        | `/?_type=menuView&_tag=isolate&_=<ts>`                                                               | HTML   | —                 |
+| Read / Update Isolate All SSID      | `GET`/`POST` | `/?_type=menuData&_tag=isolation_model.lua`                                                          | XML    | `isolate`         |
+| Prime WPS Settings                  | `GET`        | `/?_type=menuView&_tag=wps&_=<ts>`                                                                   | HTML   | —                 |
+| Read / Update WPS Toggle            | `GET`/`POST` | `/?_type=menuData&_tag=wlan_wps_lua.lua`                                                             | XML    | `wps`             |
+| Prime Auto Channel Scan             | `GET`        | `/?_type=menuView&_tag=ChanelRefresh&_=<ts>`                                                         | HTML   | —                 |
+| Trigger Auto Channel Refresh        | `POST`       | `/?_type=menuData&_tag=wlan_chanel_refresh_lua.lua`                                                  | XML    | `ChanelRefresh`   |
+| Prime Surrounding Wi-Fi Scan        | `GET`        | `/?_type=menuView&_tag=wlanStaScanAP&_=<ts>`                                                         | HTML   | —                 |
+| Scan Nearby 2.4G / 5G Networks      | `GET`        | `/?_type=menuData&_tag=wlan_sta_wlan_profile_lua.lua&APGetFrom=ScanAP\|ScanAP5g&_sessionTOKEN=<tok>` | XML    | `wlanStaScanAP`   |
+| Prime Parental Controls             | `GET`        | `/?_type=menuView&_tag=parentCtrl&_=<ts>`                                                            | HTML   | —                 |
+| Read Parental Control Rules         | `GET`        | `/?_type=menuData&_tag=firewall_parentctrl_lua.lua&_=<ts>`                                           | XML    | `parentCtrl`      |
+| Save / Delete Parental Rule         | `POST`       | `/?_type=menuData&_tag=firewall_parentctrl_lua.lua`                                                  | XML    | `parentCtrl`      |
+| Prime Port Forwarding (`adminpldt`) | `GET`        | `/?_type=menuView&_tag=portForwarding&Menu3Location=0&_=<ts>`                                        | HTML   | —                 |
+| Read Port Forwarding Rules          | `GET`        | `/?_type=menuData&_tag=firewall_portforwarding_lua.lua&_=<ts>`                                       | XML    | `portForwarding`  |
+| Save / Delete Port Forwarding       | `POST`       | `/?_type=menuData&_tag=firewall_portforwarding_lua.lua`                                              | XML    | `portForwarding`  |
+| Prime Admin Account Manager         | `GET`        | `/?_type=menuView&_tag=accountMgr&_=<ts>`                                                            | HTML   | —                 |
+| Read / Change Admin Password        | `GET`/`POST` | `/?_type=menuData&_tag=devauth_accountmgr_lua.lua`                                                   | XML    | `accountMgr`      |
+| Prime Router Status / Info          | `GET`        | `/?_type=menuView&_tag=statusMgr&_=<ts>`                                                             | HTML   | —                 |
+| Router Metadata & Uptime            | `GET`        | `/?_type=menuData&_tag=devmgr_statusmgr_lua.lua&_=<ts>`                                              | XML    | `statusMgr`       |
+| Prime Home Overview                 | `GET`        | `/?_type=menuView&_tag=homePage&_=<ts>`                                                              | HTML   | —                 |
+| Wi-Fi Homepage Summary              | `GET`        | `/?_type=menuData&_tag=wlan_homepage_lua.lua&InstNum=5&_=<ts>`                                       | XML    | `homePage`        |
+| Router Time / SNTP Heartbeat        | `GET`        | `/?_type=hiddenData&_tag=sntp_data&_=<ts>`                                                           | XML    | any               |
 
 > **Note the firmware spellings:** `wlan_wlansssidconf_lua.lua` intentionally has **three `s`s** in `wlansssidconf`, and `ChanelRefresh` / `wlan_chanel_refresh_lua.lua` intentionally uses a **single `n`** on ZTE F670L firmware.
 
@@ -157,12 +168,23 @@ Live PLDT ZTE F670L firmware (`commConf`: `getEncode: true`, `setEncode: true`, 
      - `FilterMode` (`NotAllowed` | `BlackList` | `WhiteList`)
    - **Save `POST` (`IF_ACTION=Apply`):** `_InstID` (`-1` for new rule, or existing `_InstID`), `Enable`, `Name`, `ChildId`, `Week`, `StartHour`, `StartMin`, `EndHour`, `EndMin`, `FilterMode=NotAllowed`, `_sessionTOKEN` + `Check` header.
    - **Delete `POST` (`IF_ACTION=Delete`):** `_InstID=<id>`, `_sessionTOKEN` + `Check` header.
-9. **Admin Account Password Change (`accountMgr` -> `devauth_accountmgr_lua.lua`):**
-   - Reads `<OBJ_USERINFO_ID>` with `<encode>Password,NewPassword</encode>`. Write `POST` (`IF_ACTION=Apply`) sends `_InstID`, `Right`, `Enable`, `Username`, `Password`, `NewPassword`, `Keyword`, plus RSA-2048 `encode` key encrypting BOTH `Password` and `NewPassword` via `setEncode` AES-256-CBC + `Check` integrity header.
-10. **Router Status (`devmgr_statusmgr_lua.lua`):**
+9. **Port Forwarding (`portForwarding` -> `firewall_portforwarding_lua.lua`, `adminpldt` superadmin only):**
+   - **Account Visibility:** Priming `/?_type=menuView&_tag=portForwarding&Menu3Location=0` succeeds on superadmin `adminpldt` sessions (`Referer: <gateway>/PLDTadminLogin`) and is denied on standard PLDT `admin` accounts (mapped cleanly to `RouterError::UnsupportedPrivilege`).
+   - **Read (`<OBJ_FWPM_ID><Instance>`):**
+     - `_InstID` (e.g. `IGD.FWPM1`), `Alias` (rule name, `1..64` UTF-8 bytes), `Description` (fallback name if `Alias` is blank), `Enable` (`1`/`0`), `Protocol` (`TCP` | `UDP` | `BOTH`)
+     - `InternalClient` (RFC1918 LAN IPv4, e.g. `192.168.1.50`)
+     - `ExternalPort`, `ExternalPortEndRange`, `InternalPort`, `InternalPortEndRange` (`1..65535`, `start <= end`)
+     - `RemoteHost`, `RemoteHostEndRange` (optional remote IPv4 bounds, default `0.0.0.0`)
+     - `AllInterface` (`1`/`0`) and `Interface` (WAN interface ID when `AllInterface=0`, preserved on edit/delete)
+     - Empty rule table returns `<OBJ_FWPM_ID></OBJ_FWPM_ID>` cleanly.
+   - **Save `POST` (`IF_ACTION=Apply`):** Sends exact firmware field order (`IF_ACTION`, `Enable`, `_InstID` (`-1` for new or existing ID), `RemoteHost`, `RemoteHostEndRange`, `AllInterface`, optional `Interface`, `Alias`, `Description`, `Protocol`, `InternalClient`, `ExternalPort`, `ExternalPortEndRange`, `InternalPort`, `InternalPortEndRange`, `Btn_cancel_PortForwarding`, `Btn_apply_PortForwarding`, `_sessionTOKEN`) with `Check` integrity header.
+   - **Delete `POST` (`IF_ACTION=Delete`):** Sends `_InstID=<id>` with the preserved rule fields, `_sessionTOKEN`, and `Check` integrity header.
+10. **Admin Account Password Change (`accountMgr` -> `devauth_accountmgr_lua.lua`):**
+    - Reads `<OBJ_USERINFO_ID>` with `<encode>Password,NewPassword</encode>`. Write `POST` (`IF_ACTION=Apply`) sends `_InstID`, `Right`, `Enable`, `Username`, `Password`, `NewPassword`, `Keyword`, plus RSA-2048 `encode` key encrypting BOTH `Password` and `NewPassword` via `setEncode` AES-256-CBC + `Check` integrity header.
+11. **Router Status (`devmgr_statusmgr_lua.lua`):**
     - Exposes `ModelName`, `HardwareVer`, `SoftwareVer`, `SoftwareVerExtent`, `BootVer`, `VerDate`, `CpuUsage`, `MemUsage`, `PoweronTime`.
-11. **Router Reboot Privilege Note:**
-    - Standard PLDT `admin` accounts (`curRight = "4"`) only expose `statusMgr` and `accountMgr` under _Management & Diagnosis_—PLDT hides the Device Reboot view on standard `admin` accounts (available on superadmin `adminpldt`). ZedDeck keeps `reboot()` in `RouterAdapter` and surfaces a clear privilege error if the router rejects reboot on a standard account.
+12. **Router Reboot & Port Forwarding Privilege Note:**
+    - Standard PLDT `admin` accounts (`curRight = "4"`) hide superadmin menus including `portForwarding` and Device Reboot (both available when signing in as superadmin `adminpldt` via `/PLDTadminLogin`). ZedDeck keeps both in `RouterAdapter` and surfaces a calm privilege notice if the router rejects them on a standard account.
 
 ---
 
@@ -171,7 +193,7 @@ Live PLDT ZTE F670L firmware (`commConf`: `getEncode: true`, `setEncode: true`, 
 - **Single Concurrent Admin Session:** If the user is already logged in on a browser tab, ZTE F670L may reject a second login with a `loginErrMsg` / `lockingTime` / `promptMsg` JSON response. ZedDeck detects this and shows a clear, actionable message.
 - **Short Idle Timeout:** Sessions expire quickly (~5 min) and return `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`. ZedDeck transparently re-authenticates once and retries.
 - **Fresh `_sessionTOKEN` & `Check` Header per Write:** ZTE rotates `_sessionTOKEN` after POSTs or view transitions—always extract the latest `_sessionTOKEN` from the most recent `menuView` / XML response and compute the `Check` integrity header before issuing a write `POST`.
-- **Fixture-Driven Unit Tests:** 16 strictly anonymized XML fixtures (`account_mgr.xml`, `lan_devices.xml`, `lan_port_status.xml`, `login_token.xml`, `parent_control.xml`, `router_status.xml`, `session_timeout.xml`, `wan_internet_status.xml`, `wlan_band_steering.xml`, `wlan_basic_onoff.xml`, `wlan_clients.xml`, `wlan_mac_filter_policy.xml`, `wlan_mac_filter_rules.xml`, `wlan_scan_ap.xml`, `wlan_ssid_conf.xml`, `wlan_wps.xml`) live under `src-tauri/src/adapters/zte_f670l/fixtures/` and are unit-tested via `cargo test`.
+- **Fixture-Driven Unit Tests:** 17 strictly anonymized XML fixtures (`account_mgr.xml`, `lan_devices.xml`, `lan_port_status.xml`, `login_token.xml`, `parent_control.xml`, `port_forwarding.xml`, `router_status.xml`, `session_timeout.xml`, `wan_internet_status.xml`, `wlan_band_steering.xml`, `wlan_basic_onoff.xml`, `wlan_clients.xml`, `wlan_mac_filter_policy.xml`, `wlan_mac_filter_rules.xml`, `wlan_scan_ap.xml`, `wlan_ssid_conf.xml`, `wlan_wps.xml`) live under `src-tauri/src/adapters/zte_f670l/fixtures/` and are unit-tested via `cargo test`.
 
 ---
 
@@ -208,7 +230,7 @@ Before pasting a capture into an issue/PR or saving an XML fixture in `src-tauri
 | :---------------------------------------------------- | :--------- | :---------------------------------------- | :------------------------ | :-------------------------------------------------------------------------------------------------------------------- |
 | **DHCP Static Leases / LAN IP Reservations (+ Pool)** | Read/Write | Local Network -> LAN -> DHCP Server       | `admin` vs `adminpldt`    | `menuView` tag, DHCP pool/subnet/lease/DNS `GET` XML, static lease list `GET` XML, Add/Edit/Delete `POST` Form Data   |
 | **Optical / PON Fiber Signal Telemetry**              | Read-only  | Internet / Status -> PON Information      | `admin` vs `adminpldt`    | `menuView` tag + `menuData` `GET` XML for Rx/Tx optical power (dBm), ONT temperature, supply voltage, bias current    |
-| **Port Forwarding (Virtual Server) & UPnP Status**    | Read/Write | Internet -> Security / Port Forwarding    | `admin` vs `adminpldt`    | Port-mapping rules `GET`/`POST` (`Apply`/`Delete`), protocol/port fields, and UPnP enable/active-mappings XML         |
+| **UPnP Status & Active Mappings**                     | Read-only  | Internet / Application -> UPnP            | `admin` vs `adminpldt`    | UPnP enable status and active router-managed mappings `GET` XML (manual Port Forwarding shipped in v1.0)              |
 | **DMZ Host & Firewall Security Level / Anti-DoS**     | Read/Write | Internet -> Security -> Firewall / DMZ    | `admin` vs `adminpldt`    | DMZ enable + LAN host IP `GET`/`POST`, firewall level (`Low`/`Medium`/`High`) and Anti-DoS `GET`/`POST` payloads      |
 | **Manual Wi-Fi Channel, Width (20/40/80) & TX Power** | Read/Write | Local Network -> WLAN -> WLAN Advanced    | `admin` vs `adminpldt`    | Per-radio (`2.4G`/`5G`) channel, channel width (`20`/`40`/`80` MHz), and TX power `GET`/`POST` XML & valid enum codes |
 | **URL Filtering / Website Blocking**                  | Read/Write | Internet -> Security -> Filter / URL      | `admin` vs `adminpldt`    | Filter mode (blacklist/whitelist) + URL rule list `GET` XML and Save/Delete `POST` payloads                           |

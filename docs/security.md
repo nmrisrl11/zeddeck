@@ -24,7 +24,7 @@ Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certi
 
 1. **Strict Private-IP Validation (`src-tauri/src/security.rs`):**
    - Before allowing `danger_accept_invalid_certs(true)` on a `reqwest::Client`, `validate_gateway_url` parses the user-provided gateway URL and verifies the host is an **RFC1918 private IPv4 address** (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`) or `127.0.0.1` (for local mock testing).
-   - Rejects public IPs, external domains, IPv6 hosts, embedded URL credentials, non-root paths/queries/fragments, and non-HTTP(S) schemes (`file://`, `ftp://`, etc.).
+   - Rejects public IPs, external domains, IPv6 hosts, embedded URL credentials, non-root paths/queries/fragments, and non-HTTP(S) schemes (`file://`, `ftp://`, etc.). Users signing in as superadmin `adminpldt` still enter the root gateway URL (`https://192.168.1.1`); `ZteF670lAdapter` handles the internal `/PLDTadminLogin` path and `Referer` header strictly against the validated RFC1918 origin.
    - `build_lan_http_client()` unconditionally re-validates the gateway URL so no caller can bypass RFC1918 scoping.
 2. **Proxy Bypass Guardrail (`.no_proxy()`):**
    - `build_lan_http_client()` explicitly configures `.no_proxy()` on `reqwest::ClientBuilder` so system or environment `HTTP_PROXY` / `HTTPS_PROXY` settings can never intercept or route local router credentials, cookies, or session tokens off-LAN.
@@ -67,11 +67,12 @@ Changing router settings can temporarily disconnect or lock out the user's own d
    - Per-SSID `maxClients`: validated to `1..=64` when provided.
    - Wi-Fi Radio Sleep Schedule (`set_wifi_radio_schedule`): valid 24-hour `HH:MM` times (`validate_time_hhmm`), overnight windows supported, identical start/end rejected when enabled.
    - Band Steering tuning (`update_band_steering_config`): `rssiLimit24g` and `rssiLimit5g` validated to `-95..=-30` dBm (`validate_rssi_limit`).
-2. **Client + Rust Validation for Access Control (WLAN MAC Filter & Scheduled Blocking):**
+2. **Client + Rust Validation for Access Control (WLAN MAC Filter, Scheduled Blocking & Port Forwarding):**
    - **MAC address (`formatMacAddressInput` + `validate_mac_address` / `validateMacAddress`):** Auto-formats typed/pasted hex into uppercase colon-separated `AA:BB:CC:DD:EE:FF` (`maxLength={17}`, `N/12 hex` counter), strips non-hex characters, and rejects malformed, incomplete, all-zero (`00:00:00:00:00:00`), or broadcast (`FF:FF:FF:FF:FF:FF`) addresses.
    - **Scheduled rule payload (`validate_parental_control_payload` / `validateParentalControlPayload`):** Rule name `1–32` UTF-8 bytes (control-character stripped, `N/32B` counter), `daysMask` `1..=127` (7-bit Sun–Sat bitmask), valid 24-hour `HH:MM` clock bounds with `startTime < endTime`.
    - **WLAN MAC filter rule (`validate_wlan_mac_filter_rule_payload`):** Non-empty SSID ID, valid rule name (`1–32` UTF-8 bytes), normalized non-broadcast MAC.
-   - **Rule deletion (`delete_parental_control` / `delete_wlan_mac_filter_rule`):** Rejects blank, control-character, or sentinel rule IDs.
+   - **Port forwarding rule (`validate_port_forwarding_payload` / `validatePortForwardingPayload`):** Rule name `1–64` UTF-8 bytes (no control characters); `internalClient` strictly validated as a private RFC1918 LAN IPv4 address (explicitly rejecting loopback `127.0.0.0/8`, `0.0.0.0`, multicast/broadcast, and public IPs); external and internal port bounds `1..=65535` with `start <= end`; optional `remoteHostStart`/`remoteHostEnd` validated as IPv4 (defaulting to `0.0.0.0`); overlapping external port/protocol conflicts surfaced inline; quiet CGNAT (`100.64.0.0/10`) WAN caution displayed when applicable.
+   - **Rule deletion (`delete_parental_control` / `delete_wlan_mac_filter_rule` / `delete_port_forwarding_rule`):** Rejects blank, control-character, or sentinel rule IDs (`validate_port_forwarding_rule_id`).
 3. **Client + Rust Validation for Admin Password, Login, Profiles & Local Nicknames:**
    - **Admin password (`change_admin_password`):** Enforces `8–63` printable ASCII (`maxLength={63}`), ZTE complexity (`>= 15` chars or `>= 3` character classes), confirmation match, and new != current; encrypts both fields using verified firmware AES-256-CBC + RSA-2048 encoding, updates the active in-memory session, and syncs the OS keychain when credentials are saved.
    - **Connect manual form, profiles & device nicknames:** Normalizes bare private RFC1918 / `127.0.0.1` IPs on blur (`192.168.1.1` → `https://192.168.1.1`, `maxLength={64}`), validates usernames (`1–64` chars, no control chars), validates profile names (`1–40` chars, trimmed, no control chars), and caps local device nicknames at `32` chars (`MAX_DEVICE_NICKNAME_LENGTH`) with control-character stripping.
