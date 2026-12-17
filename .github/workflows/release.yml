@@ -287,10 +287,8 @@ jobs:
     permissions:
       contents: write
     env:
-      WORK_DIR: ${{ runner.temp }}/zeddeck-release
       RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
       TAG_NAME: ${{ needs.create-release.outputs.tag_name }}
-      GITHUB_REPOSITORY: ${{ github.repository }}
     steps:
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -310,7 +308,7 @@ jobs:
           const releaseId = process.env.RELEASE_ID;
           const tagName = process.env.TAG_NAME;
           const repoSlug = process.env.GITHUB_REPOSITORY;
-          const workDir = process.env.WORK_DIR;
+          const workDir = path.join(process.env.RUNNER_TEMP || "/tmp", "zeddeck-release");
 
           if (!token || !releaseId || !repoSlug || !workDir) {
             throw new Error("Missing required environment variables for SHA256SUMS generation.");
@@ -424,7 +422,7 @@ jobs:
           const fs = require("node:fs");
           const path = require("node:path");
 
-          const workDir = process.env.WORK_DIR;
+          const workDir = path.join(process.env.RUNNER_TEMP || "/tmp", "zeddeck-release");
           const apiKey = (process.env.VIRUSTOTAL_API_KEY || "").trim();
           const manifestPath = path.join(workDir, "manifest.json");
           const resultsPath = path.join(workDir, "vt-results.json");
@@ -578,7 +576,7 @@ jobs:
           const token = process.env.GITHUB_TOKEN;
           const releaseId = process.env.RELEASE_ID;
           const repoSlug = process.env.GITHUB_REPOSITORY;
-          const workDir = process.env.WORK_DIR;
+          const workDir = path.join(process.env.RUNNER_TEMP || "/tmp", "zeddeck-release");
           const summaryPath = process.env.GITHUB_STEP_SUMMARY;
 
           const manifest = JSON.parse(
@@ -715,4 +713,4 @@ jobs:
 
       - name: Clean up temporary release workspace
         if: always()
-        run: rm -rf "$WORK_DIR"
+        run: rm -rf "${RUNNER_TEMP:-/tmp}/zeddeck-release"
