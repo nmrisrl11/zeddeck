@@ -1,0 +1,163 @@
+import { useId } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import type { DiagnosticPresetId, UpdaterPresetId } from "@/dev/scenarios";
+import { applyDiagnosticPreset, applyUpdaterPreset } from "@/dev/sim-actions";
+import { SimSection } from "@/dev/sim-section";
+import { ALLOWED_POLLING_INTERVALS_MS } from "@/lib/device-events";
+import { useRouterStore } from "@/stores/router-store";
+
+const UPDATER_ITEMS: readonly { id: UpdaterPresetId; label: string }[] = [
+	{ id: "unconfigured", label: "Unconfigured" },
+	{ id: "upToDate", label: "Up to Date" },
+	{ id: "available", label: "Available (v1.1.0)" },
+	{ id: "checking", label: "Checking…" },
+	{ id: "error", label: "Update Error" },
+];
+
+const DIAGNOSTIC_ITEMS: readonly { id: DiagnosticPresetId; label: string }[] = [
+	{ id: "gatewayLatency", label: "Gateway Latency (1.4 ms)" },
+	{ id: "pingOk", label: "Ping OK" },
+	{ id: "pingLoss", label: "Ping Packet Loss" },
+	{ id: "dnsLookup", label: "DNS Lookup" },
+	{ id: "traceroute", label: "Traceroute (8 hops)" },
+	{ id: "rateLimited", label: "Rate-Limited Error" },
+	{ id: "running", label: "Running…" },
+	{ id: "clear", label: "Clear" },
+];
+
+export function SimSystemTab() {
+	const autostartEnabled = useRouterStore((state) => state.autostartEnabled);
+	const wanAlertsEnabled = useRouterStore((state) => state.wanAlertsEnabled);
+	const unknownDeviceAlerts = useRouterStore((state) => state.unknownDeviceAlerts);
+	const autoCheckUpdates = useRouterStore((state) => state.autoCheckUpdates);
+	const pollingIntervalMs = useRouterStore((state) => state.pollingIntervalMs);
+	const baseId = useId();
+
+	function handleCyclePolling(): void {
+		const idx = ALLOWED_POLLING_INTERVALS_MS.indexOf(pollingIntervalMs);
+		const next = ALLOWED_POLLING_INTERVALS_MS[(idx + 1) % ALLOWED_POLLING_INTERVALS_MS.length];
+		useRouterStore.getState().setPollingIntervalMs(next);
+	}
+
+	return (
+		<div className="space-y-3">
+			<SimSection title="App Updater States">
+				<div className="flex flex-wrap gap-1.5">
+					{UPDATER_ITEMS.map((item) => (
+						<Button
+							key={item.id}
+							type="button"
+							size="xs"
+							variant={item.id === "available" ? "default" : "outline"}
+							onClick={() => applyUpdaterPreset(item.id)}
+						>
+							{item.label}
+						</Button>
+					))}
+				</div>
+			</SimSection>
+
+			<SimSection title="Diagnostics Result Presets">
+				<div className="flex flex-wrap gap-1.5">
+					{DIAGNOSTIC_ITEMS.map((item) => (
+						<Button
+							key={item.id}
+							type="button"
+							size="xs"
+							variant={item.id === "clear" ? "secondary" : "outline"}
+							onClick={() => applyDiagnosticPreset(item.id)}
+						>
+							{item.label}
+						</Button>
+					))}
+				</div>
+			</SimSection>
+
+			<SimSection title="Preferences Quick Overrides">
+				<div className="space-y-2">
+					<div className="flex items-center justify-between gap-2">
+						<label htmlFor={`${baseId}-autostart`} className="font-mono text-xs text-foreground">
+							autostartEnabled
+						</label>
+						<Switch
+							id={`${baseId}-autostart`}
+							size="sm"
+							checked={autostartEnabled}
+							onCheckedChange={(checked) => useRouterStore.setState({ autostartEnabled: checked })}
+						/>
+					</div>
+
+					<div className="flex items-center justify-between gap-2">
+						<label htmlFor={`${baseId}-wan`} className="font-mono text-xs text-foreground">
+							wanAlertsEnabled
+						</label>
+						<Switch
+							id={`${baseId}-wan`}
+							size="sm"
+							checked={wanAlertsEnabled}
+							onCheckedChange={(checked) => {
+								void useRouterStore.getState().setWanAlertsEnabled(checked);
+							}}
+						/>
+					</div>
+
+					<div className="flex items-center justify-between gap-2">
+						<label htmlFor={`${baseId}-unknown`} className="font-mono text-xs text-foreground">
+							unknownDeviceAlerts
+						</label>
+						<Switch
+							id={`${baseId}-unknown`}
+							size="sm"
+							checked={unknownDeviceAlerts}
+							onCheckedChange={(checked) => {
+								void useRouterStore.getState().setUnknownDeviceAlerts(checked);
+							}}
+						/>
+					</div>
+
+					<div className="flex items-center justify-between gap-2">
+						<label htmlFor={`${baseId}-updates`} className="font-mono text-xs text-foreground">
+							autoCheckUpdates
+						</label>
+						<Switch
+							id={`${baseId}-updates`}
+							size="sm"
+							checked={autoCheckUpdates}
+							onCheckedChange={(checked) => useRouterStore.getState().setAutoCheckUpdates(checked)}
+						/>
+					</div>
+
+					<div className="flex items-center justify-between gap-2 pt-1">
+						<span className="font-mono text-xs text-muted-foreground">pollingIntervalMs</span>
+						<div className="flex items-center gap-1">
+							{ALLOWED_POLLING_INTERVALS_MS.map((ms) => (
+								<Button
+									key={ms}
+									type="button"
+									size="xs"
+									variant={pollingIntervalMs === ms ? "default" : "outline"}
+									onClick={() => useRouterStore.getState().setPollingIntervalMs(ms)}
+									className="font-mono text-[11px] tabular-nums"
+								>
+									{Math.round(ms / 1000)}s
+								</Button>
+							))}
+							<Button
+								type="button"
+								size="xs"
+								variant="ghost"
+								onClick={handleCyclePolling}
+								aria-label="Cycle polling interval"
+								className="font-mono text-[11px]"
+							>
+								Next
+							</Button>
+						</div>
+					</div>
+				</div>
+			</SimSection>
+		</div>
+	);
+}
