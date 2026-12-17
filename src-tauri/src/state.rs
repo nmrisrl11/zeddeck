@@ -74,8 +74,10 @@ impl SavedProfilesStore {
     /// Returns the currently active profile, falling back to the first profile if
     /// `active_profile_id` is unset or no longer matches an entry.
     pub fn active_profile(&self) -> Option<&SavedRouterProfile> {
-        if let Some(active_id) = self.active_profile_id.as_deref()
-            && let Some(found) = self.find_by_id(active_id)
+        if let Some(found) = self
+            .active_profile_id
+            .as_deref()
+            .and_then(|active_id| self.find_by_id(active_id))
         {
             return Some(found);
         }
@@ -240,15 +242,11 @@ fn generate_profile_id(gateway_url: &str, username: &str) -> String {
 
 /// Derives a friendly default profile name (within 1..=40 chars) from a gateway URL.
 pub fn default_profile_name(gateway_url: &str) -> String {
-    if let Ok(url) = url::Url::parse(gateway_url)
-        && let Some(host) = url.host_str()
-    {
-        let label = format!("Router ({host})");
-        if label.chars().count() <= 40 {
-            return label;
-        }
-    }
-    "Primary Router".into()
+    url::Url::parse(gateway_url)
+        .ok()
+        .and_then(|url| url.host_str().map(|host| format!("Router ({host})")))
+        .filter(|label| label.chars().count() <= 40)
+        .unwrap_or_else(|| "Primary Router".into())
 }
 
 fn validate_profile_username(username: &str) -> Result<String, RouterError> {
@@ -329,9 +327,7 @@ fn delete_profile_at(path: &Path) -> Result<(), RouterError> {
 ///
 /// Security invariant: `SavedProfilesStore` contains zero password or token fields.
 fn write_profiles_store_to(path: &Path, store: &SavedProfilesStore) -> Result<(), RouterError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|_| {
             RouterError::KeychainError("Failed to prepare local profile directory.".into())
         })?;
@@ -354,11 +350,11 @@ fn load_saved_profiles_from_dir(config_dir: &Path) -> Result<SavedProfilesStore,
             let mut store: SavedProfilesStore = serde_json::from_str(&contents).map_err(|_| {
                 RouterError::ParseError("Saved router profiles file is malformed.".into())
             })?;
-            if let Some(active_id) = store.active_profile_id.as_deref()
-                && store.find_by_id(active_id).is_none()
-            {
-                store.active_profile_id = store.profiles.first().map(|p| p.id.clone());
-            } else if store.active_profile_id.is_none() && !store.profiles.is_empty() {
+            let active_missing = store
+                .active_profile_id
+                .as_deref()
+                .is_some_and(|active_id| store.find_by_id(active_id).is_none());
+            if active_missing || (store.active_profile_id.is_none() && !store.profiles.is_empty()) {
                 store.active_profile_id = store.profiles.first().map(|p| p.id.clone());
             }
             return Ok(store);
@@ -701,9 +697,7 @@ mod tests {
     }
 
     fn write_profile_to(path: &Path, profile: &SavedProfile) -> Result<(), RouterError> {
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent).map_err(|_| {
                 RouterError::KeychainError("Failed to prepare local profile directory.".into())
             })?;

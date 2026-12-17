@@ -430,6 +430,291 @@ pub struct NetworkTelemetry {
     pub lan_ports: Vec<LanPortStatus>,
 }
 
+/// Read-only Fiber / GPON optical transceiver telemetry (`optical_info_lua.lua`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PonOpticalInfo {
+    pub rx_power_dbm: Option<f64>,
+    pub tx_power_dbm: Option<f64>,
+    pub temperature_c: Option<f64>,
+    pub voltage_mv: Option<f64>,
+    pub bias_current_ma: Option<f64>,
+    pub los_active: bool,
+    pub onu_id: Option<u32>,
+    pub reg_status_code: Option<u8>,
+    pub pon_uptime_seconds: Option<u64>,
+}
+
+/// LAN IPv4 DHCP server pool and DNS summary (`OBJ_Br0AndDhcpsHosCfg_ID`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DhcpPoolConfig {
+    pub enabled: bool,
+    pub router_ip: String,
+    pub subnet_mask: String,
+    pub min_address: String,
+    pub max_address: String,
+    pub lease_time_seconds: u64,
+    #[serde(rename = "dnsServer1")]
+    pub dns_server_1: String,
+    #[serde(rename = "dnsServer2")]
+    pub dns_server_2: String,
+    pub dns_server_source: String,
+}
+
+/// Static DHCP IP reservation entry (`OBJ_DHCPBIND_ID`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DhcpStaticLease {
+    pub id: String,
+    pub name: String,
+    pub mac_address: String,
+    pub ip_address: String,
+}
+
+/// Payload to create (`id: None`) or update (`id: Some(...)`) a static DHCP IP reservation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DhcpStaticLeasePayload {
+    pub id: Option<String>,
+    pub name: String,
+    pub mac_address: String,
+    pub ip_address: String,
+}
+
+/// Combined DHCP server pool summary and static IP reservations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DhcpState {
+    pub pool: DhcpPoolConfig,
+    pub static_leases: Vec<DhcpStaticLease>,
+}
+
+/// Per-band Wi-Fi RF channel, channel width, and transmit power configuration (`OBJ_WLANSETTING_ID`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiRadioRfConfig {
+    pub id: String,
+    pub band: WifiBand,
+    pub auto_channel: bool,
+    pub auto_channel_skip_dfs: bool,
+    pub channel: String,
+    pub available_channels: Vec<String>,
+    pub bandwidth: String,
+    pub tx_power_percent: u8,
+    pub standard: String,
+}
+
+/// Payload to update a Wi-Fi radio's channel, width, and transmit power settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiRadioRfPayload {
+    pub id: String,
+    pub auto_channel: bool,
+    pub auto_channel_skip_dfs: bool,
+    pub channel: String,
+    pub bandwidth: String,
+    pub tx_power_percent: u8,
+}
+
+/// Firewall security policy level (`OBJ_FWLEVEL_ID` -> `Level`: `Low` / `Middle` / `High`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FirewallLevel {
+    Low,
+    #[default]
+    Medium,
+    High,
+}
+
+/// IPv4 DMZ host configuration (`OBJ_FWDMZ_ID`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DmzConfig {
+    pub enabled: bool,
+    pub internal_client: String,
+    pub wan_interface: String,
+}
+
+/// Payload to update the router's IPv4 DMZ host setting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DmzPayload {
+    pub enabled: bool,
+    pub internal_client: String,
+}
+
+/// Combined firewall level and Anti-DoS protection settings (`OBJ_FWLEVEL_ID` + `OBJ_FWDOS_ID`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirewallConfig {
+    pub enabled: bool,
+    pub level: FirewallLevel,
+    pub dos_enabled: bool,
+    pub dos_threshold: u32,
+}
+
+/// Payload to update the router's firewall level and Anti-DoS protection settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirewallConfigPayload {
+    pub enabled: bool,
+    pub level: FirewallLevel,
+    pub dos_enabled: bool,
+    pub dos_threshold: u32,
+}
+
+/// UPnP IGD service configuration (`OBJ_UPNPCONFIG_ID`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpnpConfig {
+    pub enabled: bool,
+    pub advertisement_period_minutes: u32,
+    pub ttl: u32,
+}
+
+/// Payload to update the router's UPnP IGD service configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpnpConfigPayload {
+    pub enabled: bool,
+    pub advertisement_period_minutes: u32,
+    pub ttl: u32,
+}
+
+/// Aggregated router security and UPnP snapshot (`dmz`, `firewall`, `upnp`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterSecurityState {
+    pub dmz: DmzConfig,
+    pub firewall: FirewallConfig,
+    pub upnp: UpnpConfig,
+}
+
+/// Global URL filtering policy mode (`firewall_filterglobal_lua.lua` `UrlFilterTarget`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UrlFilterMode {
+    Blacklist,
+    Whitelist,
+}
+
+/// Single URL filter rule configured on the router (`firewall_urlfilter_m.lua` `OBJ_FWURL_ID`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UrlFilterRule {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+}
+
+/// Aggregated global URL filter policy and rule list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UrlFilterState {
+    pub enabled: bool,
+    pub mode: UrlFilterMode,
+    pub rules: Vec<UrlFilterRule>,
+}
+
+/// Payload for toggling the global URL filter enable state and blacklist/whitelist mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UrlFilterPolicyPayload {
+    pub enabled: bool,
+    pub mode: UrlFilterMode,
+}
+
+/// Payload for creating (`id: None`) or updating (`id: Some(...)`) a URL filter rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UrlFilterRulePayload {
+    pub id: Option<String>,
+    pub name: String,
+    pub url: String,
+}
+
+/// Router-side network diagnostic kind (`networkdiag_ping_lua.lua` / `networkdiag_traceroute_lua.lua`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RouterDiagnosticKind {
+    Ping,
+    Traceroute,
+}
+
+/// Request payload for executing a diagnostic directly on the router.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterDiagnosticRequest {
+    pub kind: RouterDiagnosticKind,
+    pub target: String,
+    #[serde(default)]
+    pub interface_id: Option<String>,
+}
+
+/// Bounded result of a router-side ping or traceroute diagnostic run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterDiagnosticResult {
+    pub kind: RouterDiagnosticKind,
+    pub target: String,
+    pub output: String,
+    pub completed: bool,
+    pub duration_ms: u64,
+}
+
+/// Bounded, sanitized snapshot of the router's internal syslog (`log_syslogmgr_lua.lua`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterLogState {
+    pub enabled: bool,
+    pub level: u8,
+    pub entries: Vec<String>,
+    pub raw_text: String,
+}
+
+/// Dynamic DNS client configuration (`ddns_lua.lua` `OBJ_DDNSCLIENT_ID`).
+///
+/// Security invariant: Never returns the DDNS account password to the WebView.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DdnsConfig {
+    pub enabled: bool,
+    pub provider: String,
+    pub supported_providers: Vec<String>,
+    pub username: String,
+    pub domain_name: String,
+    pub status: String,
+    pub interface_id: String,
+    pub has_password: bool,
+}
+
+/// Payload for updating the router's Dynamic DNS client configuration.
+///
+/// Security invariant: Custom `Debug` implementation redacts `password`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DdnsUpdatePayload {
+    pub enabled: bool,
+    pub provider: String,
+    pub username: String,
+    #[serde(default)]
+    pub password: Option<String>,
+    pub domain_name: String,
+}
+
+impl fmt::Debug for DdnsUpdatePayload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DdnsUpdatePayload")
+            .field("enabled", &self.enabled)
+            .field("provider", &self.provider)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .field("domain_name", &self.domain_name)
+            .finish()
+    }
+}
+
 /// Payload for updating the active router admin account password (`devauth_accountmgr_lua.lua`).
 ///
 /// Security invariant: Custom `Debug` implementation redacts both password fields.
@@ -884,5 +1169,209 @@ mod tests {
         assert_eq!(payload.protocol, PortForwardingProtocol::Tcp);
         assert_eq!(payload.remote_host_start, None);
         assert_eq!(payload.remote_host_end, None);
+    }
+
+    #[test]
+    fn pon_optical_info_matches_camel_case_ipc_contract() {
+        let info = PonOpticalInfo {
+            rx_power_dbm: Some(-21.42),
+            tx_power_dbm: Some(2.31),
+            temperature_c: Some(44.8),
+            voltage_mv: Some(3260.0),
+            bias_current_ma: Some(13.8),
+            los_active: false,
+            onu_id: Some(12),
+            reg_status_code: Some(5),
+            pon_uptime_seconds: Some(345_600),
+        };
+        let json = serde_json::to_value(&info).unwrap();
+        assert_eq!(json["rxPowerDbm"], -21.42);
+        assert_eq!(json["txPowerDbm"], 2.31);
+        assert_eq!(json["temperatureC"], 44.8);
+        assert_eq!(json["voltageMv"], 3260.0);
+        assert_eq!(json["biasCurrentMa"], 13.8);
+        assert_eq!(json["losActive"], false);
+        assert_eq!(json["onuId"], 12);
+        assert_eq!(json["regStatusCode"], 5);
+        assert_eq!(json["ponUptimeSeconds"], 345_600);
+    }
+
+    #[test]
+    fn group2_wave1_models_match_exact_camel_case_ipc_contract() {
+        let dhcp = DhcpState {
+            pool: DhcpPoolConfig {
+                enabled: true,
+                router_ip: "192.168.1.1".into(),
+                subnet_mask: "255.255.255.0".into(),
+                min_address: "192.168.1.2".into(),
+                max_address: "192.168.1.254".into(),
+                lease_time_seconds: 86_400,
+                dns_server_1: "192.168.1.1".into(),
+                dns_server_2: "0.0.0.0".into(),
+                dns_server_source: "1".into(),
+            },
+            static_leases: vec![DhcpStaticLease {
+                id: "DEV.V4DHCP.Server.Pool1.Bind1".into(),
+                name: "Home NAS".into(),
+                mac_address: "02:00:00:00:01:50".into(),
+                ip_address: "192.168.1.50".into(),
+            }],
+        };
+        let djson = serde_json::to_value(&dhcp).unwrap();
+        assert_eq!(djson["pool"]["routerIp"], "192.168.1.1");
+        assert_eq!(djson["pool"]["subnetMask"], "255.255.255.0");
+        assert_eq!(djson["pool"]["minAddress"], "192.168.1.2");
+        assert_eq!(djson["pool"]["maxAddress"], "192.168.1.254");
+        assert_eq!(djson["pool"]["leaseTimeSeconds"], 86_400);
+        assert_eq!(djson["pool"]["dnsServer1"], "192.168.1.1");
+        assert_eq!(djson["pool"]["dnsServer2"], "0.0.0.0");
+        assert_eq!(djson["pool"]["dnsServerSource"], "1");
+        assert_eq!(djson["staticLeases"][0]["macAddress"], "02:00:00:00:01:50");
+        assert_eq!(djson["staticLeases"][0]["ipAddress"], "192.168.1.50");
+
+        let rf = WifiRadioRfConfig {
+            id: "DEV.WIFI.RD2".into(),
+            band: WifiBand::Band5g,
+            auto_channel: true,
+            auto_channel_skip_dfs: false,
+            channel: "36".into(),
+            available_channels: vec!["36".into(), "40".into(), "149".into()],
+            bandwidth: "80MHz".into(),
+            tx_power_percent: 100,
+            standard: "a,n,ac".into(),
+        };
+        let rjson = serde_json::to_value(&rf).unwrap();
+        assert_eq!(rjson["band"], "5G");
+        assert_eq!(rjson["autoChannel"], true);
+        assert_eq!(rjson["autoChannelSkipDfs"], false);
+        assert_eq!(rjson["availableChannels"][2], "149");
+        assert_eq!(rjson["txPowerPercent"], 100);
+
+        let sec = RouterSecurityState {
+            dmz: DmzConfig {
+                enabled: false,
+                internal_client: "192.168.1.50".into(),
+                wan_interface: "IGD.WANIF".into(),
+            },
+            firewall: FirewallConfig {
+                enabled: true,
+                level: FirewallLevel::Medium,
+                dos_enabled: true,
+                dos_threshold: 100,
+            },
+            upnp: UpnpConfig {
+                enabled: false,
+                advertisement_period_minutes: 30,
+                ttl: 4,
+            },
+        };
+        let sjson = serde_json::to_value(&sec).unwrap();
+        assert_eq!(sjson["dmz"]["internalClient"], "192.168.1.50");
+        assert_eq!(sjson["dmz"]["wanInterface"], "IGD.WANIF");
+        assert_eq!(sjson["firewall"]["level"], "medium");
+        assert_eq!(sjson["firewall"]["dosEnabled"], true);
+        assert_eq!(sjson["firewall"]["dosThreshold"], 100);
+        assert_eq!(sjson["upnp"]["advertisementPeriodMinutes"], 30);
+        assert_eq!(sjson["upnp"]["ttl"], 4);
+    }
+
+    #[test]
+    fn group2_wave2_models_match_camel_case_contract_and_redact_ddns_password() {
+        assert_eq!(
+            serde_json::to_string(&UrlFilterMode::Blacklist).unwrap(),
+            "\"blacklist\""
+        );
+        assert_eq!(
+            serde_json::to_string(&UrlFilterMode::Whitelist).unwrap(),
+            "\"whitelist\""
+        );
+        assert_eq!(
+            serde_json::to_string(&RouterDiagnosticKind::Ping).unwrap(),
+            "\"ping\""
+        );
+        assert_eq!(
+            serde_json::to_string(&RouterDiagnosticKind::Traceroute).unwrap(),
+            "\"traceroute\""
+        );
+
+        let url_state = UrlFilterState {
+            enabled: true,
+            mode: UrlFilterMode::Blacklist,
+            rules: vec![UrlFilterRule {
+                id: "IGD.FWURL1".into(),
+                name: "Block Social".into(),
+                url: "example.org".into(),
+            }],
+        };
+        let ujson = serde_json::to_value(&url_state).unwrap();
+        assert_eq!(ujson["enabled"], true);
+        assert_eq!(ujson["mode"], "blacklist");
+        assert_eq!(ujson["rules"][0]["id"], "IGD.FWURL1");
+        assert_eq!(ujson["rules"][0]["url"], "example.org");
+
+        let diag_req: RouterDiagnosticRequest =
+            serde_json::from_str(r#"{"kind":"ping","target":"1.1.1.1"}"#)
+                .expect("RouterDiagnosticRequest without interfaceId should deserialize");
+        assert_eq!(diag_req.kind, RouterDiagnosticKind::Ping);
+        assert_eq!(diag_req.interface_id, None);
+
+        let diag_res = RouterDiagnosticResult {
+            kind: RouterDiagnosticKind::Traceroute,
+            target: "1.1.1.1".into(),
+            output: "1 192.168.1.1 1 ms".into(),
+            completed: true,
+            duration_ms: 1_240,
+        };
+        let djson = serde_json::to_value(&diag_res).unwrap();
+        assert_eq!(djson["kind"], "traceroute");
+        assert_eq!(djson["durationMs"], 1_240);
+        assert_eq!(djson["completed"], true);
+
+        let log_state = RouterLogState {
+            enabled: true,
+            level: 4,
+            entries: vec!["2026-01-15T00:00:00Z [Notice] Link up".into()],
+            raw_text: "2026-01-15T00:00:00Z [Notice] Link up".into(),
+        };
+        let ljson = serde_json::to_value(&log_state).unwrap();
+        assert_eq!(ljson["enabled"], true);
+        assert_eq!(ljson["level"], 4);
+        assert_eq!(ljson["rawText"], "2026-01-15T00:00:00Z [Notice] Link up");
+
+        let ddns = DdnsConfig {
+            enabled: true,
+            provider: "No-IP".into(),
+            supported_providers: vec!["DynDNS".into(), "No-IP".into()],
+            username: "homeuser".into(),
+            domain_name: "home.example.net".into(),
+            status: "Connected".into(),
+            interface_id: "DEV.IP.IF3".into(),
+            has_password: true,
+        };
+        let ddns_json = serde_json::to_value(&ddns).unwrap();
+        assert_eq!(ddns_json["supportedProviders"][1], "No-IP");
+        assert_eq!(ddns_json["domainName"], "home.example.net");
+        assert_eq!(ddns_json["interfaceId"], "DEV.IP.IF3");
+        assert_eq!(ddns_json["hasPassword"], true);
+        assert!(ddns_json.get("password").is_none());
+
+        let ddns_payload = DdnsUpdatePayload {
+            enabled: true,
+            provider: "No-IP".into(),
+            username: "homeuser".into(),
+            password: Some("UltraSecretDdnsPass!99".into()),
+            domain_name: "home.example.net".into(),
+        };
+        let debug_str = format!("{ddns_payload:?}");
+        assert!(debug_str.contains("No-IP"));
+        assert!(debug_str.contains("homeuser"));
+        assert!(debug_str.contains("[REDACTED]"));
+        assert!(!debug_str.contains("UltraSecretDdnsPass!99"));
+
+        let no_pass_payload: DdnsUpdatePayload = serde_json::from_str(
+            r#"{"enabled":false,"provider":"DynDNS","username":"","domainName":""}"#,
+        )
+        .expect("DdnsUpdatePayload without optional password should deserialize");
+        assert_eq!(no_pass_payload.password, None);
     }
 }

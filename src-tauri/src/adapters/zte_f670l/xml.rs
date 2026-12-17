@@ -6,10 +6,12 @@ use quick_xml::events::Event;
 
 use crate::error::RouterError;
 use crate::models::{
-    BandSteeringConfig, ConnectedDevice, DeviceInterface, LanPortStatus, NearbyWifiNetwork,
-    ParentalControlAction, ParentalControlRule, PortForwardingProtocol, PortForwardingRule,
-    RouterInfo, WanConnectionStatus, WifiBand, WifiNetwork, WifiRadioSchedule, WifiRadioState,
-    WlanMacFilterMode, WlanMacFilterPolicy, WlanMacFilterRule,
+    BandSteeringConfig, ConnectedDevice, DeviceInterface, DhcpPoolConfig, DhcpStaticLease,
+    DmzConfig, FirewallLevel, LanPortStatus, NearbyWifiNetwork, ParentalControlAction,
+    ParentalControlRule, PonOpticalInfo, PortForwardingProtocol, PortForwardingRule, RouterInfo,
+    RouterLogState, UpnpConfig, UrlFilterMode, UrlFilterRule, WanConnectionStatus, WifiBand,
+    WifiNetwork, WifiRadioRfConfig, WifiRadioSchedule, WifiRadioState, WlanMacFilterMode,
+    WlanMacFilterPolicy, WlanMacFilterRule,
 };
 
 use super::crypto;
@@ -101,20 +103,23 @@ fn parse_zte_xml(xml: &str) -> Result<ZteXmlDocument, RouterError> {
             }
             Ok(Event::Empty(e)) => {
                 let tag = decode_tag_name(e.name().as_ref())?;
-                if depth == 3
-                    && tag == "ParaValue"
-                    && let (Some(inst), Some(name)) =
-                        (current_instance.as_mut(), pending_para_name.take())
-                {
-                    inst.insert(name, String::new());
-                } else if depth == 2
-                    && tag == "Instance"
-                    && let Some(obj_name) = current_object.as_ref()
-                {
-                    doc.objects
-                        .entry(obj_name.clone())
-                        .or_default()
-                        .push(HashMap::new());
+                match (depth, tag.as_str()) {
+                    (3, "ParaValue") => {
+                        if let (Some(inst), Some(name)) =
+                            (current_instance.as_mut(), pending_para_name.take())
+                        {
+                            inst.insert(name, String::new());
+                        }
+                    }
+                    (2, "Instance") => {
+                        if let Some(obj_name) = current_object.as_ref() {
+                            doc.objects
+                                .entry(obj_name.clone())
+                                .or_default()
+                                .push(HashMap::new());
+                        }
+                    }
+                    _ => {}
                 }
             }
             Ok(Event::Text(e)) => {
@@ -582,9 +587,7 @@ fn decode_passphrase_field(raw: &str, encoded: bool, session_token: Option<&str>
         return raw.to_string();
     }
 
-    if let Some(token) = session_token
-        && let Some(decoded) = crypto::decode_get_value(raw, token)
-    {
+    if let Some(decoded) = session_token.and_then(|token| crypto::decode_get_value(raw, token)) {
         return decoded;
     }
 
@@ -704,8 +707,10 @@ pub(super) fn parse_router_metrics(xml: &str) -> Result<RouterMetrics, RouterErr
     let (cpu_usage, mem_usage) = if let Some(inst) = doc.instances("OBJ_CPUMEMUSAGE_ID").first() {
         let mut cpu_samples = Vec::new();
         for (key, val) in inst {
-            if key.starts_with("CpuUsage")
-                && let Ok(parsed) = val.trim().trim_end_matches('%').parse::<u16>()
+            if let Some(parsed) = key
+                .starts_with("CpuUsage")
+                .then(|| val.trim().trim_end_matches('%').parse::<u16>().ok())
+                .flatten()
             {
                 cpu_samples.push(parsed.min(100));
             }
@@ -1264,9 +1269,7 @@ pub(super) fn parse_wan_connections(xml: &str) -> Result<Vec<WanConnectionStatus
 
         let mut dns_servers = Vec::new();
         for key in ["DNS1", "DNS2", "DNS3", "Dns1v6", "Dns2v6", "Dns3v6"] {
-            if let Some(dns) = clean_net_value(inst, key)
-                && !dns_servers.contains(&dns)
-            {
+            if let Some(dns) = clean_net_value(inst, key).filter(|dns| !dns_servers.contains(dns)) {
                 dns_servers.push(dns);
             }
         }
@@ -1516,6 +1519,802 @@ pub(super) fn parse_port_forwarding_rules(
     Ok(rules)
 }
 
+fn parse_finite_f64(inst: &InstanceMap, key: &str) -> Option<f64> {
+    inst.get(key)?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+}
+
+/// Parses read-only Fiber / GPON optical transceiver telemetry from `optical_info_lua.lua`
+/// (`OBJ_PON_OPTICALPARA_ID`, `OBJ_LOS_INFO_ID`, `OBJ_PONONUID_ID`, `OBJ_GPONREGSTATUS_ID`,
+/// `OBJ_PON_POWERONTIME_ID`).
+///
+/// Matches ZTE's firmware UI logic: when `LosInfo == "1"` (Loss of Signal active), optical
+/// `rx_power_dbm` and `tx_power_dbm` are cleared to `None` so sentinel readings are never shown.
+pub(super) fn parse_pon_optical_info(xml: &str) -> Result<PonOpticalInfo, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let los_active = doc
+        .instances("OBJ_LOS_INFO_ID")
+        .first()
+        .and_then(|inst| inst.get("LosInfo"))
+        .map(|s| s.trim())
+        == Some("1");
+
+    let opt = doc.instances("OBJ_PON_OPTICALPARA_ID").first();
+    let rx_power_dbm = if los_active {
+        None
+    } else {
+        opt.and_then(|inst| parse_finite_f64(inst, "RxPower"))
+    };
+    let tx_power_dbm = if los_active {
+        None
+    } else {
+        opt.and_then(|inst| parse_finite_f64(inst, "TxPower"))
+    };
+    let temperature_c = opt.and_then(|inst| parse_finite_f64(inst, "Temp"));
+    let voltage_mv = opt.and_then(|inst| parse_finite_f64(inst, "Volt"));
+    let bias_current_ma = opt.and_then(|inst| parse_finite_f64(inst, "Current"));
+
+    let onu_id = doc
+        .instances("OBJ_PONONUID_ID")
+        .first()
+        .and_then(|inst| parse_opt::<u32>(inst, "OnuId"));
+    let reg_status_code = doc
+        .instances("OBJ_GPONREGSTATUS_ID")
+        .first()
+        .and_then(|inst| parse_opt::<u8>(inst, "RegStatus"));
+    let pon_uptime_seconds = doc
+        .instances("OBJ_PON_POWERONTIME_ID")
+        .first()
+        .and_then(|inst| parse_opt::<u64>(inst, "PONOnTime"));
+
+    Ok(PonOpticalInfo {
+        rx_power_dbm,
+        tx_power_dbm,
+        temperature_c,
+        voltage_mv,
+        bias_current_ma,
+        los_active,
+        onu_id,
+        reg_status_code,
+        pon_uptime_seconds,
+    })
+}
+
+/// Parses LAN IPv4 DHCP pool & DNS summary from `Localnet_LanMgrIpv4_DHCPBasicCfg_lua.lua`
+/// (`OBJ_Br0AndDhcpsHosCfg_ID`).
+pub(super) fn parse_dhcp_pool_config(xml: &str) -> Result<DhcpPoolConfig, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc
+        .instances("OBJ_Br0AndDhcpsHosCfg_ID")
+        .first()
+        .ok_or_else(|| {
+            RouterError::ParseError("Missing DHCP server configuration in router response.".into())
+        })?;
+
+    Ok(DhcpPoolConfig {
+        enabled: inst.get("ServerEnable").map(|s| s.trim()) == Some("1"),
+        router_ip: non_empty(inst, "IPAddr").unwrap_or_default(),
+        subnet_mask: non_empty(inst, "SubnetMask")
+            .or_else(|| non_empty(inst, "SubMask"))
+            .unwrap_or_else(|| "255.255.255.0".into()),
+        min_address: non_empty(inst, "MinAddress").unwrap_or_default(),
+        max_address: non_empty(inst, "MaxAddress").unwrap_or_default(),
+        lease_time_seconds: parse_opt::<u64>(inst, "LeaseTime").unwrap_or(86_400),
+        dns_server_1: non_empty(inst, "DNSServer1").unwrap_or_else(|| "0.0.0.0".into()),
+        dns_server_2: non_empty(inst, "DNSServer2").unwrap_or_else(|| "0.0.0.0".into()),
+        dns_server_source: non_empty(inst, "DnsServerSource").unwrap_or_else(|| "1".into()),
+    })
+}
+
+/// Parses static DHCP IP reservations from `Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua`
+/// (`OBJ_DHCPBIND_ID`). Handles empty `<OBJ_DHCPBIND_ID></OBJ_DHCPBIND_ID>` cleanly.
+pub(super) fn parse_dhcp_static_leases(xml: &str) -> Result<Vec<DhcpStaticLease>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let mut leases = Vec::new();
+    for inst in doc.instances("OBJ_DHCPBIND_ID") {
+        let Some(id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+        let mac_address = non_empty(inst, "MACAddr")
+            .or_else(|| non_empty(inst, "MACAddress"))
+            .map(|m| m.to_ascii_uppercase())
+            .unwrap_or_default();
+        let ip_address = non_empty(inst, "IPAddr")
+            .or_else(|| non_empty(inst, "IPAddress"))
+            .unwrap_or_default();
+        if mac_address.is_empty() && ip_address.is_empty() {
+            continue;
+        }
+
+        leases.push(DhcpStaticLease {
+            id,
+            name: non_empty(inst, "Name").unwrap_or_else(|| "Reserved Device".into()),
+            mac_address,
+            ip_address,
+        });
+    }
+
+    Ok(leases)
+}
+
+/// Raw snapshot of one Wi-Fi radio from `wlan_wlanbasicadconf_lua.lua` (`OBJ_WLANSETTING_ID`),
+/// preserving untouched firmware fields required when submitting an RF update POST.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct WifiRadioRfRaw {
+    pub(super) config: WifiRadioRfConfig,
+    pub(super) band_wire: String,
+    pub(super) basic_data_rates: String,
+    pub(super) op_data_rates: String,
+    pub(super) mode_11n: String,
+    pub(super) green_field: String,
+    pub(super) side_band: String,
+    pub(super) mu_mimo_enable: Option<String>,
+    pub(super) country_code: String,
+    pub(super) sgi_enabled: String,
+    pub(super) beacon_interval: String,
+    pub(super) preamble_type: String,
+}
+
+fn resolve_channel_list(
+    doc: &ZteXmlDocument,
+    country_code: &str,
+    band_wire: &str,
+    bandwidth: &str,
+) -> Vec<String> {
+    let channel_instances = doc.instances("OBJ_CHANNEL_ID");
+
+    let find_matching = |want_bw: Option<&str>| -> Option<Vec<String>> {
+        channel_instances.iter().find_map(|inst| {
+            let cc = inst.get("CountryCode").map(|s| s.trim()).unwrap_or("");
+            let b = inst.get("Band").map(|s| s.trim()).unwrap_or("");
+            let bw = inst.get("BandWidth").map(|s| s.trim()).unwrap_or("");
+            if !cc.eq_ignore_ascii_case(country_code) || !b.eq_ignore_ascii_case(band_wire) {
+                return None;
+            }
+            if want_bw.is_some_and(|target_bw| !bw.eq_ignore_ascii_case(target_bw)) {
+                return None;
+            }
+            let list: Vec<String> = inst
+                .get("ChannelList")?
+                .split(',')
+                .map(str::trim)
+                .filter(|ch| !ch.is_empty())
+                .map(str::to_string)
+                .collect();
+            (!list.is_empty()).then_some(list)
+        })
+    };
+
+    find_matching(Some(bandwidth))
+        .or_else(|| find_matching(Some("Auto")))
+        .or_else(|| find_matching(Some("20MHz")))
+        .or_else(|| find_matching(None))
+        .unwrap_or_default()
+}
+
+fn parse_tx_power_percent(raw: Option<&String>) -> u8 {
+    let Some(text) = raw.map(|s| s.trim()) else {
+        return 100;
+    };
+    if let Some(pct) = text
+        .trim_end_matches('%')
+        .trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|pct| (1..=100).contains(pct))
+    {
+        return pct;
+    }
+    match text.to_ascii_lowercase().as_str() {
+        "low" => 25,
+        "medium" => 50,
+        "high" => 75,
+        _ => 100,
+    }
+}
+
+/// Parses per-band Wi-Fi RF settings and regulatory channel lists from
+/// `wlan_wlanbasicadconf_lua.lua` (`OBJ_WLANSETTING_ID` + `OBJ_CHANNEL_ID`).
+pub(super) fn parse_wifi_rf_configs(xml: &str) -> Result<Vec<WifiRadioRfRaw>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let mut radios = Vec::new();
+    for inst in doc.instances("OBJ_WLANSETTING_ID") {
+        let Some(id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+
+        let band_wire = non_empty(inst, "Band").unwrap_or_else(|| {
+            if id == "DEV.WIFI.RD2" {
+                "5GHz".into()
+            } else {
+                "2.4GHz".into()
+            }
+        });
+        let band = if band_wire.contains("5G") || id == "DEV.WIFI.RD2" {
+            WifiBand::Band5g
+        } else {
+            WifiBand::Band24g
+        };
+
+        let country_code = non_empty(inst, "CountryCode").unwrap_or_else(|| "PHI".into());
+        let bandwidth = non_empty(inst, "BandWidth").unwrap_or_else(|| "Auto".into());
+        let available_channels = resolve_channel_list(&doc, &country_code, &band_wire, &bandwidth);
+
+        let config = WifiRadioRfConfig {
+            id,
+            band,
+            auto_channel: inst.get("AutoChannelEnabled").map(|s| s.trim()) == Some("1"),
+            auto_channel_skip_dfs: inst.get("AutoChannelSkipDFS").map(|s| s.trim()) == Some("1"),
+            channel: non_empty(inst, "Channel").unwrap_or_else(|| "1".into()),
+            available_channels,
+            bandwidth,
+            tx_power_percent: parse_tx_power_percent(inst.get("TxPower")),
+            standard: non_empty(inst, "Standard").unwrap_or_default(),
+        };
+
+        radios.push(WifiRadioRfRaw {
+            config,
+            band_wire,
+            basic_data_rates: non_empty(inst, "BasicDataRates").unwrap_or_default(),
+            op_data_rates: non_empty(inst, "OpDataRates").unwrap_or_default(),
+            mode_11n: non_empty(inst, "11nMode").unwrap_or_else(|| "1".into()),
+            green_field: non_empty(inst, "GreenField").unwrap_or_else(|| "0".into()),
+            side_band: non_empty(inst, "SideBand").unwrap_or_else(|| "AboveControlChannel".into()),
+            mu_mimo_enable: non_empty(inst, "MUMIMOEnable"),
+            country_code,
+            sgi_enabled: non_empty(inst, "SGIEnabled").unwrap_or_else(|| "1".into()),
+            beacon_interval: non_empty(inst, "BeaconInterval").unwrap_or_else(|| "100".into()),
+            preamble_type: non_empty(inst, "PreambleType").unwrap_or_else(|| "0".into()),
+        });
+    }
+
+    Ok(radios)
+}
+
+/// Raw DMZ host snapshot (`OBJ_FWDMZ_ID`) preserving `_InstID` for POST updates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DmzConfigRaw {
+    pub(super) inst_id: String,
+    pub(super) config: DmzConfig,
+}
+
+/// Parses IPv4 DMZ configuration from `firewall_dmz_lua.lua` (`OBJ_FWDMZ_ID`).
+pub(super) fn parse_dmz_config(xml: &str) -> Result<DmzConfigRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc.instances("OBJ_FWDMZ_ID").first().ok_or_else(|| {
+        RouterError::ParseError("Missing DMZ configuration in router response.".into())
+    })?;
+
+    Ok(DmzConfigRaw {
+        inst_id: non_empty(inst, "_InstID").unwrap_or_else(|| "IGD.FWDMZ.FWDMZ1".into()),
+        config: DmzConfig {
+            enabled: inst.get("Enable").map(|s| s.trim()) == Some("1"),
+            internal_client: non_empty(inst, "InternalClient").unwrap_or_default(),
+            wan_interface: non_empty(inst, "WANCViewName").unwrap_or_else(|| "IGD.WANIF".into()),
+        },
+    })
+}
+
+/// Raw Firewall Level snapshot (`OBJ_FWLEVEL_ID`) preserving `_InstID` for POST updates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FirewallLevelRaw {
+    pub(super) inst_id: String,
+    pub(super) enabled: bool,
+    pub(super) level: FirewallLevel,
+}
+
+/// Parses Firewall Level settings from `firewall_config_lua.lua` (`OBJ_FWLEVEL_ID`).
+///
+/// Maps ZTE wire value `"Middle"` (and `"Medium"` fallback) to [`FirewallLevel::Medium`].
+pub(super) fn parse_firewall_level(xml: &str) -> Result<FirewallLevelRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc.instances("OBJ_FWLEVEL_ID").first().ok_or_else(|| {
+        RouterError::ParseError("Missing firewall level configuration in router response.".into())
+    })?;
+
+    let level = match inst.get("Level").map(|s| s.trim()) {
+        Some(v) if v.eq_ignore_ascii_case("Low") => FirewallLevel::Low,
+        Some(v) if v.eq_ignore_ascii_case("High") => FirewallLevel::High,
+        _ => FirewallLevel::Medium,
+    };
+
+    Ok(FirewallLevelRaw {
+        inst_id: non_empty(inst, "_InstID").unwrap_or_else(|| "IGD".into()),
+        enabled: inst.get("Enable").map(|s| s.trim()) == Some("1"),
+        level,
+    })
+}
+
+/// Raw Anti-DoS snapshot (`OBJ_FWDOS_ID`) preserving `_InstID` for POST updates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FirewallDosRaw {
+    pub(super) inst_id: String,
+    pub(super) enabled: bool,
+    pub(super) threshold: u32,
+}
+
+/// Parses Anti-DoS settings from `firewall_dos_lua.lua` (`OBJ_FWDOS_ID`).
+pub(super) fn parse_firewall_dos(xml: &str) -> Result<FirewallDosRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc.instances("OBJ_FWDOS_ID").first().ok_or_else(|| {
+        RouterError::ParseError("Missing Anti-DoS configuration in router response.".into())
+    })?;
+
+    Ok(FirewallDosRaw {
+        inst_id: non_empty(inst, "_InstID").unwrap_or_else(|| "IGD".into()),
+        enabled: inst.get("Enable").map(|s| s.trim()) == Some("1"),
+        threshold: parse_opt::<u32>(inst, "Threshold")
+            .filter(|&v| v > 0)
+            .unwrap_or(100),
+    })
+}
+
+/// Raw UPnP IGD snapshot (`OBJ_UPNPCONFIG_ID`) preserving `_InstID` for POST updates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct UpnpConfigRaw {
+    pub(super) inst_id: String,
+    pub(super) config: UpnpConfig,
+}
+
+/// Parses UPnP IGD configuration from `upnp_upnp_lua.lua` (`OBJ_UPNPCONFIG_ID`).
+pub(super) fn parse_upnp_config(xml: &str) -> Result<UpnpConfigRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc.instances("OBJ_UPNPCONFIG_ID").first().ok_or_else(|| {
+        RouterError::ParseError("Missing UPnP configuration in router response.".into())
+    })?;
+
+    Ok(UpnpConfigRaw {
+        inst_id: non_empty(inst, "_InstID").unwrap_or_else(|| "IGD".into()),
+        config: UpnpConfig {
+            enabled: inst.get("EnableUPnPIGD").map(|s| s.trim()) == Some("1"),
+            advertisement_period_minutes: parse_opt::<u32>(inst, "ADPeriod")
+                .filter(|&v| v >= 4)
+                .unwrap_or(30),
+            ttl: parse_opt::<u32>(inst, "TTL")
+                .filter(|&v| v > 0)
+                .unwrap_or(4),
+        },
+    })
+}
+
+/// Raw global filter policy (`OBJ_FWBASE_ID`) preserving `MacFilterEnable` and `MacFilterTarget`
+/// so updating URL filter settings never clobbers MAC filter policy state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct UrlFilterGlobalRaw {
+    pub(super) inst_id: String,
+    pub(super) mac_filter_enable: String,
+    pub(super) mac_filter_target: String,
+    pub(super) url_filter_enabled: bool,
+    pub(super) url_filter_mode: UrlFilterMode,
+}
+
+/// Parses global URL filter policy from `firewall_filterglobal_lua.lua` (`OBJ_FWBASE_ID`).
+pub(super) fn parse_url_filter_global(xml: &str) -> Result<UrlFilterGlobalRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc.instances("OBJ_FWBASE_ID").first().ok_or_else(|| {
+        RouterError::ParseError(
+            "Missing URL filter policy configuration in router response.".into(),
+        )
+    })?;
+
+    let mode = match inst.get("UrlFilterTarget").map(|s| s.trim()) {
+        Some("1") => UrlFilterMode::Whitelist,
+        _ => UrlFilterMode::Blacklist,
+    };
+
+    Ok(UrlFilterGlobalRaw {
+        inst_id: non_empty(inst, "_InstID").unwrap_or_else(|| "IGD".into()),
+        mac_filter_enable: non_empty(inst, "MacFilterEnable").unwrap_or_else(|| "0".into()),
+        mac_filter_target: non_empty(inst, "MacFilterTarget").unwrap_or_else(|| "Discard".into()),
+        url_filter_enabled: inst.get("UrlFilterEnable").map(|s| s.trim()) == Some("1"),
+        url_filter_mode: mode,
+    })
+}
+
+/// Parses URL filter rules from `firewall_urlfilter_m.lua` (`OBJ_FWURL_ID`).
+pub(super) fn parse_url_filter_rules(xml: &str) -> Result<Vec<UrlFilterRule>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let mut rules = Vec::new();
+    for inst in doc.instances("OBJ_FWURL_ID") {
+        let Some(id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+        let name = non_empty(inst, "Name").unwrap_or_default();
+        let url = non_empty(inst, "Url")
+            .or_else(|| non_empty(inst, "URL"))
+            .unwrap_or_default();
+        rules.push(UrlFilterRule { id, name, url });
+    }
+
+    Ok(rules)
+}
+
+/// Sanitizes multiline router text output by normalizing `\r\n`/`\r` to `\n` and stripping
+/// ASCII/Unicode control characters other than `\n`.
+fn sanitize_multiline_text(raw: &str) -> String {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let mut out = String::with_capacity(normalized.len());
+    for ch in normalized.chars() {
+        if ch == '\n' {
+            out.push('\n');
+        } else if ch == '\t' {
+            out.push(' ');
+        } else if !ch.is_control() {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Raw snapshot of router-side ping diagnostic state (`networkdiag_ping_lua.lua` `OBJ_DEVPING_ID`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RouterPingRaw {
+    pub(super) diagnostics_state: String,
+    pub(super) ping_ack: String,
+}
+
+impl RouterPingRaw {
+    pub(super) fn is_pending(&self) -> bool {
+        self.diagnostics_state.eq_ignore_ascii_case("Requested")
+            || self.ping_ack.trim().eq_ignore_ascii_case("NULL")
+    }
+
+    pub(super) fn clean_output(&self) -> String {
+        let trimmed = self.ping_ack.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("NULL") {
+            return String::new();
+        }
+        sanitize_multiline_text(trimmed)
+    }
+}
+
+/// Parses router-side ping diagnostic output from `networkdiag_ping_lua.lua` (`OBJ_DEVPING_ID`).
+pub(super) fn parse_router_ping(xml: &str) -> Result<RouterPingRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc.instances("OBJ_DEVPING_ID").first().ok_or_else(|| {
+        RouterError::ParseError("Missing ping diagnostic state in router response.".into())
+    })?;
+
+    Ok(RouterPingRaw {
+        diagnostics_state: non_empty(inst, "DiagnosticsState").unwrap_or_default(),
+        ping_ack: inst.get("PingAck").cloned().unwrap_or_default(),
+    })
+}
+
+/// Raw snapshot of router-side traceroute diagnostic state (`networkdiag_traceroute_lua.lua` `OBJ_TRACERT_ID`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RouterTracerouteRaw {
+    pub(super) max_hop_count: String,
+    pub(super) timeout: String,
+    pub(super) protocol: String,
+    pub(super) flag: String,
+    pub(super) diagnostics_state: String,
+    pub(super) result: String,
+}
+
+impl RouterTracerouteRaw {
+    pub(super) fn is_pending(&self) -> bool {
+        self.flag.trim() == "1" || self.diagnostics_state.eq_ignore_ascii_case("Requested")
+    }
+
+    pub(super) fn clean_output(&self) -> String {
+        let trimmed = self.result.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("NULL") {
+            return String::new();
+        }
+        sanitize_multiline_text(trimmed)
+    }
+}
+
+/// Parses router-side traceroute diagnostic output from `networkdiag_traceroute_lua.lua` (`OBJ_TRACERT_ID`).
+pub(super) fn parse_router_traceroute(xml: &str) -> Result<RouterTracerouteRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc.instances("OBJ_TRACERT_ID").first().ok_or_else(|| {
+        RouterError::ParseError("Missing traceroute diagnostic state in router response.".into())
+    })?;
+
+    Ok(RouterTracerouteRaw {
+        max_hop_count: non_empty(inst, "MaxHopCount").unwrap_or_else(|| "30".into()),
+        timeout: non_empty(inst, "Timeout").unwrap_or_else(|| "5000".into()),
+        protocol: non_empty(inst, "Protocol").unwrap_or_else(|| "UDP".into()),
+        flag: non_empty(inst, "Flag").unwrap_or_else(|| "0".into()),
+        diagnostics_state: non_empty(inst, "DiagnosticsState").unwrap_or_default(),
+        result: inst.get("Result").cloned().unwrap_or_default(),
+    })
+}
+
+const MAX_SYSLOG_LINES: usize = 500;
+const MAX_SYSLOG_BYTES: usize = 64 * 1024;
+
+/// Parses and bounds the router syslog from `log_syslogmgr_lua.lua` (`OBJ_LOG_ID`).
+///
+/// Security & stability invariant:
+/// - Strips control characters other than `\n`.
+/// - Retains at most the latest 500 lines and at most 64 KB so oversized router logs
+///   never stall Tauri IPC serialization or WebView rendering.
+pub(super) fn parse_router_syslog(xml: &str) -> Result<RouterLogState, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc.instances("OBJ_LOG_ID").first().ok_or_else(|| {
+        RouterError::ParseError("Missing system log configuration in router response.".into())
+    })?;
+
+    let enabled = inst.get("LogEnable").map(|s| s.trim()) == Some("1");
+    let level = parse_opt::<u8>(inst, "LogLevel").unwrap_or(4);
+    let raw_log = inst.get("logStr").map(String::as_str).unwrap_or("");
+    let sanitized = sanitize_multiline_text(raw_log);
+
+    let all_lines: Vec<String> = sanitized
+        .lines()
+        .map(|line| line.trim_end().to_string())
+        .filter(|line| !line.is_empty())
+        .collect();
+
+    let start_idx = all_lines.len().saturating_sub(MAX_SYSLOG_LINES);
+    let mut selected: Vec<String> = Vec::new();
+    let mut total_bytes: usize = 0;
+
+    // Walk backwards from the newest line so the 64 KB cap always preserves the latest entries.
+    for line in all_lines[start_idx..].iter().rev() {
+        let separator = usize::from(!selected.is_empty());
+        if total_bytes + separator + line.len() <= MAX_SYSLOG_BYTES {
+            selected.push(line.clone());
+            total_bytes += separator + line.len();
+        } else if selected.is_empty() {
+            // Single final line exceeds 64 KB: keep its trailing UTF-8-safe slice.
+            let mut cut = line.len().saturating_sub(MAX_SYSLOG_BYTES);
+            while cut < line.len() && !line.is_char_boundary(cut) {
+                cut += 1;
+            }
+            selected.push(line[cut..].to_string());
+            break;
+        } else {
+            break;
+        }
+    }
+    selected.reverse();
+
+    let raw_text = selected.join("\n");
+    Ok(RouterLogState {
+        enabled,
+        level,
+        entries: selected,
+        raw_text,
+    })
+}
+
+/// Metadata for a DDNS provider option parsed from the `ddns` `menuView` `<select id="Provider">`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DdnsProviderOption {
+    pub(super) name: String,
+    pub(super) service_inst: String,
+    pub(super) service_url: String,
+    pub(super) service_port: String,
+}
+
+/// Decodes basic HTML numeric (`&#68;`, `&#x44;`) and named entities used in ZTE `menuView` HTML attributes.
+fn decode_html_entities(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(amp_idx) = rest.find('&') {
+        out.push_str(&rest[..amp_idx]);
+        let after_amp = &rest[amp_idx + 1..];
+        let Some(semi_idx) = after_amp.find(';') else {
+            out.push('&');
+            rest = after_amp;
+            continue;
+        };
+        let entity = &after_amp[..semi_idx];
+        let decoded_char = if let Some(hex) = entity
+            .strip_prefix("#x")
+            .or_else(|| entity.strip_prefix("#X"))
+        {
+            u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+        } else if let Some(dec) = entity.strip_prefix('#') {
+            dec.parse::<u32>().ok().and_then(char::from_u32)
+        } else {
+            match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ => None,
+            }
+        };
+
+        if let Some(ch) = decoded_char {
+            out.push(ch);
+            rest = &after_amp[semi_idx + 1..];
+        } else {
+            out.push('&');
+            rest = after_amp;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Extracts an HTML attribute value (case-insensitive name, single- or double-quoted) from an element start tag.
+fn extract_html_attr(tag_attrs: &str, attr_name: &str) -> Option<String> {
+    let lower_tag = tag_attrs.to_ascii_lowercase();
+    let lower_name = attr_name.to_ascii_lowercase();
+    let mut offset = 0;
+
+    while let Some(rel_pos) = lower_tag[offset..].find(&lower_name) {
+        let pos = offset + rel_pos;
+        let boundary_ok = pos == 0
+            || !lower_tag.as_bytes()[pos - 1].is_ascii_alphanumeric()
+                && lower_tag.as_bytes()[pos - 1] != b'-'
+                && lower_tag.as_bytes()[pos - 1] != b'_';
+        let after_name = &tag_attrs[pos + lower_name.len()..];
+        if boundary_ok {
+            let trimmed = after_name.trim_start();
+            if let Some(after_eq) = trimmed.strip_prefix('=') {
+                let val_start = after_eq.trim_start();
+                let quote = val_start.as_bytes().first().copied()?;
+                if quote == b'\'' || quote == b'"' {
+                    let inner = &val_start[1..];
+                    let end = inner.find(quote as char)?;
+                    return Some(decode_html_entities(&inner[..end]));
+                }
+            }
+        }
+        offset = pos + lower_name.len();
+    }
+    None
+}
+
+/// Parses the `<select id="Provider">` options from the ZTE `ddns` `menuView` HTML.
+pub(super) fn parse_ddns_providers_from_html(html: &str) -> Vec<DdnsProviderOption> {
+    let select_marker = "id=\"Provider\"";
+    let Some(marker_pos) = html.find(select_marker) else {
+        return Vec::new();
+    };
+    let Some(open_end) = html[marker_pos..].find('>') else {
+        return Vec::new();
+    };
+    let body_start = marker_pos + open_end + 1;
+    let body_slice = &html[body_start..];
+    let body_end = body_slice.find("</select>").unwrap_or(body_slice.len());
+    let options_html = &body_slice[..body_end];
+
+    let mut providers = Vec::new();
+    let mut cursor = options_html;
+    while let Some(opt_start) = cursor.find("<option") {
+        let after_opt = &cursor[opt_start + "<option".len()..];
+        let Some(tag_end) = after_opt.find('>') else {
+            break;
+        };
+        let attrs = &after_opt[..tag_end];
+        let name = extract_html_attr(attrs, "value").unwrap_or_default();
+        let trimmed_name = name.trim();
+        if !trimmed_name.is_empty() {
+            providers.push(DdnsProviderOption {
+                name: trimmed_name.to_string(),
+                service_inst: extract_html_attr(attrs, "serviceInst")
+                    .unwrap_or_else(|| "IGD.DDNSS1".into()),
+                service_url: extract_html_attr(attrs, "serviceUrl").unwrap_or_default(),
+                service_port: extract_html_attr(attrs, "servicePort")
+                    .unwrap_or_else(|| "80".into()),
+            });
+        }
+        cursor = &after_opt[tag_end + 1..];
+    }
+
+    providers
+}
+
+/// Raw Dynamic DNS snapshot (`OBJ_DDNSCLIENT_ID`) preserving `_InstID`, `Interface`,
+/// `<encode>Password</encode>` metadata, and optional in-memory password for password-preserving
+/// updates without ever exposing plaintext passwords to the WebView.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct DdnsConfigRaw {
+    pub(super) inst_id: String,
+    pub(super) enabled: bool,
+    pub(super) provider: String,
+    pub(super) username: String,
+    pub(super) domain_name: String,
+    pub(super) status: String,
+    pub(super) interface_id: String,
+    pub(super) has_password: bool,
+    pub(super) existing_password: Option<String>,
+    pub(super) password_encoded: bool,
+}
+
+impl fmt::Debug for DdnsConfigRaw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DdnsConfigRaw")
+            .field("inst_id", &self.inst_id)
+            .field("enabled", &self.enabled)
+            .field("provider", &self.provider)
+            .field("username", &self.username)
+            .field("domain_name", &self.domain_name)
+            .field("status", &self.status)
+            .field("interface_id", &self.interface_id)
+            .field("has_password", &self.has_password)
+            .field(
+                "existing_password",
+                &self.existing_password.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("password_encoded", &self.password_encoded)
+            .finish()
+    }
+}
+
+/// Parses DDNS configuration from `ddns_lua.lua` (`OBJ_DDNSCLIENT_ID`), optionally decrypting
+/// an AES-encoded `Password` in memory when `session_token` is supplied.
+pub(super) fn parse_ddns_config_with_token(
+    xml: &str,
+    session_token: Option<&str>,
+) -> Result<DdnsConfigRaw, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let inst = doc.instances("OBJ_DDNSCLIENT_ID").first().ok_or_else(|| {
+        RouterError::ParseError("Missing DDNS configuration in router response.".into())
+    })?;
+
+    let password_encoded = doc.encoded_fields.contains("Password");
+    let raw_password = inst
+        .get("Password")
+        .map(String::as_str)
+        .filter(|s| !s.is_empty());
+    let has_password = raw_password.is_some();
+
+    let existing_password = raw_password.map(|raw| {
+        let decoded = if password_encoded {
+            session_token
+                .and_then(|tok| crypto::decode_get_value(raw, tok))
+                .filter(|d| !d.is_empty() && d.bytes().all(|b| (0x20..=0x7E).contains(&b)))
+        } else {
+            None
+        };
+        decoded.unwrap_or_else(|| raw.to_string())
+    });
+
+    Ok(DdnsConfigRaw {
+        inst_id: non_empty(inst, "_InstID").unwrap_or_else(|| "IGD.DDNSC1".into()),
+        enabled: inst.get("Enable").map(|s| s.trim()) == Some("1"),
+        provider: non_empty(inst, "Service").unwrap_or_default(),
+        username: non_empty(inst, "Username").unwrap_or_default(),
+        domain_name: non_empty(inst, "DomainName").unwrap_or_default(),
+        status: non_empty(inst, "Status").unwrap_or_else(|| "Disconnected".into()),
+        interface_id: non_empty(inst, "Interface").unwrap_or_default(),
+        has_password,
+        existing_password,
+        password_encoded,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1538,6 +2337,18 @@ mod tests {
     const FIXTURE_LAN_PORT_STATUS: &str = include_str!("fixtures/lan_port_status.xml");
     const FIXTURE_ACCOUNT_MGR: &str = include_str!("fixtures/account_mgr.xml");
     const FIXTURE_PORT_FORWARDING: &str = include_str!("fixtures/port_forwarding.xml");
+    const FIXTURE_PON_OPTICAL_INFO: &str = include_str!("fixtures/pon_optical_info.xml");
+    const FIXTURE_DHCP_BASIC_CFG: &str = include_str!("fixtures/dhcp_basic_cfg.xml");
+    const FIXTURE_DHCP_STATIC_RULES: &str = include_str!("fixtures/dhcp_static_rules.xml");
+    const FIXTURE_WIFI_RF_CONFIG: &str = include_str!("fixtures/wifi_rf_config.xml");
+    const FIXTURE_FIREWALL_DMZ_DOS: &str = include_str!("fixtures/firewall_dmz_dos.xml");
+    const FIXTURE_UPNP_CONFIG: &str = include_str!("fixtures/upnp_config.xml");
+    const FIXTURE_URL_FILTER_GLOBAL: &str = include_str!("fixtures/url_filter_global.xml");
+    const FIXTURE_URL_FILTER_RULES: &str = include_str!("fixtures/url_filter_rules.xml");
+    const FIXTURE_ROUTER_PING: &str = include_str!("fixtures/router_ping.xml");
+    const FIXTURE_ROUTER_TRACEROUTE: &str = include_str!("fixtures/router_traceroute.xml");
+    const FIXTURE_ROUTER_SYSLOG: &str = include_str!("fixtures/router_syslog.xml");
+    const FIXTURE_DDNS_CONFIG: &str = include_str!("fixtures/ddns_config.xml");
 
     #[test]
     fn parses_login_token_fixture() {
@@ -1858,6 +2669,62 @@ mod tests {
         );
         assert_eq!(
             parse_port_forwarding_rules(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_pon_optical_info(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_dhcp_pool_config(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_dhcp_static_leases(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_wifi_rf_configs(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_dmz_config(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_firewall_level(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_firewall_dos(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_upnp_config(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_url_filter_global(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_url_filter_rules(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_router_ping(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_router_traceroute(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_router_syslog(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            parse_ddns_config_with_token(FIXTURE_SESSION_TIMEOUT, None),
             Err(RouterError::SessionExpired)
         );
     }
@@ -2189,5 +3056,225 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn parses_pon_optical_info_fixture_los_and_missing_fields() {
+        let info = parse_pon_optical_info(FIXTURE_PON_OPTICAL_INFO)
+            .expect("should parse PON optical info fixture");
+        assert_eq!(info.rx_power_dbm, Some(-21.42));
+        assert_eq!(info.tx_power_dbm, Some(2.31));
+        assert_eq!(info.temperature_c, Some(44.8));
+        assert_eq!(info.voltage_mv, Some(3260.0));
+        assert_eq!(info.bias_current_ma, Some(13.8));
+        assert!(!info.los_active);
+        assert_eq!(info.onu_id, Some(12));
+        assert_eq!(info.reg_status_code, Some(5));
+        assert_eq!(info.pon_uptime_seconds, Some(345_600));
+
+        // LOS active clears Rx/Tx optical power while preserving module health & state
+        let los_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>\
+            <OBJ_PON_OPTICALPARA_ID><Instance><ParaName>RxPower</ParaName><ParaValue>-40.0</ParaValue><ParaName>TxPower</ParaName><ParaValue>-40.0</ParaValue><ParaName>Temp</ParaName><ParaValue>42.5</ParaValue><ParaName>Volt</ParaName><ParaValue>3240</ParaValue><ParaName>Current</ParaName><ParaValue>0.0</ParaValue></Instance></OBJ_PON_OPTICALPARA_ID>\
+            <OBJ_LOS_INFO_ID><Instance><ParaName>LosInfo</ParaName><ParaValue>1</ParaValue></Instance></OBJ_LOS_INFO_ID>\
+            <OBJ_GPONREGSTATUS_ID><Instance><ParaName>RegStatus</ParaName><ParaValue>2</ParaValue></Instance></OBJ_GPONREGSTATUS_ID>\
+            </ajax_response_xml_root>";
+        let los_info = parse_pon_optical_info(los_xml).expect("should parse LOS optical xml");
+        assert!(los_info.los_active);
+        assert_eq!(los_info.rx_power_dbm, None);
+        assert_eq!(los_info.tx_power_dbm, None);
+        assert_eq!(los_info.temperature_c, Some(42.5));
+        assert_eq!(los_info.voltage_mv, Some(3240.0));
+        assert_eq!(los_info.bias_current_ma, Some(0.0));
+        assert_eq!(los_info.onu_id, None);
+        assert_eq!(los_info.reg_status_code, Some(2));
+        assert_eq!(los_info.pon_uptime_seconds, None);
+
+        // Missing optional fields and non-finite strings return None cleanly
+        let sparse_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>\
+            <OBJ_PON_OPTICALPARA_ID><Instance><ParaName>RxPower</ParaName><ParaValue>NaN</ParaValue><ParaName>TxPower</ParaName><ParaValue>--</ParaValue></Instance></OBJ_PON_OPTICALPARA_ID>\
+            </ajax_response_xml_root>";
+        let sparse = parse_pon_optical_info(sparse_xml).expect("should parse sparse optical xml");
+        assert!(!sparse.los_active);
+        assert_eq!(sparse.rx_power_dbm, None);
+        assert_eq!(sparse.tx_power_dbm, None);
+        assert_eq!(sparse.temperature_c, None);
+        assert_eq!(sparse.voltage_mv, None);
+        assert_eq!(sparse.bias_current_ma, None);
+        assert_eq!(sparse.onu_id, None);
+        assert_eq!(sparse.reg_status_code, None);
+        assert_eq!(sparse.pon_uptime_seconds, None);
+    }
+
+    #[test]
+    fn parses_dhcp_pool_and_static_leases_fixtures() {
+        let pool =
+            parse_dhcp_pool_config(FIXTURE_DHCP_BASIC_CFG).expect("should parse DHCP pool config");
+        assert!(pool.enabled);
+        assert_eq!(pool.router_ip, "192.168.1.1");
+        assert_eq!(pool.subnet_mask, "255.255.255.0");
+        assert_eq!(pool.min_address, "192.168.1.2");
+        assert_eq!(pool.max_address, "192.168.1.254");
+        assert_eq!(pool.lease_time_seconds, 86_400);
+        assert_eq!(pool.dns_server_1, "192.168.1.1");
+        assert_eq!(pool.dns_server_2, "1.1.1.1");
+        assert_eq!(pool.dns_server_source, "1");
+
+        let leases = parse_dhcp_static_leases(FIXTURE_DHCP_STATIC_RULES)
+            .expect("should parse static DHCP leases");
+        assert_eq!(leases.len(), 2);
+        assert_eq!(leases[0].id, "DEV.V4DHCP.Server.Pool1.Bind1");
+        assert_eq!(leases[0].name, "Home NAS");
+        assert_eq!(leases[0].mac_address, "02:00:00:00:01:50");
+        assert_eq!(leases[0].ip_address, "192.168.1.50");
+        assert_eq!(leases[1].id, "DEV.V4DHCP.Server.Pool1.Bind2");
+
+        let empty_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR><OBJ_DHCPBIND_ID></OBJ_DHCPBIND_ID></ajax_response_xml_root>";
+        assert!(parse_dhcp_static_leases(empty_xml).unwrap().is_empty());
+    }
+
+    #[test]
+    fn parses_wifi_rf_firewall_dmz_and_upnp_fixtures() {
+        let radios =
+            parse_wifi_rf_configs(FIXTURE_WIFI_RF_CONFIG).expect("should parse Wi-Fi RF configs");
+        assert_eq!(radios.len(), 2);
+
+        assert_eq!(radios[0].config.id, "DEV.WIFI.RD1");
+        assert_eq!(radios[0].config.band, WifiBand::Band24g);
+        assert!(radios[0].config.auto_channel);
+        assert!(!radios[0].config.auto_channel_skip_dfs);
+        assert_eq!(radios[0].config.channel, "6");
+        assert_eq!(radios[0].config.bandwidth, "40MHz");
+        assert_eq!(radios[0].config.tx_power_percent, 100);
+        assert_eq!(radios[0].config.standard, "b,g,n");
+        assert_eq!(radios[0].config.available_channels.len(), 11);
+        assert_eq!(radios[0].country_code, "PHI");
+
+        assert_eq!(radios[1].config.id, "DEV.WIFI.RD2");
+        assert_eq!(radios[1].config.band, WifiBand::Band5g);
+        assert!(!radios[1].config.auto_channel);
+        assert!(radios[1].config.auto_channel_skip_dfs);
+        assert_eq!(radios[1].config.channel, "149");
+        assert_eq!(radios[1].config.bandwidth, "80MHz");
+        assert_eq!(radios[1].config.tx_power_percent, 80);
+        assert_eq!(radios[1].config.standard, "a,n,ac");
+        assert!(radios[1].config.available_channels.contains(&"149".into()));
+
+        let dmz = parse_dmz_config(FIXTURE_FIREWALL_DMZ_DOS).expect("should parse DMZ config");
+        assert_eq!(dmz.inst_id, "IGD.FWDMZ.FWDMZ1");
+        assert!(!dmz.config.enabled);
+        assert_eq!(dmz.config.internal_client, "192.168.1.50");
+        assert_eq!(dmz.config.wan_interface, "IGD.WANIF");
+
+        let fw =
+            parse_firewall_level(FIXTURE_FIREWALL_DMZ_DOS).expect("should parse firewall level");
+        assert_eq!(fw.inst_id, "IGD");
+        assert!(fw.enabled);
+        assert_eq!(fw.level, FirewallLevel::Medium);
+
+        let dos =
+            parse_firewall_dos(FIXTURE_FIREWALL_DMZ_DOS).expect("should parse Anti-DoS config");
+        assert_eq!(dos.inst_id, "IGD");
+        assert!(dos.enabled);
+        assert_eq!(dos.threshold, 100);
+
+        let upnp = parse_upnp_config(FIXTURE_UPNP_CONFIG).expect("should parse UPnP config");
+        assert_eq!(upnp.inst_id, "IGD");
+        assert!(!upnp.config.enabled);
+        assert_eq!(upnp.config.advertisement_period_minutes, 30);
+        assert_eq!(upnp.config.ttl, 4);
+    }
+
+    #[test]
+    fn parses_group2_wave2_fixtures_and_bounds_syslog_and_redacts_ddns_debug() {
+        let global = parse_url_filter_global(FIXTURE_URL_FILTER_GLOBAL)
+            .expect("should parse URL filter global policy");
+        assert_eq!(global.inst_id, "IGD");
+        assert_eq!(global.mac_filter_enable, "1");
+        assert_eq!(global.mac_filter_target, "Discard");
+        assert!(global.url_filter_enabled);
+        assert_eq!(global.url_filter_mode, UrlFilterMode::Blacklist);
+
+        let rules = parse_url_filter_rules(FIXTURE_URL_FILTER_RULES)
+            .expect("should parse URL filter rules");
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].id, "IGD.FWURL1");
+        assert_eq!(rules[0].name, "Block Ads");
+        assert_eq!(rules[0].url, "ads.example.org");
+        assert_eq!(rules[1].url, "tracker.example.net/pixel");
+
+        let empty_url_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR><OBJ_FWURL_ID></OBJ_FWURL_ID></ajax_response_xml_root>";
+        assert!(parse_url_filter_rules(empty_url_xml).unwrap().is_empty());
+
+        let ping = parse_router_ping(FIXTURE_ROUTER_PING).expect("should parse router ping");
+        assert!(!ping.is_pending());
+        assert!(ping.clean_output().contains("PING 1.1.1.1"));
+        assert!(ping.clean_output().contains("0% packet loss"));
+
+        let tr = parse_router_traceroute(FIXTURE_ROUTER_TRACEROUTE)
+            .expect("should parse router traceroute");
+        assert!(!tr.is_pending());
+        assert_eq!(tr.max_hop_count, "30");
+        assert_eq!(tr.timeout, "5000");
+        assert_eq!(tr.protocol, "UDP");
+        assert!(tr.clean_output().contains("traceroute to 1.1.1.1"));
+
+        let logs = parse_router_syslog(FIXTURE_ROUTER_SYSLOG).expect("should parse router syslog");
+        assert!(logs.enabled);
+        assert_eq!(logs.level, 4);
+        assert_eq!(logs.entries.len(), 4);
+        assert_eq!(
+            logs.entries[0],
+            "2026-01-15T08:00:01Z [Notice] System boot completed normally"
+        );
+        assert!(logs.raw_text.contains("PON optical link synchronized"));
+
+        // Verify syslog sanitizer strips control chars and caps to 500 lines / 64 KB
+        let mut huge_lines = String::new();
+        for idx in 0..650 {
+            huge_lines.push_str(&format!("line-{idx:04} \x07\x1b[31mmsg\r\n"));
+        }
+        let huge_xml = format!(
+            "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR><OBJ_LOG_ID><Instance><ParaName>_InstID</ParaName><ParaValue>IGD</ParaValue><ParaName>LogEnable</ParaName><ParaValue>1</ParaValue><ParaName>LogLevel</ParaName><ParaValue>6</ParaValue><ParaName>logStr</ParaName><ParaValue>{huge_lines}</ParaValue></Instance></OBJ_LOG_ID></ajax_response_xml_root>"
+        );
+        let bounded = parse_router_syslog(&huge_xml).expect("bounded syslog should parse");
+        assert_eq!(bounded.entries.len(), MAX_SYSLOG_LINES);
+        assert!(bounded.raw_text.len() <= MAX_SYSLOG_BYTES);
+        assert_eq!(bounded.entries[0], "line-0150 [31mmsg");
+        assert_eq!(bounded.entries[499], "line-0649 [31mmsg");
+        assert!(!bounded.raw_text.contains('\x07'));
+        assert!(!bounded.raw_text.contains('\x1b'));
+        assert!(!bounded.raw_text.contains('\r'));
+
+        // Verify DDNS fixture parsing, <encode>Password</encode> detection, and Debug redaction
+        let ddns = parse_ddns_config_with_token(FIXTURE_DDNS_CONFIG, None)
+            .expect("should parse DDNS config");
+        assert_eq!(ddns.inst_id, "IGD.DDNSC1");
+        assert!(ddns.enabled);
+        assert_eq!(ddns.provider, "No-IP");
+        assert_eq!(ddns.username, "homeuser");
+        assert_eq!(ddns.domain_name, "home.example.net");
+        assert_eq!(ddns.status, "Connected");
+        assert_eq!(ddns.interface_id, "DEV.IP.IF3");
+        assert!(ddns.has_password);
+        assert!(ddns.password_encoded);
+        let ddns_debug = format!("{ddns:?}");
+        assert!(!ddns_debug.contains("ExampleDdnsPass!"));
+        assert!(ddns_debug.contains("[REDACTED]"));
+
+        // Verify HTML entity-encoded DDNS provider options parser
+        let sample_ddns_html = r#"
+<select class="PostIgnore selectNorm" id="Provider" name="Provider">
+<option serviceInst='IGD.DDNSS1' serviceUrl='&#104;&#116;&#116;&#112;&#58;&#47;&#47;&#119;&#119;&#119;&#46;&#100;&#121;&#110;&#100;&#110;&#115;&#46;&#99;&#111;&#109;' servicePort='&#56;&#48;' value='&#68;&#121;&#110;&#68;&#78;&#83;'>&#68;&#121;&#110;&#68;&#78;&#83;</option>
+<option serviceInst='IGD.DDNSS3' serviceUrl='&#104;&#116;&#116;&#112;&#58;&#47;&#47;&#119;&#119;&#119;&#46;&#110;&#111;&#45;&#105;&#112;&#46;&#99;&#111;&#109;' servicePort='&#56;&#48;' value='&#78;&#111;&#45;&#73;&#80;'>&#78;&#111;&#45;&#73;&#80;</option>
+</select>"#;
+        let providers = parse_ddns_providers_from_html(sample_ddns_html);
+        assert_eq!(providers.len(), 2);
+        assert_eq!(providers[0].name, "DynDNS");
+        assert_eq!(providers[0].service_inst, "IGD.DDNSS1");
+        assert_eq!(providers[0].service_url, "http://www.dyndns.com");
+        assert_eq!(providers[0].service_port, "80");
+        assert_eq!(providers[1].name, "No-IP");
+        assert_eq!(providers[1].service_inst, "IGD.DDNSS3");
+        assert_eq!(providers[1].service_url, "http://www.no-ip.com");
     }
 }

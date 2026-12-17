@@ -1,0 +1,25 @@
+<ajax_response_xml_root>
+    <IF_ERRORPARAM>SUCC</IF_ERRORPARAM>
+    <IF_ERRORTYPE>-1</IF_ERRORTYPE>
+    <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+    <IF_ERRORID>-1</IF_ERRORID>
+    <OBJ_DEVPING_ID>
+        <Instance>
+            <ParaName>_InstID</ParaName>
+            <ParaValue>IGD</ParaValue>
+            <ParaName>DiagnosticsState</ParaName>
+            <ParaValue>Complete</ParaValue>
+            <ParaName>Host</ParaName>
+            <ParaValue>1.1.1.1</ParaValue>
+            <ParaName>Interface</ParaName>
+            <ParaValue></ParaValue>
+            <ParaName>PingAck</ParaName>
+            <ParaValue>PING&#32;1.1.1.1&#32;(1.1.1.1):&#32;56&#32;data&#32;bytes
+64&#32;bytes&#32;from&#32;1.1.1.1:&#32;seq=0&#32;ttl=57&#32;time=6.420&#32;ms
+64&#32;bytes&#32;from&#32;1.1.1.1:&#32;seq=1&#32;ttl=57&#32;time=6.110&#32;ms
+---&#32;1.1.1.1&#32;ping&#32;statistics&#32;---
+2&#32;packets&#32;transmitted,&#32;2&#32;packets&#32;received,&#32;0%&#32;packet&#32;loss
+round-trip&#32;min/avg/max&#32;=&#32;6.110/6.265/6.420&#32;ms</ParaValue>
+        </Instance>
+    </OBJ_DEVPING_ID>
+</ajax_response_xml_root>

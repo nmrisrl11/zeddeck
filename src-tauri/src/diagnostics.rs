@@ -1,4 +1,4 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::process::Stdio;
 use std::sync::{Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -36,11 +36,11 @@ const DIAGNOSTIC_TIMEOUT: Duration = Duration::from_secs(15);
 /// Per-probe TCP connect timeout for `GatewayLatency`.
 const GATEWAY_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// Maximum UTF-8 byte length preserved in `DiagnosticResult.output` (16 KB).
-const MAX_OUTPUT_BYTES: usize = 16 * 1024;
+/// Maximum UTF-8 byte length preserved in diagnostic text output (16 KB).
+pub(crate) const MAX_OUTPUT_BYTES: usize = 16 * 1024;
 
 /// Minimum cooldown interval between consecutive diagnostic runs.
-const DIAGNOSTIC_COOLDOWN: Duration = Duration::from_secs(1);
+pub(crate) const DIAGNOSTIC_COOLDOWN: Duration = Duration::from_secs(1);
 
 const MAX_DNS_RESULTS: usize = 64;
 const TRUNCATION_NOTICE: &str = "\n... (output truncated)";
@@ -80,7 +80,7 @@ pub struct DiagnosticResult {
 
 /// Lightweight concurrency and cooldown guard ensuring at most one diagnostic runs at
 /// a time and rapid clicks cannot spawn process storms.
-struct DiagnosticThrottle {
+pub(crate) struct DiagnosticThrottle {
     semaphore: Semaphore,
     last_finished_at: StdMutex<Option<Instant>>,
     cooldown: Duration,
@@ -88,7 +88,7 @@ struct DiagnosticThrottle {
 
 impl DiagnosticThrottle {
     /// Creates a new throttle guard allowing 1 concurrent run with `cooldown` between runs.
-    fn new(cooldown: Duration) -> Self {
+    pub(crate) fn new(cooldown: Duration) -> Self {
         Self {
             semaphore: Semaphore::new(1),
             last_finished_at: StdMutex::new(None),
@@ -96,7 +96,7 @@ impl DiagnosticThrottle {
         }
     }
 
-    fn try_acquire(&self) -> Result<DiagnosticPermit<'_>, RouterError> {
+    pub(crate) fn try_acquire(&self) -> Result<DiagnosticPermit<'_>, RouterError> {
         let permit = self.semaphore.try_acquire().map_err(|_| {
             RouterError::ValidationError(
                 "A network diagnostic is already running. Wait for it to finish before starting another."
@@ -108,9 +108,7 @@ impl DiagnosticThrottle {
             .last_finished_at
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(prev) = last_finished
-            && prev.elapsed() < self.cooldown
-        {
+        if last_finished.is_some_and(|prev| prev.elapsed() < self.cooldown) {
             drop(permit);
             return Err(RouterError::ValidationError(
                 "Please wait a moment before running another diagnostic.".into(),
@@ -124,7 +122,7 @@ impl DiagnosticThrottle {
     }
 }
 
-struct DiagnosticPermit<'a> {
+pub(crate) struct DiagnosticPermit<'a> {
     _permit: SemaphorePermit<'a>,
     last_finished_at: &'a StdMutex<Option<Instant>>,
 }
@@ -155,92 +153,18 @@ fn round_ms(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
-fn is_valid_rfc_hostname(candidate: &str) -> bool {
-    if candidate.is_empty() || candidate.len() > 253 {
-        return false;
-    }
-    if candidate.starts_with('-') || candidate.starts_with('.') || candidate.ends_with('.') {
-        return false;
-    }
-    if !candidate
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
-    {
-        return false;
-    }
-    // Purely numeric dot-separated tokens (e.g. `999.999.999.999` or `1.2.3.4.5`) are
-    // malformed IPv4 literals, not hostnames.
-    if candidate.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
-        return false;
-    }
-
-    for label in candidate.split('.') {
-        if label.is_empty() || label.len() > 63 {
-            return false;
-        }
-        let bytes = label.as_bytes();
-        if !bytes[0].is_ascii_alphanumeric() || !bytes[bytes.len() - 1].is_ascii_alphanumeric() {
-            return false;
-        }
-    }
-
-    true
-}
-
 /// Validates and normalizes a diagnostic target strictly according to `kind`.
 ///
 /// Security invariants:
 /// - For `GatewayLatency`, enforces RFC1918 LAN IPv4 URL validation via `security::validate_gateway_url`.
-/// - For `Ping`, `DnsLookup`, and `Traceroute`, accepts only valid IPv4/IPv6 literals or
-///   RFC-compliant ASCII hostnames (`1..=253` chars, `[a-zA-Z0-9.-]`), never starting with
-///   `-` and containing zero whitespace, control chars, or shell metacharacters.
+/// - For `Ping`, `DnsLookup`, and `Traceroute`, delegates to `security::validate_diagnostic_host_target`.
 fn validate_diagnostic_target(kind: DiagnosticKind, target: &str) -> Result<String, RouterError> {
     if kind == DiagnosticKind::GatewayLatency {
         let validated = security::validate_gateway_url(target)?;
         return Ok(security::normalize_gateway_str(&validated));
     }
 
-    if target.chars().any(char::is_control) {
-        return Err(RouterError::ValidationError(
-            "Diagnostic target cannot contain spaces or control characters.".into(),
-        ));
-    }
-    let trimmed = target.trim();
-    if trimmed.is_empty() {
-        return Err(RouterError::ValidationError(
-            "Diagnostic target cannot be empty.".into(),
-        ));
-    }
-    if trimmed.len() > 253 {
-        return Err(RouterError::ValidationError(
-            "Diagnostic target must be 253 characters or fewer.".into(),
-        ));
-    }
-    if trimmed.starts_with('-') {
-        return Err(RouterError::ValidationError(
-            "Diagnostic target cannot start with '-'.".into(),
-        ));
-    }
-    if trimmed.chars().any(char::is_whitespace) {
-        return Err(RouterError::ValidationError(
-            "Diagnostic target cannot contain spaces or control characters.".into(),
-        ));
-    }
-
-    if let Ok(ipv4) = trimmed.parse::<Ipv4Addr>() {
-        return Ok(ipv4.to_string());
-    }
-    if let Ok(ipv6) = trimmed.parse::<Ipv6Addr>() {
-        return Ok(ipv6.to_string());
-    }
-    if is_valid_rfc_hostname(trimmed) {
-        return Ok(trimmed.to_ascii_lowercase());
-    }
-
-    Err(RouterError::ValidationError(
-        "Enter a valid IPv4 address, IPv6 address, or hostname (letters, digits, dots, and hyphens only)."
-            .into(),
-    ))
+    security::validate_diagnostic_host_target(target)
 }
 
 /// Validates and defaults the optional `count` parameter (ping packets, traceroute hops,
@@ -280,7 +204,7 @@ fn validate_diagnostic_count(kind: DiagnosticKind, count: Option<u8>) -> Result<
 
 /// Truncates diagnostic text output safely on a UTF-8 character boundary so IPC payloads
 /// never exceed `max_bytes`.
-fn truncate_output(raw: &str, max_bytes: usize) -> String {
+pub(crate) fn truncate_output(raw: &str, max_bytes: usize) -> String {
     let trimmed = raw.trim_end();
     if trimmed.len() <= max_bytes {
         return trimmed.to_string();
@@ -316,17 +240,14 @@ fn parse_ping_average_latency_ms(output: &str) -> Option<f64> {
                 return Some(round_ms(ms));
             }
         }
-        if lower.contains("min/avg/max")
-            && let Some((_, rhs)) = line.split_once('=')
-        {
-            let stats_token = rhs.split_whitespace().next().unwrap_or("");
-            let mut parts = stats_token.split('/');
-            let _min = parts.next();
-            if let Some(avg_str) = parts.next()
-                && let Ok(avg) = avg_str.parse::<f64>()
-                && avg.is_finite()
-                && avg >= 0.0
-            {
+        if lower.contains("min/avg/max") {
+            let avg_ms = line
+                .split_once('=')
+                .and_then(|(_, rhs)| rhs.split_whitespace().next())
+                .and_then(|stats_token| stats_token.split('/').nth(1))
+                .and_then(|avg_str| avg_str.parse::<f64>().ok())
+                .filter(|&avg| avg.is_finite() && avg >= 0.0);
+            if let Some(avg) = avg_ms {
                 return Some(round_ms(avg));
             }
         }
@@ -363,13 +284,11 @@ fn parse_leading_ms_token(input: &str) -> Option<f64> {
             .chars()
             .take_while(|c| c.is_ascii_digit() || *c == '.')
             .collect();
-        if let Ok(val) = num_str.parse::<f64>()
-            && val.is_finite()
-            && val > 0.0
-        {
-            return Some(val / 2.0);
-        }
-        return None;
+        return num_str
+            .parse::<f64>()
+            .ok()
+            .filter(|&val| val.is_finite() && val > 0.0)
+            .map(|val| val / 2.0);
     }
 
     let num_str: String = trimmed

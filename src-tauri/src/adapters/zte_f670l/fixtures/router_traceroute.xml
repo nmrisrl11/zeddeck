@@ -1,0 +1,40 @@
+<ajax_response_xml_root>
+    <IF_ERRORPARAM>SUCC</IF_ERRORPARAM>
+    <IF_ERRORTYPE>-1</IF_ERRORTYPE>
+    <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+    <IF_ERRORID>-1</IF_ERRORID>
+    <OBJ_TRACERT_ID>
+        <Instance>
+            <ParaName>_InstID</ParaName>
+            <ParaValue>IGD</ParaValue>
+            <ParaName>Host</ParaName>
+            <ParaValue>1.1.1.1</ParaValue>
+            <ParaName>Interface</ParaName>
+            <ParaValue></ParaValue>
+            <ParaName>Timeout</ParaName>
+            <ParaValue>5000</ParaValue>
+            <ParaName>DataBlockSize</ParaName>
+            <ParaValue>38</ParaValue>
+            <ParaName>MaxHopCount</ParaName>
+            <ParaValue>30</ParaValue>
+            <ParaName>DSCP</ParaName>
+            <ParaValue>0</ParaValue>
+            <ParaName>Port</ParaName>
+            <ParaValue>33434</ParaValue>
+            <ParaName>NumberOfTries</ParaName>
+            <ParaValue>3</ParaValue>
+            <ParaName>Flag</ParaName>
+            <ParaValue>0</ParaValue>
+            <ParaName>DiagnosticsState</ParaName>
+            <ParaValue>Complete</ParaValue>
+            <ParaName>Protocol</ParaName>
+            <ParaValue>UDP</ParaValue>
+            <ParaName>Control</ParaName>
+            <ParaValue>0</ParaValue>
+            <ParaName>Result</ParaName>
+            <ParaValue>traceroute&#32;to&#32;1.1.1.1&#32;(1.1.1.1),&#32;30&#32;hops&#32;max,&#32;38&#32;byte&#32;packets
+&#32;1&#32;&#32;198.51.100.1&#32;&#32;2.110&#32;ms&#32;&#32;1.980&#32;ms&#32;&#32;2.040&#32;ms
+&#32;2&#32;&#32;1.1.1.1&#32;&#32;6.210&#32;ms&#32;&#32;6.090&#32;ms&#32;&#32;6.150&#32;ms</ParaValue>
+        </Instance>
+    </OBJ_TRACERT_ID>
+</ajax_response_xml_root>

@@ -12,10 +12,14 @@ use crate::adapters::zte_f670l::ZteF670lAdapter;
 use crate::diagnostics::{self, DiagnosticRequest, DiagnosticResult};
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, BandSteeringConfig, DashboardState, NearbyWifiNetwork, NetworkTelemetry,
-    ParentalControlPayload, ParentalControlRule, PortForwardingPayload, PortForwardingRule,
-    RouterInfo, RouterStatus, SavedProfile, WifiAdvancedSettings, WifiBand, WifiRadioSchedule,
-    WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
+    AdminPasswordPayload, BandSteeringConfig, DashboardState, DdnsConfig, DdnsUpdatePayload,
+    DhcpState, DhcpStaticLeasePayload, DmzPayload, FirewallConfigPayload, NearbyWifiNetwork,
+    NetworkTelemetry, ParentalControlPayload, ParentalControlRule, PonOpticalInfo,
+    PortForwardingPayload, PortForwardingRule, RouterDiagnosticRequest, RouterDiagnosticResult,
+    RouterInfo, RouterLogState, RouterSecurityState, RouterStatus, SavedProfile, UpnpConfigPayload,
+    UrlFilterPolicyPayload, UrlFilterRulePayload, UrlFilterState, WifiAdvancedSettings, WifiBand,
+    WifiRadioRfConfig, WifiRadioRfPayload, WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode,
+    WlanMacFilterRulePayload, WlanMacFilterState,
 };
 use crate::notifications::{self, NotificationState, NotificationStatus};
 use crate::security;
@@ -639,6 +643,174 @@ pub async fn delete_port_forwarding_rule(
     adapter.delete_port_forwarding_rule(&validated_id).await
 }
 
+/// Reads LAN IPv4 DHCP server pool configuration and static IP reservations.
+#[tauri::command]
+pub async fn get_dhcp_state(state: State<'_, AppState>) -> Result<DhcpState, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_dhcp_state().await
+}
+
+/// Validates and creates (`id: None`) or updates (`id: Some(...)`) a static DHCP IP reservation.
+#[tauri::command]
+pub async fn save_dhcp_static_lease(
+    state: State<'_, AppState>,
+    payload: DhcpStaticLeasePayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_dhcp_static_lease_payload(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.save_dhcp_static_lease(validated).await
+}
+
+/// Deletes an existing static DHCP IP reservation by router instance ID (`_InstID`).
+#[tauri::command]
+pub async fn delete_dhcp_static_lease(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), RouterError> {
+    let validated_id = security::validate_dhcp_static_lease_id(&id)?;
+    let adapter = state.active_adapter().await?;
+    adapter.delete_dhcp_static_lease(&validated_id).await
+}
+
+/// Reads per-band Wi-Fi RF channel, channel width, and transmit power settings.
+#[tauri::command]
+pub async fn get_wifi_rf_configs(
+    state: State<'_, AppState>,
+) -> Result<Vec<WifiRadioRfConfig>, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_wifi_rf_configs().await
+}
+
+/// Validates and updates a Wi-Fi radio's channel, bandwidth, and transmit power settings.
+#[tauri::command]
+pub async fn update_wifi_rf_config(
+    state: State<'_, AppState>,
+    payload: WifiRadioRfPayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_wifi_rf_payload(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.update_wifi_rf_config(validated).await
+}
+
+/// Reads aggregated DMZ, Firewall/Anti-DoS, and UPnP IGD configuration.
+#[tauri::command]
+pub async fn get_router_security_state(
+    state: State<'_, AppState>,
+) -> Result<RouterSecurityState, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_router_security_state().await
+}
+
+/// Validates and updates the router's IPv4 DMZ host configuration.
+#[tauri::command]
+pub async fn update_dmz_config(
+    state: State<'_, AppState>,
+    payload: DmzPayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_dmz_payload(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.update_dmz_config(validated).await
+}
+
+/// Validates and updates the router's Firewall level and Anti-DoS protection settings.
+#[tauri::command]
+pub async fn update_firewall_config(
+    state: State<'_, AppState>,
+    payload: FirewallConfigPayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_firewall_config_payload(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.update_firewall_config(validated).await
+}
+
+/// Validates and updates the router's UPnP IGD service configuration.
+#[tauri::command]
+pub async fn update_upnp_config(
+    state: State<'_, AppState>,
+    payload: UpnpConfigPayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_upnp_config_payload(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.update_upnp_config(validated).await
+}
+
+/// Reads the router's global URL filtering policy and configured URL filter rules.
+#[tauri::command]
+pub async fn get_url_filter_state(
+    state: State<'_, AppState>,
+) -> Result<UrlFilterState, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_url_filter_state().await
+}
+
+/// Updates the router's global URL filter enable state and blacklist/whitelist mode.
+#[tauri::command]
+pub async fn set_url_filter_policy(
+    state: State<'_, AppState>,
+    payload: UrlFilterPolicyPayload,
+) -> Result<(), RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.set_url_filter_policy(payload).await
+}
+
+/// Validates and creates (`id: None`) or updates (`id: Some(...)`) a URL filter rule.
+#[tauri::command]
+pub async fn save_url_filter_rule(
+    state: State<'_, AppState>,
+    payload: UrlFilterRulePayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_url_filter_rule_payload(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.save_url_filter_rule(validated).await
+}
+
+/// Deletes an existing URL filter rule by router instance ID (`_InstID`).
+#[tauri::command]
+pub async fn delete_url_filter_rule(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), RouterError> {
+    let validated_id = security::validate_url_filter_rule_id(&id)?;
+    let adapter = state.active_adapter().await?;
+    adapter.delete_url_filter_rule(&validated_id).await
+}
+
+/// Runs a ping or traceroute diagnostic directly on the router.
+#[tauri::command]
+pub async fn run_router_diagnostic(
+    state: State<'_, AppState>,
+    request: RouterDiagnosticRequest,
+) -> Result<RouterDiagnosticResult, RouterError> {
+    let validated = security::validate_router_diagnostic_request(&request)?;
+    let adapter = state.active_adapter().await?;
+    adapter.run_router_diagnostic(validated).await
+}
+
+/// Reads a bounded, sanitized snapshot of the router's internal syslog.
+#[tauri::command]
+pub async fn get_router_logs(state: State<'_, AppState>) -> Result<RouterLogState, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_router_logs().await
+}
+
+/// Reads the router's Dynamic DNS configuration without returning any plaintext password.
+#[tauri::command]
+pub async fn get_ddns_config(state: State<'_, AppState>) -> Result<DdnsConfig, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_ddns_config().await
+}
+
+/// Validates and updates the router's Dynamic DNS client configuration.
+#[tauri::command]
+pub async fn update_ddns_config(
+    state: State<'_, AppState>,
+    payload: DdnsUpdatePayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_ddns_update_payload(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.update_ddns_config(validated).await
+}
+
 /// Validates a Wi-Fi SSID/password update (including optional VAP isolation and max clients)
 /// and applies it through the active router adapter.
 #[tauri::command]
@@ -748,6 +920,15 @@ pub async fn get_network_telemetry(
 ) -> Result<NetworkTelemetry, RouterError> {
     let adapter = state.active_adapter().await?;
     adapter.get_network_telemetry().await
+}
+
+/// Reads Fiber / GPON optical transceiver telemetry (requires superadmin `adminpldt` on ZTE F670L).
+#[tauri::command]
+pub async fn get_pon_optical_info(
+    state: State<'_, AppState>,
+) -> Result<PonOpticalInfo, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_pon_optical_info().await
 }
 
 /// Validates and updates the active router admin password.

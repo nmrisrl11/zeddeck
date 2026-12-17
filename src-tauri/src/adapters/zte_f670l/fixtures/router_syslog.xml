@@ -1,0 +1,21 @@
+<ajax_response_xml_root>
+    <IF_ERRORPARAM>SUCC</IF_ERRORPARAM>
+    <IF_ERRORTYPE>-1</IF_ERRORTYPE>
+    <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+    <IF_ERRORID>-1</IF_ERRORID>
+    <OBJ_LOG_ID>
+        <Instance>
+            <ParaName>_InstID</ParaName>
+            <ParaValue>IGD</ParaValue>
+            <ParaName>LogEnable</ParaName>
+            <ParaValue>1</ParaValue>
+            <ParaName>LogLevel</ParaName>
+            <ParaValue>4</ParaValue>
+            <ParaName>logStr</ParaName>
+            <ParaValue>2026-01-15T08:00:01Z&#32;[Notice]&#32;System&#32;boot&#32;completed&#32;normally
+2026-01-15T08:00:05Z&#32;[Notice]&#32;PON&#32;optical&#32;link&#32;synchronized
+2026-01-15T08:00:12Z&#32;[Notice]&#32;WAN&#32;DHCP&#32;lease&#32;acquired&#32;on&#32;DEV.IP.IF3
+2026-01-15T08:01:00Z&#32;[Warning]&#32;WLAN&#32;2.4GHz&#32;channel&#32;scan&#32;finished</ParaValue>
+        </Instance>
+    </OBJ_LOG_ID>
+</ajax_response_xml_root>

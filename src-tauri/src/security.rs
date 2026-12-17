@@ -1,4 +1,4 @@
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 use reqwest::redirect;
@@ -6,7 +6,9 @@ use url::{Host, Url};
 
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, ParentalControlPayload, PortForwardingPayload, WifiUpdatePayload,
+    AdminPasswordPayload, DdnsUpdatePayload, DhcpStaticLeasePayload, DmzPayload,
+    FirewallConfigPayload, ParentalControlPayload, PortForwardingPayload, RouterDiagnosticRequest,
+    UpnpConfigPayload, UrlFilterRulePayload, WifiRadioRfPayload, WifiUpdatePayload,
     WlanMacFilterRulePayload,
 };
 
@@ -183,8 +185,8 @@ fn is_keyring_account_shared<'a>(
 ) -> Result<bool, RouterError> {
     let target = keyring_account(gateway, username)?;
     for (other_gateway, other_username) in remaining_pairs {
-        if let Ok(other_account) = keyring_account(other_gateway, other_username)
-            && other_account == target
+        if keyring_account(other_gateway, other_username)
+            .is_ok_and(|other_account| other_account == target)
         {
             return Ok(true);
         }
@@ -518,13 +520,386 @@ pub fn validate_wlan_mac_filter_rule(
 /// Validates a port forwarding rule instance identifier (`_InstID`), rejecting empty,
 /// control-character, or sentinel (`-1`) values.
 pub fn validate_port_forwarding_rule_id(id: &str) -> Result<String, RouterError> {
+    validate_instance_id(id, "Port forwarding rule identifier cannot be empty.")
+}
+
+fn validate_instance_id(id: &str, empty_message: &str) -> Result<String, RouterError> {
     let trimmed = id.trim();
     if trimmed.is_empty() || trimmed == "-1" || trimmed.chars().any(char::is_control) {
-        return Err(RouterError::ValidationError(
-            "Port forwarding rule identifier cannot be empty.".into(),
-        ));
+        return Err(RouterError::ValidationError(empty_message.into()));
     }
     Ok(trimmed.to_string())
+}
+
+/// Validates a static DHCP lease instance identifier (`_InstID`).
+pub fn validate_dhcp_static_lease_id(id: &str) -> Result<String, RouterError> {
+    validate_instance_id(id, "DHCP static lease identifier cannot be empty.")
+}
+
+/// Validates and normalizes a [`DhcpStaticLeasePayload`] before sending it to the router.
+pub fn validate_dhcp_static_lease_payload(
+    payload: &DhcpStaticLeasePayload,
+) -> Result<DhcpStaticLeasePayload, RouterError> {
+    let id = match payload.id.as_deref() {
+        Some(raw) => Some(validate_dhcp_static_lease_id(raw)?),
+        None => None,
+    };
+    let name = validate_rule_name(&payload.name, 32)?;
+    let mac_address = validate_mac_address(&payload.mac_address)?;
+    let ip_address = validate_lan_client_ipv4(&payload.ip_address)?;
+
+    Ok(DhcpStaticLeasePayload {
+        id,
+        name,
+        mac_address,
+        ip_address,
+    })
+}
+
+/// Validates and normalizes a [`WifiRadioRfPayload`] before sending it to the router.
+pub fn validate_wifi_rf_payload(
+    payload: &WifiRadioRfPayload,
+) -> Result<WifiRadioRfPayload, RouterError> {
+    let id = validate_instance_id(&payload.id, "Wi-Fi radio identifier cannot be empty.")?;
+
+    let channel = payload.channel.trim();
+    if channel.chars().any(char::is_control) || channel.len() > 16 {
+        return Err(RouterError::ValidationError(
+            "Wi-Fi channel value is invalid.".into(),
+        ));
+    }
+    if !payload.auto_channel && (channel.is_empty() || !channel.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(RouterError::ValidationError(
+            "Select a valid numeric Wi-Fi channel when Auto Channel is off.".into(),
+        ));
+    }
+
+    let bandwidth = payload.bandwidth.trim();
+    if bandwidth.is_empty() || bandwidth.len() > 16 || bandwidth.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Select a valid Wi-Fi channel bandwidth.".into(),
+        ));
+    }
+
+    if !(1..=100).contains(&payload.tx_power_percent) {
+        return Err(RouterError::ValidationError(
+            "Wi-Fi transmit power must be between 1% and 100%.".into(),
+        ));
+    }
+
+    Ok(WifiRadioRfPayload {
+        id,
+        auto_channel: payload.auto_channel,
+        auto_channel_skip_dfs: payload.auto_channel && payload.auto_channel_skip_dfs,
+        channel: channel.to_string(),
+        bandwidth: bandwidth.to_string(),
+        tx_power_percent: payload.tx_power_percent,
+    })
+}
+
+/// Validates and normalizes a [`DmzPayload`] before sending it to the router.
+///
+/// When `enabled` is `true`, `internal_client` MUST be a strict RFC1918 LAN IPv4 address.
+/// When `enabled` is `false`, `internal_client` may be blank or a valid RFC1918 LAN IPv4 address.
+pub fn validate_dmz_payload(payload: &DmzPayload) -> Result<DmzPayload, RouterError> {
+    let trimmed = payload.internal_client.trim();
+    let internal_client = if payload.enabled {
+        validate_lan_client_ipv4(trimmed)?
+    } else if trimmed.is_empty() {
+        String::new()
+    } else {
+        validate_lan_client_ipv4(trimmed)?
+    };
+
+    Ok(DmzPayload {
+        enabled: payload.enabled,
+        internal_client,
+    })
+}
+
+/// Validates a [`FirewallConfigPayload`] against ZTE F670L firmware bounds
+/// (`firewall_dos_lua.lua`: `Threshold` in `1..=65535`).
+pub fn validate_firewall_config_payload(
+    payload: &FirewallConfigPayload,
+) -> Result<FirewallConfigPayload, RouterError> {
+    if !(1..=65_535).contains(&payload.dos_threshold) {
+        return Err(RouterError::ValidationError(
+            "Anti-DoS threshold must be between 1 and 65535.".into(),
+        ));
+    }
+
+    Ok(payload.clone())
+}
+
+/// Validates an [`UpnpConfigPayload`] against ZTE F670L firmware bounds
+/// (`upnp_upnp_lua.lua`: `ADPeriod` in `4..=1440` minutes, `TTL` in `1..=255` hops).
+pub fn validate_upnp_config_payload(
+    payload: &UpnpConfigPayload,
+) -> Result<UpnpConfigPayload, RouterError> {
+    if !(4..=1_440).contains(&payload.advertisement_period_minutes) {
+        return Err(RouterError::ValidationError(
+            "UPnP advertisement period must be between 4 and 1440 minutes.".into(),
+        ));
+    }
+    if !(1..=255).contains(&payload.ttl) {
+        return Err(RouterError::ValidationError(
+            "UPnP TTL must be between 1 and 255 hops.".into(),
+        ));
+    }
+
+    Ok(payload.clone())
+}
+
+/// Validates a URL filter rule instance identifier (`_InstID`).
+pub fn validate_url_filter_rule_id(id: &str) -> Result<String, RouterError> {
+    validate_instance_id(id, "URL filter rule identifier cannot be empty.")
+}
+
+/// Validates and normalizes a [`UrlFilterRulePayload`] before sending it to the router.
+///
+/// Matches ZTE F670L firmware bounds (`firewall_urlfilter_m.lua`):
+/// - `name`: `1..=32` UTF-8 bytes, no control characters.
+/// - `url`: `1..=128` printable ASCII characters without whitespace or control characters.
+pub fn validate_url_filter_rule_payload(
+    payload: &UrlFilterRulePayload,
+) -> Result<UrlFilterRulePayload, RouterError> {
+    let id = match payload.id.as_deref() {
+        Some(raw) => Some(validate_url_filter_rule_id(raw)?),
+        None => None,
+    };
+
+    let name = validate_rule_name(&payload.name, 32)?;
+
+    if payload.url.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "URL filter pattern cannot contain control characters.".into(),
+        ));
+    }
+    let url = payload.url.trim();
+    if url.is_empty() {
+        return Err(RouterError::ValidationError(
+            "URL filter pattern cannot be empty.".into(),
+        ));
+    }
+    if url.len() > 128 {
+        return Err(RouterError::ValidationError(
+            "URL filter pattern must be 128 characters or fewer.".into(),
+        ));
+    }
+    if !url.bytes().all(|b| (0x21..=0x7E).contains(&b)) {
+        return Err(RouterError::ValidationError(
+            "URL filter pattern must use printable ASCII characters without spaces.".into(),
+        ));
+    }
+
+    Ok(UrlFilterRulePayload {
+        id,
+        name,
+        url: url.to_string(),
+    })
+}
+
+/// Checks whether `candidate` is an RFC-compliant ASCII hostname (`1..=253` chars,
+/// dot-separated alphanumeric/hyphen labels, never purely numeric).
+pub fn is_valid_rfc_hostname(candidate: &str) -> bool {
+    if candidate.is_empty() || candidate.len() > 253 {
+        return false;
+    }
+    if candidate.starts_with('-') || candidate.starts_with('.') || candidate.ends_with('.') {
+        return false;
+    }
+    if !candidate
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
+        return false;
+    }
+    // Purely numeric dot-separated tokens (e.g. `999.999.999.999` or `1.2.3.4.5`) are
+    // malformed IPv4 literals, not hostnames.
+    if candidate.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return false;
+    }
+
+    for label in candidate.split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return false;
+        }
+        let bytes = label.as_bytes();
+        if !bytes[0].is_ascii_alphanumeric() || !bytes[bytes.len() - 1].is_ascii_alphanumeric() {
+            return false;
+        }
+    }
+
+    true
+}
+
+/// Validates and normalizes an IPv4, IPv6, or RFC-compliant ASCII hostname diagnostic target,
+/// rejecting leading `-`, whitespace, control characters, and shell metacharacters.
+pub fn validate_diagnostic_host_target(target: &str) -> Result<String, RouterError> {
+    if target.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Diagnostic target cannot contain spaces or control characters.".into(),
+        ));
+    }
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return Err(RouterError::ValidationError(
+            "Diagnostic target cannot be empty.".into(),
+        ));
+    }
+    if trimmed.len() > 253 {
+        return Err(RouterError::ValidationError(
+            "Diagnostic target must be 253 characters or fewer.".into(),
+        ));
+    }
+    if trimmed.starts_with('-') {
+        return Err(RouterError::ValidationError(
+            "Diagnostic target cannot start with '-'.".into(),
+        ));
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err(RouterError::ValidationError(
+            "Diagnostic target cannot contain spaces or control characters.".into(),
+        ));
+    }
+
+    if let Ok(ipv4) = trimmed.parse::<Ipv4Addr>() {
+        return Ok(ipv4.to_string());
+    }
+    if let Ok(ipv6) = trimmed.parse::<Ipv6Addr>() {
+        return Ok(ipv6.to_string());
+    }
+    if is_valid_rfc_hostname(trimmed) {
+        return Ok(trimmed.to_ascii_lowercase());
+    }
+
+    Err(RouterError::ValidationError(
+        "Enter a valid IPv4 address, IPv6 address, or hostname (letters, digits, dots, and hyphens only)."
+            .into(),
+    ))
+}
+
+/// Validates and normalizes a [`RouterDiagnosticRequest`] before invoking router-side ping/traceroute.
+pub fn validate_router_diagnostic_request(
+    request: &RouterDiagnosticRequest,
+) -> Result<RouterDiagnosticRequest, RouterError> {
+    let target = validate_diagnostic_host_target(&request.target)?;
+
+    let interface_id = match request.interface_id.as_deref() {
+        Some(raw) => {
+            if raw.chars().any(char::is_control) {
+                return Err(RouterError::ValidationError(
+                    "Interface identifier cannot contain control characters.".into(),
+                ));
+            }
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                if trimmed.len() > 64 || !trimmed.bytes().all(|b| (0x21..=0x7E).contains(&b)) {
+                    return Err(RouterError::ValidationError(
+                        "Interface identifier must use printable ASCII characters without spaces."
+                            .into(),
+                    ));
+                }
+                Some(trimmed.to_string())
+            }
+        }
+        None => None,
+    };
+
+    Ok(RouterDiagnosticRequest {
+        kind: request.kind,
+        target,
+        interface_id,
+    })
+}
+
+/// Validates and normalizes a [`DdnsUpdatePayload`] before sending it to the router.
+///
+/// Security invariant: Never echoes `password` in error messages.
+pub fn validate_ddns_update_payload(
+    payload: &DdnsUpdatePayload,
+) -> Result<DdnsUpdatePayload, RouterError> {
+    if payload.provider.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "DDNS provider name cannot contain control characters.".into(),
+        ));
+    }
+    let provider = payload.provider.trim();
+    if payload.enabled && provider.is_empty() {
+        return Err(RouterError::ValidationError(
+            "Select a DDNS provider before enabling Dynamic DNS.".into(),
+        ));
+    }
+    if provider.len() > 64 || !provider.bytes().all(|b| (0x21..=0x7E).contains(&b)) {
+        return Err(RouterError::ValidationError(
+            "DDNS provider name must use printable ASCII characters without spaces.".into(),
+        ));
+    }
+
+    if payload.username.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "DDNS username cannot contain control characters.".into(),
+        ));
+    }
+    let username = payload.username.trim();
+    if payload.enabled && username.is_empty() {
+        return Err(RouterError::ValidationError(
+            "DDNS username cannot be empty when Dynamic DNS is enabled.".into(),
+        ));
+    }
+    if username.len() > 64 || !username.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
+        return Err(RouterError::ValidationError(
+            "DDNS username must be 64 printable ASCII characters or fewer.".into(),
+        ));
+    }
+
+    if payload.domain_name.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "DDNS domain name cannot contain control characters.".into(),
+        ));
+    }
+    let domain_name = payload.domain_name.trim();
+    let provider_omits_domain =
+        provider.eq_ignore_ascii_case("DtDNS") || provider.eq_ignore_ascii_case("phddns");
+    if payload.enabled && !provider_omits_domain && domain_name.is_empty() {
+        return Err(RouterError::ValidationError(
+            "DDNS hostname cannot be empty when Dynamic DNS is enabled.".into(),
+        ));
+    }
+    if !domain_name.is_empty() && (domain_name.len() > 128 || !is_valid_rfc_hostname(domain_name)) {
+        return Err(RouterError::ValidationError(
+            "DDNS domain name must be a valid hostname (1–128 characters, letters, digits, dots, and hyphens only)."
+                .into(),
+        ));
+    }
+
+    let password = match payload.password.as_deref() {
+        Some(raw) if !raw.is_empty() => {
+            if raw.len() > 64 {
+                return Err(RouterError::ValidationError(
+                    "DDNS password must be 64 characters or fewer.".into(),
+                ));
+            }
+            if !raw.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
+                return Err(RouterError::ValidationError(
+                    "DDNS password must use printable ASCII characters only.".into(),
+                ));
+            }
+            Some(raw.to_string())
+        }
+        _ => None,
+    };
+
+    Ok(DdnsUpdatePayload {
+        enabled: payload.enabled,
+        provider: provider.to_string(),
+        username: username.to_string(),
+        password,
+        domain_name: domain_name.to_ascii_lowercase(),
+    })
 }
 
 /// Validates a port forwarding target LAN host IPv4 address.
@@ -1305,5 +1680,341 @@ mod tests {
             validate_port_forwarding_payload(&sentinel),
             Err(RouterError::ValidationError(_))
         ));
+    }
+
+    #[test]
+    fn validates_dhcp_static_lease_payload_and_ids() {
+        assert_eq!(
+            validate_dhcp_static_lease_id(" DEV.V4DHCP.Server.Pool1.Bind1 ").unwrap(),
+            "DEV.V4DHCP.Server.Pool1.Bind1"
+        );
+        for bad_id in ["", "   ", "-1", "BAD\nID"] {
+            assert!(matches!(
+                validate_dhcp_static_lease_id(bad_id),
+                Err(RouterError::ValidationError(_))
+            ));
+        }
+
+        let valid = DhcpStaticLeasePayload {
+            id: None,
+            name: "  Home NAS  ".into(),
+            mac_address: "02-aa-bb-cc-dd-50".into(),
+            ip_address: " 192.168.1.50 ".into(),
+        };
+        let norm = validate_dhcp_static_lease_payload(&valid).unwrap();
+        assert_eq!(norm.name, "Home NAS");
+        assert_eq!(norm.mac_address, "02:AA:BB:CC:DD:50");
+        assert_eq!(norm.ip_address, "192.168.1.50");
+
+        let mut bad_ip = valid.clone();
+        bad_ip.ip_address = "127.0.0.1".into();
+        assert!(matches!(
+            validate_dhcp_static_lease_payload(&bad_ip),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut bad_mac = valid.clone();
+        bad_mac.mac_address = "FF:FF:FF:FF:FF:FF".into();
+        assert!(matches!(
+            validate_dhcp_static_lease_payload(&bad_mac),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut long_name = valid;
+        long_name.name = "x".repeat(33);
+        assert!(matches!(
+            validate_dhcp_static_lease_payload(&long_name),
+            Err(RouterError::ValidationError(_))
+        ));
+    }
+
+    #[test]
+    fn validates_wifi_rf_dmz_firewall_and_upnp_payloads() {
+        use crate::models::FirewallLevel;
+
+        let rf = WifiRadioRfPayload {
+            id: " DEV.WIFI.RD2 ".into(),
+            auto_channel: false,
+            auto_channel_skip_dfs: true,
+            channel: " 149 ".into(),
+            bandwidth: " 80MHz ".into(),
+            tx_power_percent: 80,
+        };
+        let norm_rf = validate_wifi_rf_payload(&rf).unwrap();
+        assert_eq!(norm_rf.id, "DEV.WIFI.RD2");
+        assert!(!norm_rf.auto_channel_skip_dfs); // cleared when manual channel selected
+        assert_eq!(norm_rf.channel, "149");
+        assert_eq!(norm_rf.bandwidth, "80MHz");
+
+        let mut bad_rf_power = rf.clone();
+        bad_rf_power.tx_power_percent = 0;
+        assert!(matches!(
+            validate_wifi_rf_payload(&bad_rf_power),
+            Err(RouterError::ValidationError(_))
+        ));
+        bad_rf_power.tx_power_percent = 101;
+        assert!(matches!(
+            validate_wifi_rf_payload(&bad_rf_power),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut bad_rf_ch = rf;
+        bad_rf_ch.channel = "Auto".into();
+        assert!(matches!(
+            validate_wifi_rf_payload(&bad_rf_ch),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        // DMZ: requires strict RFC1918 when enabled; allows blank when disabled
+        assert_eq!(
+            validate_dmz_payload(&DmzPayload {
+                enabled: false,
+                internal_client: "   ".into(),
+            })
+            .unwrap()
+            .internal_client,
+            ""
+        );
+        assert!(matches!(
+            validate_dmz_payload(&DmzPayload {
+                enabled: true,
+                internal_client: "".into(),
+            }),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_dmz_payload(&DmzPayload {
+                enabled: true,
+                internal_client: "8.8.8.8".into(),
+            }),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert_eq!(
+            validate_dmz_payload(&DmzPayload {
+                enabled: true,
+                internal_client: " 192.168.1.90 ".into(),
+            })
+            .unwrap()
+            .internal_client,
+            "192.168.1.90"
+        );
+
+        // Firewall: Threshold 1..=65535
+        assert!(
+            validate_firewall_config_payload(&FirewallConfigPayload {
+                enabled: true,
+                level: FirewallLevel::High,
+                dos_enabled: true,
+                dos_threshold: 1,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_firewall_config_payload(&FirewallConfigPayload {
+                enabled: true,
+                level: FirewallLevel::Medium,
+                dos_enabled: true,
+                dos_threshold: 65_535,
+            })
+            .is_ok()
+        );
+        for bad_thresh in [0, 65_536] {
+            assert!(matches!(
+                validate_firewall_config_payload(&FirewallConfigPayload {
+                    enabled: true,
+                    level: FirewallLevel::Low,
+                    dos_enabled: true,
+                    dos_threshold: bad_thresh,
+                }),
+                Err(RouterError::ValidationError(_))
+            ));
+        }
+
+        // UPnP: ADPeriod 4..=1440, TTL 1..=255
+        assert!(
+            validate_upnp_config_payload(&UpnpConfigPayload {
+                enabled: true,
+                advertisement_period_minutes: 4,
+                ttl: 1,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_upnp_config_payload(&UpnpConfigPayload {
+                enabled: false,
+                advertisement_period_minutes: 1_440,
+                ttl: 255,
+            })
+            .is_ok()
+        );
+        for (period, ttl) in [(3, 4), (1_441, 4), (30, 0), (30, 256)] {
+            assert!(matches!(
+                validate_upnp_config_payload(&UpnpConfigPayload {
+                    enabled: true,
+                    advertisement_period_minutes: period,
+                    ttl,
+                }),
+                Err(RouterError::ValidationError(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn validates_url_filter_rule_payload_and_id() {
+        assert_eq!(
+            validate_url_filter_rule_id(" IGD.FWURL1 ").unwrap(),
+            "IGD.FWURL1"
+        );
+        for bad_id in ["", "   ", "-1", "IGD\nURL1"] {
+            assert!(matches!(
+                validate_url_filter_rule_id(bad_id),
+                Err(RouterError::ValidationError(_))
+            ));
+        }
+
+        let valid = validate_url_filter_rule_payload(&UrlFilterRulePayload {
+            id: None,
+            name: "  Block Example  ".into(),
+            url: "  example.org/ads  ".into(),
+        })
+        .expect("valid URL filter rule should pass");
+        assert_eq!(valid.name, "Block Example");
+        assert_eq!(valid.url, "example.org/ads");
+
+        // Rejects long name, empty/space/control/long/non-ASCII URL
+        assert!(matches!(
+            validate_url_filter_rule_payload(&UrlFilterRulePayload {
+                id: None,
+                name: "x".repeat(33),
+                url: "example.org".into(),
+            }),
+            Err(RouterError::ValidationError(_))
+        ));
+        for bad_url in [
+            "",
+            "   ",
+            "example.org/has space",
+            "example.org\nfoo",
+            "exämple.org",
+            &"a".repeat(129),
+        ] {
+            assert!(
+                matches!(
+                    validate_url_filter_rule_payload(&UrlFilterRulePayload {
+                        id: None,
+                        name: "Rule".into(),
+                        url: bad_url.into(),
+                    }),
+                    Err(RouterError::ValidationError(_))
+                ),
+                "expected ValidationError for url {bad_url:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_router_diagnostic_request_and_blocks_injection() {
+        use crate::models::RouterDiagnosticKind;
+
+        let ok = validate_router_diagnostic_request(&RouterDiagnosticRequest {
+            kind: RouterDiagnosticKind::Ping,
+            target: " Example.COM ".into(),
+            interface_id: Some(" DEV.IP.IF3 ".into()),
+        })
+        .expect("valid diagnostic request should pass");
+        assert_eq!(ok.target, "example.com");
+        assert_eq!(ok.interface_id.as_deref(), Some("DEV.IP.IF3"));
+
+        let blank_iface = validate_router_diagnostic_request(&RouterDiagnosticRequest {
+            kind: RouterDiagnosticKind::Traceroute,
+            target: "1.1.1.1".into(),
+            interface_id: Some("   ".into()),
+        })
+        .expect("blank interface_id normalizes to None");
+        assert_eq!(blank_iface.interface_id, None);
+
+        for bad_target in [
+            "",
+            "-c",
+            "--help",
+            "1.1.1.1; rm -rf /",
+            "1.1.1.1 && id",
+            "999.999.999.999",
+            "host\nname",
+        ] {
+            assert!(
+                matches!(
+                    validate_router_diagnostic_request(&RouterDiagnosticRequest {
+                        kind: RouterDiagnosticKind::Ping,
+                        target: bad_target.into(),
+                        interface_id: None,
+                    }),
+                    Err(RouterError::ValidationError(_))
+                ),
+                "expected ValidationError for target {bad_target:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_ddns_update_payload_without_echoing_password() {
+        let ok = validate_ddns_update_payload(&DdnsUpdatePayload {
+            enabled: true,
+            provider: " No-IP ".into(),
+            username: " homeuser ".into(),
+            password: Some("ValidDdnsPass123!".into()),
+            domain_name: " MyHome.Example.NET ".into(),
+        })
+        .expect("valid enabled DDNS payload should pass");
+        assert_eq!(ok.provider, "No-IP");
+        assert_eq!(ok.username, "homeuser");
+        assert_eq!(ok.domain_name, "myhome.example.net");
+        assert_eq!(ok.password.as_deref(), Some("ValidDdnsPass123!"));
+
+        // Disabled DDNS allows blank fields
+        let disabled = validate_ddns_update_payload(&DdnsUpdatePayload {
+            enabled: false,
+            provider: "DynDNS".into(),
+            username: String::new(),
+            password: Some(String::new()),
+            domain_name: String::new(),
+        })
+        .expect("disabled DDNS with blank fields should pass");
+        assert_eq!(disabled.password, None);
+
+        // Enabled DDNS requires provider, username, and valid hostname (except DtDNS)
+        assert!(matches!(
+            validate_ddns_update_payload(&DdnsUpdatePayload {
+                enabled: true,
+                provider: "No-IP".into(),
+                username: String::new(),
+                password: None,
+                domain_name: "home.example.net".into(),
+            }),
+            Err(RouterError::ValidationError(_))
+        ));
+        assert!(matches!(
+            validate_ddns_update_payload(&DdnsUpdatePayload {
+                enabled: true,
+                provider: "No-IP".into(),
+                username: "user".into(),
+                password: None,
+                domain_name: "not a host!".into(),
+            }),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        // Password validation errors never echo password
+        let bad_pw = "SecretNonAsciiPass\n\u{00E9}";
+        let err = validate_ddns_update_payload(&DdnsUpdatePayload {
+            enabled: true,
+            provider: "DynDNS".into(),
+            username: "user".into(),
+            password: Some(bad_pw.into()),
+            domain_name: "home.example.net".into(),
+        })
+        .unwrap_err();
+        assert!(matches!(err, RouterError::ValidationError(_)));
+        assert!(!err.to_string().contains(bad_pw));
     }
 }

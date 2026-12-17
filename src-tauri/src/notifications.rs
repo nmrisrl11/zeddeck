@@ -60,9 +60,7 @@ impl NotificationState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        if let Some(last) = *guard
-            && now.saturating_duration_since(last) < self.min_interval
-        {
+        if guard.is_some_and(|last| now.saturating_duration_since(last) < self.min_interval) {
             return false;
         }
 

@@ -1,5 +1,8 @@
 mod auth;
 mod controls;
+mod controls_lan;
+mod controls_security;
+mod controls_system;
 mod crypto;
 mod xml;
 
@@ -14,10 +17,14 @@ use url::Url;
 use crate::adapters::{BoxFuture, RouterAdapter};
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, NearbyWifiNetwork, NetworkTelemetry,
-    ParentalControlPayload, ParentalControlRule, PortForwardingPayload, PortForwardingRule,
-    RouterInfo, RouterStatus, WifiAdvancedSettings, WifiBand, WifiNetwork, WifiRadioSchedule,
-    WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
+    AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, DdnsConfig, DdnsUpdatePayload,
+    DhcpState, DhcpStaticLeasePayload, DmzPayload, FirewallConfigPayload, NearbyWifiNetwork,
+    NetworkTelemetry, ParentalControlPayload, ParentalControlRule, PonOpticalInfo,
+    PortForwardingPayload, PortForwardingRule, RouterDiagnosticRequest, RouterDiagnosticResult,
+    RouterInfo, RouterLogState, RouterSecurityState, RouterStatus, UpnpConfigPayload,
+    UrlFilterPolicyPayload, UrlFilterRulePayload, UrlFilterState, WifiAdvancedSettings, WifiBand,
+    WifiNetwork, WifiRadioRfConfig, WifiRadioRfPayload, WifiRadioSchedule, WifiUpdatePayload,
+    WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
 };
 use crate::security;
 
@@ -37,7 +44,43 @@ const DATA_PARENT_CTRL: &str = "firewall_parentctrl_lua.lua";
 const VIEW_DEVICE_REBOOT: &str = "devMgr";
 const DATA_DEVICE_REBOOT: &str = "devmgr_restartmgr_lua.lua";
 
+const VIEW_MENU3_PARAMS: &[(&str, &str)] = &[("Menu3Location", "0")];
+
 const FORM_URLENCODED_UTF8: &str = "application/x-www-form-urlencoded; charset=UTF-8";
+
+/// Shared DRY helper verifying that a `menuView` HTML response rendered an expected UI marker
+/// (returning `SessionExpired` on timeout or `UnsupportedPrivilege(err_msg)` on standard-`admin` denial).
+fn check_view_markers_or_err(
+    html: &str,
+    markers: &[&str],
+    err_msg: &str,
+) -> Result<(), RouterError> {
+    if xml::is_session_timeout(html) {
+        return Err(RouterError::SessionExpired);
+    }
+    if markers.iter().any(|marker| html.contains(marker)) {
+        Ok(())
+    } else {
+        Err(RouterError::UnsupportedPrivilege(err_msg.into()))
+    }
+}
+
+/// Shared DRY helper verifying that a `menuData` XML response contains at least one expected
+/// `<OBJ_*` container (returning `SessionExpired` on timeout or `UnsupportedPrivilege(err_msg)` on denial).
+fn check_xml_objects_or_err(
+    body: &str,
+    expected_objects: &[&str],
+    err_msg: &str,
+) -> Result<(), RouterError> {
+    if xml::is_session_timeout(body) {
+        return Err(RouterError::SessionExpired);
+    }
+    if expected_objects.iter().any(|obj| body.contains(obj)) {
+        Ok(())
+    } else {
+        Err(RouterError::UnsupportedPrivilege(err_msg.into()))
+    }
+}
 
 /// In-memory session state for an active ZTE F670L connection.
 ///
@@ -183,9 +226,7 @@ impl ZteF670lAdapter {
         if let Some(pem) = pubkey {
             guard.rsa_pubkey_pem = Some(pem);
         }
-        if let Some(tok) = token
-            && !tok.trim().is_empty()
-        {
+        if let Some(tok) = token.filter(|t| !t.trim().is_empty()) {
             guard.session_token = Some(tok);
         }
     }
@@ -221,9 +262,7 @@ impl ZteF670lAdapter {
     }
 
     async fn update_session_token(&self, token: Option<String>) {
-        if let Some(tok) = token
-            && !tok.trim().is_empty()
-        {
+        if let Some(tok) = token.filter(|t| !t.trim().is_empty()) {
             let mut guard = self.session.lock().await;
             guard.session_token = Some(tok);
         }
@@ -440,6 +479,50 @@ impl ZteF670lAdapter {
             .await
     }
 
+    async fn fetch_menu_data_pair_once(
+        &self,
+        menu_view_tag: &str,
+        first_data_tag: &str,
+        second_data_tag: &str,
+    ) -> Result<(String, String), RouterError> {
+        self.prime_menu_view(menu_view_tag).await?;
+        let first = self
+            .get_menu_data_once(first_data_tag, &[], false, None)
+            .await?;
+        if xml::is_session_timeout(&first) {
+            return Err(RouterError::SessionExpired);
+        }
+        let second = self
+            .get_menu_data_once(second_data_tag, &[], false, None)
+            .await?;
+        if xml::is_session_timeout(&second) {
+            return Err(RouterError::SessionExpired);
+        }
+        Ok((first, second))
+    }
+
+    /// DRY helper that primes `menuView` ONCE and fetches two `menuData` endpoints on the same
+    /// view (eliminating a redundant `menuView` GET roundtrip), with single-retry on `SessionTimeout`.
+    async fn get_primed_menu_data_pair(
+        &self,
+        menu_view_tag: &str,
+        first_data_tag: &str,
+        second_data_tag: &str,
+    ) -> Result<(String, String), RouterError> {
+        match self
+            .fetch_menu_data_pair_once(menu_view_tag, first_data_tag, second_data_tag)
+            .await
+        {
+            Ok(pair) => Ok(pair),
+            Err(RouterError::SessionExpired) => {
+                self.reauthenticate().await?;
+                self.fetch_menu_data_pair_once(menu_view_tag, first_data_tag, second_data_tag)
+                    .await
+            }
+            Err(err) => Err(err),
+        }
+    }
+
     /// Submits a `menuData` POST request with fresh `_sessionTOKEN` and ZTE `Check` integrity header.
     ///
     /// When `allow_mid_flight_reset` is `true`, treats connection drops while the router restarts
@@ -538,9 +621,7 @@ impl ZteF670lAdapter {
             let retry_body = self
                 .post_menu_data_once(menu_data_tag, fields, allow_mid_flight_reset)
                 .await?;
-            if let Some(ref xml_resp) = retry_body
-                && xml::is_session_timeout(xml_resp)
-            {
+            if retry_body.as_deref().is_some_and(xml::is_session_timeout) {
                 return Err(RouterError::SessionExpired);
             }
             return Ok(retry_body);
@@ -797,10 +878,11 @@ impl RouterAdapter for ZteF670lAdapter {
                 .get_primed_menu_data(VIEW_STATUS_MGR, DATA_STATUS_MGR)
                 .await?;
             let (uptime, cpu, mem) = xml::parse_router_metrics(&status_xml)?;
-            let devices = self.get_connected_devices().await?;
 
+            // Return router health telemetry directly without re-fetching connected devices;
+            // `commands::fetch_dashboard_state` merges the already-fetched device list via `RouterStatus::from_devices`.
             Ok(RouterStatus::from_devices(
-                &devices,
+                &[],
                 uptime,
                 cpu,
                 mem,
@@ -811,11 +893,12 @@ impl RouterAdapter for ZteF670lAdapter {
 
     fn get_connected_devices(&self) -> BoxFuture<'_, Result<Vec<ConnectedDevice>, RouterError>> {
         Box::pin(async move {
-            let lan_xml = self
-                .get_primed_menu_data(VIEW_LOCAL_NET_STATUS, DATA_LAN_DEVICES)
-                .await?;
-            let wlan_xml = self
-                .get_primed_menu_data(VIEW_LOCAL_NET_STATUS, DATA_WLAN_CLIENTS)
+            let (lan_xml, wlan_xml) = self
+                .get_primed_menu_data_pair(
+                    VIEW_LOCAL_NET_STATUS,
+                    DATA_LAN_DEVICES,
+                    DATA_WLAN_CLIENTS,
+                )
                 .await?;
 
             let lan_devices = xml::parse_lan_devices(&lan_xml)?;
@@ -1074,6 +1157,10 @@ impl RouterAdapter for ZteF670lAdapter {
         Box::pin(async move { self.fetch_network_telemetry().await })
     }
 
+    fn get_pon_optical_info(&self) -> BoxFuture<'_, Result<PonOpticalInfo, RouterError>> {
+        Box::pin(async move { self.fetch_pon_optical_info().await })
+    }
+
     fn change_admin_password<'a>(
         &'a self,
         payload: AdminPasswordPayload,
@@ -1099,6 +1186,104 @@ impl RouterAdapter for ZteF670lAdapter {
         id: &'a str,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async move { self.remove_port_forwarding_rule(id).await })
+    }
+
+    fn get_dhcp_state(&self) -> BoxFuture<'_, Result<DhcpState, RouterError>> {
+        Box::pin(async move { self.fetch_dhcp_state().await })
+    }
+
+    fn save_dhcp_static_lease<'a>(
+        &'a self,
+        payload: DhcpStaticLeasePayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_dhcp_static_lease(payload).await })
+    }
+
+    fn delete_dhcp_static_lease<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.remove_dhcp_static_lease(id).await })
+    }
+
+    fn get_wifi_rf_configs(&self) -> BoxFuture<'_, Result<Vec<WifiRadioRfConfig>, RouterError>> {
+        Box::pin(async move { self.fetch_wifi_rf_configs().await })
+    }
+
+    fn update_wifi_rf_config<'a>(
+        &'a self,
+        payload: WifiRadioRfPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_wifi_rf_config(payload).await })
+    }
+
+    fn get_router_security_state(&self) -> BoxFuture<'_, Result<RouterSecurityState, RouterError>> {
+        Box::pin(async move { self.fetch_router_security_state().await })
+    }
+
+    fn update_dmz_config<'a>(
+        &'a self,
+        payload: DmzPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_dmz_config(payload).await })
+    }
+
+    fn update_firewall_config<'a>(
+        &'a self,
+        payload: FirewallConfigPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_firewall_config(payload).await })
+    }
+
+    fn update_upnp_config<'a>(
+        &'a self,
+        payload: UpnpConfigPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_upnp_config(payload).await })
+    }
+
+    fn get_url_filter_state(&self) -> BoxFuture<'_, Result<UrlFilterState, RouterError>> {
+        Box::pin(async move { self.fetch_url_filter_state().await })
+    }
+
+    fn set_url_filter_policy<'a>(
+        &'a self,
+        payload: UrlFilterPolicyPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_url_filter_policy(payload).await })
+    }
+
+    fn save_url_filter_rule<'a>(
+        &'a self,
+        payload: UrlFilterRulePayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_url_filter_rule(payload).await })
+    }
+
+    fn delete_url_filter_rule<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.remove_url_filter_rule(id).await })
+    }
+
+    fn run_router_diagnostic<'a>(
+        &'a self,
+        request: RouterDiagnosticRequest,
+    ) -> BoxFuture<'a, Result<RouterDiagnosticResult, RouterError>> {
+        Box::pin(async move { self.execute_router_diagnostic(request).await })
+    }
+
+    fn get_router_logs(&self) -> BoxFuture<'_, Result<RouterLogState, RouterError>> {
+        Box::pin(async move { self.fetch_router_logs().await })
+    }
+
+    fn get_ddns_config(&self) -> BoxFuture<'_, Result<DdnsConfig, RouterError>> {
+        Box::pin(async move { self.fetch_ddns_config().await })
+    }
+
+    fn update_ddns_config<'a>(
+        &'a self,
+        payload: DdnsUpdatePayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_ddns_config(payload).await })
     }
 }
 

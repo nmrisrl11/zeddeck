@@ -1,0 +1,29 @@
+<ajax_response_xml_root>
+    <IF_ERRORPARAM>SUCC</IF_ERRORPARAM>
+    <IF_ERRORTYPE>-1</IF_ERRORTYPE>
+    <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+    <IF_ERRORID>-1</IF_ERRORID>
+    <OBJ_DDNSCLIENT_ID>
+        <Instance>
+            <ParaName>_InstID</ParaName>
+            <ParaValue>IGD.DDNSC1</ParaValue>
+            <ParaName>UserType</ParaName>
+            <ParaValue>0</ParaValue>
+            <ParaName>Enable</ParaName>
+            <ParaValue>1</ParaValue>
+            <ParaName>Service</ParaName>
+            <ParaValue>No-IP</ParaValue>
+            <ParaName>Username</ParaName>
+            <ParaValue>homeuser</ParaValue>
+            <ParaName>Password</ParaName>
+            <ParaValue>ExampleDdnsPass!</ParaValue>
+            <ParaName>DomainName</ParaName>
+            <ParaValue>home.example.net</ParaValue>
+            <ParaName>Status</ParaName>
+            <ParaValue>Connected</ParaValue>
+            <ParaName>Interface</ParaName>
+            <ParaValue>DEV.IP.IF3</ParaValue>
+        </Instance>
+    </OBJ_DDNSCLIENT_ID>
+    <encode>Password</encode>
+</ajax_response_xml_root>

@@ -3,10 +3,14 @@ use std::pin::Pin;
 
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, NearbyWifiNetwork, NetworkTelemetry,
-    ParentalControlPayload, ParentalControlRule, PortForwardingPayload, PortForwardingRule,
-    RouterInfo, RouterStatus, WifiAdvancedSettings, WifiBand, WifiNetwork, WifiRadioSchedule,
-    WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
+    AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, DdnsConfig, DdnsUpdatePayload,
+    DhcpState, DhcpStaticLeasePayload, DmzPayload, FirewallConfigPayload, NearbyWifiNetwork,
+    NetworkTelemetry, ParentalControlPayload, ParentalControlRule, PonOpticalInfo,
+    PortForwardingPayload, PortForwardingRule, RouterDiagnosticRequest, RouterDiagnosticResult,
+    RouterInfo, RouterLogState, RouterSecurityState, RouterStatus, UpnpConfigPayload,
+    UrlFilterPolicyPayload, UrlFilterRulePayload, UrlFilterState, WifiAdvancedSettings, WifiBand,
+    WifiNetwork, WifiRadioRfConfig, WifiRadioRfPayload, WifiRadioSchedule, WifiUpdatePayload,
+    WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
 };
 
 pub(crate) mod zte_f670l;
@@ -230,6 +234,15 @@ pub(crate) trait RouterAdapter: Send + Sync {
         })
     }
 
+    /// Reads Fiber / GPON optical transceiver telemetry (requires superadmin on ZTE F670L).
+    fn get_pon_optical_info(&self) -> BoxFuture<'_, Result<PonOpticalInfo, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Fiber / PON optical telemetry is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
     /// Updates the active router admin account password.
     fn change_admin_password<'a>(
         &'a self,
@@ -274,6 +287,193 @@ pub(crate) trait RouterAdapter: Send + Sync {
         Box::pin(async {
             Err(RouterError::UnsupportedPrivilege(
                 "Port forwarding is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Reads the LAN IPv4 DHCP server pool configuration and static IP reservations.
+    fn get_dhcp_state(&self) -> BoxFuture<'_, Result<DhcpState, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "DHCP configuration is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Creates (`payload.id == None`) or updates (`payload.id == Some(...)`) a static DHCP IP reservation.
+    fn save_dhcp_static_lease<'a>(
+        &'a self,
+        _payload: DhcpStaticLeasePayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "DHCP static leases are not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Deletes a static DHCP IP reservation by router instance identifier (`_InstID`).
+    fn delete_dhcp_static_lease<'a>(
+        &'a self,
+        _id: &'a str,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "DHCP static leases are not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Reads per-band Wi-Fi RF channel, channel width, and transmit power settings.
+    fn get_wifi_rf_configs(&self) -> BoxFuture<'_, Result<Vec<WifiRadioRfConfig>, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Manual Wi-Fi RF controls are not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Updates a Wi-Fi radio's channel, bandwidth, and transmit power settings.
+    fn update_wifi_rf_config<'a>(
+        &'a self,
+        _payload: WifiRadioRfPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Manual Wi-Fi RF controls are not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Reads aggregated DMZ, Firewall/Anti-DoS, and UPnP IGD configuration.
+    fn get_router_security_state(&self) -> BoxFuture<'_, Result<RouterSecurityState, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Router security and UPnP controls are not supported by this router adapter."
+                    .into(),
+            ))
+        })
+    }
+
+    /// Updates the router's IPv4 DMZ host setting.
+    fn update_dmz_config<'a>(
+        &'a self,
+        _payload: DmzPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "DMZ configuration is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Updates the router's Firewall level and Anti-DoS protection settings.
+    fn update_firewall_config<'a>(
+        &'a self,
+        _payload: FirewallConfigPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Firewall configuration is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Updates the router's UPnP IGD service configuration.
+    fn update_upnp_config<'a>(
+        &'a self,
+        _payload: UpnpConfigPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "UPnP configuration is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Reads the router's global URL filtering policy and configured URL filter rules.
+    fn get_url_filter_state(&self) -> BoxFuture<'_, Result<UrlFilterState, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "URL filtering is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Updates the global URL filter enable toggle and blacklist/whitelist mode.
+    fn set_url_filter_policy<'a>(
+        &'a self,
+        _payload: UrlFilterPolicyPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "URL filtering is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Creates (`payload.id == None`) or updates (`payload.id == Some(...)`) a URL filter rule.
+    fn save_url_filter_rule<'a>(
+        &'a self,
+        _payload: UrlFilterRulePayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "URL filtering is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Deletes a URL filter rule by router instance identifier (`_InstID`).
+    fn delete_url_filter_rule<'a>(
+        &'a self,
+        _id: &'a str,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "URL filtering is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Runs a ping or traceroute diagnostic directly on the router.
+    fn run_router_diagnostic<'a>(
+        &'a self,
+        _request: RouterDiagnosticRequest,
+    ) -> BoxFuture<'a, Result<RouterDiagnosticResult, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Router-side network diagnostics are not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Reads a bounded, sanitized snapshot of the router's internal syslog.
+    fn get_router_logs(&self) -> BoxFuture<'_, Result<RouterLogState, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Router system logs are not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Reads the router's Dynamic DNS configuration without returning any password.
+    fn get_ddns_config(&self) -> BoxFuture<'_, Result<DdnsConfig, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Dynamic DNS configuration is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Updates the router's Dynamic DNS client configuration.
+    fn update_ddns_config<'a>(
+        &'a self,
+        _payload: DdnsUpdatePayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Dynamic DNS configuration is not supported by this router adapter.".into(),
             ))
         })
     }

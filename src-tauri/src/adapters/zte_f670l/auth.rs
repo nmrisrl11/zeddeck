@@ -197,12 +197,17 @@ fn unescape_js_hex_escapes(raw: &str) -> String {
     let mut i = 0;
 
     while i < bytes.len() {
-        if bytes[i] == b'\\'
+        let hex_byte = if bytes[i] == b'\\'
             && i + 3 < bytes.len()
             && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X')
-            && let Ok(hex_str) = std::str::from_utf8(&bytes[i + 2..i + 4])
-            && let Ok(decoded) = u8::from_str_radix(hex_str, 16)
         {
+            std::str::from_utf8(&bytes[i + 2..i + 4])
+                .ok()
+                .and_then(|hex_str| u8::from_str_radix(hex_str, 16).ok())
+        } else {
+            None
+        };
+        if let Some(decoded) = hex_byte {
             out.push(decoded);
             i += 4;
             continue;
@@ -351,16 +356,17 @@ fn is_session_locked_message(msg: &str) -> bool {
 ///
 /// Security invariant: Never echoes tokens, passwords, or raw router payloads in error messages.
 pub(super) fn classify_login_response(resp: &LoginEntryResponse) -> Result<(), RouterError> {
-    if let Some(secs) = resp.locking_time
-        && secs > 0
-    {
+    if let Some(secs) = resp.locking_time.filter(|&secs| secs > 0) {
         return Err(RouterError::SessionLocked(format!(
             "Too many failed login attempts or active session lock. Try again in {secs} seconds."
         )));
     }
 
-    if let Some(err_msg) = resp.login_err_msg.as_deref().map(str::trim)
-        && !err_msg.is_empty()
+    if let Some(err_msg) = resp
+        .login_err_msg
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
     {
         if is_session_locked_message(err_msg) {
             return Err(RouterError::SessionLocked(
@@ -370,11 +376,13 @@ pub(super) fn classify_login_response(resp: &LoginEntryResponse) -> Result<(), R
         return Err(RouterError::InvalidCredentials);
     }
 
-    if resp.login_need_refresh != Some(true)
-        && let Some(prompt) = resp.prompt_msg.as_deref().map(str::trim)
-        && !prompt.is_empty()
-        && is_session_locked_message(prompt)
-    {
+    let prompt_locked = resp.login_need_refresh != Some(true)
+        && resp
+            .prompt_msg
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|prompt| !prompt.is_empty() && is_session_locked_message(prompt));
+    if prompt_locked {
         return Err(RouterError::SessionLocked(
             "Another admin session may already be active on the router. Close any open router browser tabs and try again.".into(),
         ));

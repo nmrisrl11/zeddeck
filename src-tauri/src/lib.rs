@@ -47,7 +47,10 @@ pub fn run() {
         .manage(NotificationState::new())
         .setup(move |app| {
             tray::init_tray(app.handle())?;
-            if start_minimized && let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = start_minimized
+                .then(|| app.get_webview_window("main"))
+                .flatten()
+            {
                 let _ = window.hide();
             }
             Ok(())
@@ -82,6 +85,23 @@ pub fn run() {
             commands::get_port_forwarding_rules,
             commands::save_port_forwarding_rule,
             commands::delete_port_forwarding_rule,
+            commands::get_dhcp_state,
+            commands::save_dhcp_static_lease,
+            commands::delete_dhcp_static_lease,
+            commands::get_wifi_rf_configs,
+            commands::update_wifi_rf_config,
+            commands::get_router_security_state,
+            commands::update_dmz_config,
+            commands::update_firewall_config,
+            commands::update_upnp_config,
+            commands::get_url_filter_state,
+            commands::set_url_filter_policy,
+            commands::save_url_filter_rule,
+            commands::delete_url_filter_rule,
+            commands::run_router_diagnostic,
+            commands::get_router_logs,
+            commands::get_ddns_config,
+            commands::update_ddns_config,
             commands::update_wifi_network,
             commands::get_wifi_advanced_settings,
             commands::set_wifi_radio_enabled,
@@ -93,6 +113,7 @@ pub fn run() {
             commands::trigger_channel_refresh,
             commands::scan_surrounding_wifi,
             commands::get_network_telemetry,
+            commands::get_pon_optical_info,
             commands::change_admin_password,
             commands::set_minimize_to_tray,
             commands::update_tray_status,

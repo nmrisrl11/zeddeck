@@ -57,9 +57,7 @@ impl TrayState {
     pub fn update_status(&self, app: &AppHandle, raw_label: &str) {
         let label = sanitize_tray_label(raw_label);
 
-        if let Ok(guard) = self.status_item.lock()
-            && let Some(item) = guard.as_ref()
-        {
+        if let Ok(Some(item)) = self.status_item.lock().as_deref() {
             let _ = item.set_text(&label);
         }
 

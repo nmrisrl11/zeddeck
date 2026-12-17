@@ -1,0 +1,24 @@
+<ajax_response_xml_root>
+    <IF_ERRORPARAM>SUCC</IF_ERRORPARAM>
+    <IF_ERRORTYPE>-1</IF_ERRORTYPE>
+    <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+    <IF_ERRORID>-1</IF_ERRORID>
+    <OBJ_FWURL_ID>
+        <Instance>
+            <ParaName>_InstID</ParaName>
+            <ParaValue>IGD.FWURL1</ParaValue>
+            <ParaName>Name</ParaName>
+            <ParaValue>Block Ads</ParaValue>
+            <ParaName>Url</ParaName>
+            <ParaValue>ads.example.org</ParaValue>
+        </Instance>
+        <Instance>
+            <ParaName>_InstID</ParaName>
+            <ParaValue>IGD.FWURL2</ParaValue>
+            <ParaName>Name</ParaName>
+            <ParaValue>Block Tracker</ParaValue>
+            <ParaName>Url</ParaName>
+            <ParaValue>tracker.example.net/pixel</ParaValue>
+        </Instance>
+    </OBJ_FWURL_ID>
+</ajax_response_xml_root>

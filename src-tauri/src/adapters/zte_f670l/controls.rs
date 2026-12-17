@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, BandSteeringConfig, NearbyWifiNetwork, NetworkTelemetry,
+    AdminPasswordPayload, BandSteeringConfig, NearbyWifiNetwork, NetworkTelemetry, PonOpticalInfo,
     PortForwardingPayload, PortForwardingProtocol, PortForwardingRule, WifiAdvancedSettings,
     WifiBand, WifiRadioSchedule, WifiRadioState, WlanMacFilterMode, WlanMacFilterPolicy,
     WlanMacFilterRulePayload, WlanMacFilterState,
@@ -10,7 +10,10 @@ use crate::models::{
 use crate::security;
 
 use super::xml::{AccountUserRaw, BandSteeringRaw, WlanBasicOnOffRaw, WpsEntryRaw};
-use super::{VIEW_LOCAL_NET_STATUS, VIEW_WLAN_BASIC, ZteF670lAdapter, crypto, xml};
+use super::{
+    VIEW_LOCAL_NET_STATUS, VIEW_MENU3_PARAMS, VIEW_WLAN_BASIC, ZteF670lAdapter,
+    check_view_markers_or_err, check_xml_objects_or_err, crypto, xml,
+};
 
 const VIEW_WLAN_ADVANCED: &str = "wlanAdvanced";
 const DATA_WLAN_MAC_FILTER_POLICY: &str = "wlan_macfilteraclpolicy_lua.lua";
@@ -42,52 +45,76 @@ const VIEW_ACCOUNT_MGR: &str = "accountMgr";
 const DATA_ACCOUNT_MGR: &str = "devauth_accountmgr_lua.lua";
 
 const VIEW_PORT_FORWARDING: &str = "portForwarding";
-const VIEW_PORT_FORWARDING_PARAMS: &[(&str, &str)] = &[("Menu3Location", "0")];
 const DATA_PORT_FORWARDING: &str = "firewall_portforwarding_lua.lua";
+
+const VIEW_PON_OPTICAL_INFO: &str = "ponopticalinfo";
+const DATA_PON_OPTICAL_INFO: &str = "optical_info_lua.lua";
 
 const PORT_FORWARDING_PRIVILEGE_MSG: &str =
     "Port forwarding requires a superadmin (adminpldt) router account on ZTE F670L firmware.";
 
-fn port_forwarding_privilege_error() -> RouterError {
-    RouterError::UnsupportedPrivilege(PORT_FORWARDING_PRIVILEGE_MSG.into())
-}
+const PON_OPTICAL_PRIVILEGE_MSG: &str = "Fiber / PON optical telemetry requires a superadmin (adminpldt) router account on ZTE F670L firmware.";
 
 fn map_port_forwarding_privilege_err(err: RouterError) -> RouterError {
     match err {
-        RouterError::UnsupportedPrivilege(_) => port_forwarding_privilege_error(),
+        RouterError::UnsupportedPrivilege(_) => {
+            RouterError::UnsupportedPrivilege(PORT_FORWARDING_PRIVILEGE_MSG.into())
+        }
         other => other,
     }
+}
+
+fn map_pon_optical_privilege_err(err: RouterError) -> RouterError {
+    match err {
+        RouterError::UnsupportedPrivilege(_) => {
+            RouterError::UnsupportedPrivilege(PON_OPTICAL_PRIVILEGE_MSG.into())
+        }
+        other => other,
+    }
+}
+
+/// Verifies that `menuView` (`_tag=ponopticalinfo&Menu3Location=0`) rendered the PON Optical UI
+/// rather than a privilege-denied stub, login redirect, or empty response.
+fn check_pon_optical_view_access(html: &str) -> Result<(), RouterError> {
+    check_view_markers_or_err(
+        html,
+        &[
+            DATA_PON_OPTICAL_INFO,
+            "OBJ_PON_OPTICALPARA_ID",
+            "id=\"PonInfoOptical\"",
+        ],
+        PON_OPTICAL_PRIVILEGE_MSG,
+    )
+}
+
+/// Verifies that `GET optical_info_lua.lua` returned a PON Optical XML payload rather than
+/// a privilege denial or redirect on standard `admin` accounts.
+fn check_pon_optical_data_access(body: &str) -> Result<(), RouterError> {
+    check_xml_objects_or_err(
+        body,
+        &[
+            "<OBJ_PON_OPTICALPARA_ID",
+            "<OBJ_GPONREGSTATUS_ID",
+            "<OBJ_LOS_INFO_ID",
+        ],
+        PON_OPTICAL_PRIVILEGE_MSG,
+    )
 }
 
 /// Verifies that the `menuView` (`_tag=portForwarding&Menu3Location=0`) HTML actually rendered
 /// the Port Forwarding UI rather than an access-denied stub, login redirect, or empty response.
 fn check_port_forwarding_view_access(html: &str) -> Result<(), RouterError> {
-    if xml::is_session_timeout(html) {
-        return Err(RouterError::SessionExpired);
-    }
-
-    if html.contains(DATA_PORT_FORWARDING)
-        || html.contains("OBJ_FWPM_ID")
-        || html.contains("id=\"PortForwarding\"")
-    {
-        Ok(())
-    } else {
-        Err(port_forwarding_privilege_error())
-    }
+    check_view_markers_or_err(
+        html,
+        &[DATA_PORT_FORWARDING, "OBJ_FWPM_ID", "id=\"PortForwarding\""],
+        PORT_FORWARDING_PRIVILEGE_MSG,
+    )
 }
 
 /// Verifies that `GET firewall_portforwarding_lua.lua` returned a Port Forwarding XML container
 /// rather than a privilege denial / non-XML redirect on standard `admin` accounts.
 fn check_port_forwarding_data_access(body: &str) -> Result<(), RouterError> {
-    if xml::is_session_timeout(body) {
-        return Err(RouterError::SessionExpired);
-    }
-
-    if body.contains("<OBJ_FWPM_ID") {
-        Ok(())
-    } else {
-        Err(port_forwarding_privilege_error())
-    }
+    check_xml_objects_or_err(body, &["<OBJ_FWPM_ID"], PORT_FORWARDING_PRIVILEGE_MSG)
 }
 
 fn port_forwarding_protocol_wire_value(protocol: PortForwardingProtocol) -> &'static str {
@@ -605,14 +632,14 @@ impl ZteF670lAdapter {
     pub(super) async fn fetch_wlan_mac_filter_state(
         &self,
     ) -> Result<WlanMacFilterState, RouterError> {
-        let policy_xml = self
-            .get_primed_menu_data(VIEW_WLAN_ADVANCED, DATA_WLAN_MAC_FILTER_POLICY)
+        let (policy_xml, rules_xml) = self
+            .get_primed_menu_data_pair(
+                VIEW_WLAN_ADVANCED,
+                DATA_WLAN_MAC_FILTER_POLICY,
+                DATA_WLAN_MAC_FILTER_RULE,
+            )
             .await?;
         let policies = xml::parse_wlan_mac_filter_policies(&policy_xml)?;
-
-        let rules_xml = self
-            .get_primed_menu_data(VIEW_WLAN_ADVANCED, DATA_WLAN_MAC_FILTER_RULE)
-            .await?;
         let rules = xml::parse_wlan_mac_filter_rules(&rules_xml, &policies)?;
 
         Ok(WlanMacFilterState { policies, rules })
@@ -947,6 +974,33 @@ impl ZteF670lAdapter {
         })
     }
 
+    async fn fetch_pon_optical_xml_once(&self) -> Result<String, RouterError> {
+        let html = self
+            .prime_menu_view_with_params(VIEW_PON_OPTICAL_INFO, VIEW_MENU3_PARAMS)
+            .await
+            .map_err(map_pon_optical_privilege_err)?;
+        check_pon_optical_view_access(&html)?;
+
+        let body = self
+            .get_menu_data_once(DATA_PON_OPTICAL_INFO, &[], false, None)
+            .await
+            .map_err(map_pon_optical_privilege_err)?;
+        check_pon_optical_data_access(&body)?;
+        Ok(body)
+    }
+
+    pub(super) async fn fetch_pon_optical_info(&self) -> Result<PonOpticalInfo, RouterError> {
+        let xml_body = match self.fetch_pon_optical_xml_once().await {
+            Ok(body) => body,
+            Err(RouterError::SessionExpired) => {
+                self.reauthenticate().await?;
+                self.fetch_pon_optical_xml_once().await?
+            }
+            Err(err) => return Err(err),
+        };
+        xml::parse_pon_optical_info(&xml_body)
+    }
+
     pub(super) async fn apply_admin_password_change(
         &self,
         payload: AdminPasswordPayload,
@@ -1000,7 +1054,7 @@ impl ZteF670lAdapter {
 
     async fn prime_port_forwarding_view_once(&self) -> Result<(), RouterError> {
         let html = self
-            .prime_menu_view_with_params(VIEW_PORT_FORWARDING, VIEW_PORT_FORWARDING_PARAMS)
+            .prime_menu_view_with_params(VIEW_PORT_FORWARDING, VIEW_MENU3_PARAMS)
             .await
             .map_err(map_port_forwarding_privilege_err)?;
         check_port_forwarding_view_access(&html)
@@ -1067,7 +1121,7 @@ impl ZteF670lAdapter {
         let maybe_body = self
             .post_primed_menu_data_with_view_params(
                 VIEW_PORT_FORWARDING,
-                VIEW_PORT_FORWARDING_PARAMS,
+                VIEW_MENU3_PARAMS,
                 DATA_PORT_FORWARDING,
                 &fields,
                 false,
@@ -1097,7 +1151,7 @@ impl ZteF670lAdapter {
         let maybe_body = self
             .post_primed_menu_data_with_view_params(
                 VIEW_PORT_FORWARDING,
-                VIEW_PORT_FORWARDING_PARAMS,
+                VIEW_MENU3_PARAMS,
                 DATA_PORT_FORWARDING,
                 &fields,
                 false,
@@ -1682,5 +1736,46 @@ mod tests {
             del_fields[16],
             ("Btn_apply_PortForwarding".into(), String::new())
         );
+    }
+
+    #[test]
+    fn pon_optical_access_checks_distinguish_authorized_timeout_and_denied() {
+        let valid_view = r#"<div id="PonInfoOptical"><span class="form-action">/?_type=menuData&_tag=optical_info_lua.lua</span></div>"#;
+        assert!(check_pon_optical_view_access(valid_view).is_ok());
+
+        let timeout_xml = "<ajax_response_xml_root><IF_ERRORSTR>SessionTimeout</IF_ERRORSTR></ajax_response_xml_root>";
+        assert_eq!(
+            check_pon_optical_view_access(timeout_xml),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            check_pon_optical_data_access(timeout_xml),
+            Err(RouterError::SessionExpired)
+        );
+
+        for denied_view in [
+            "",
+            "<html><body>Access Denied</body></html>",
+            "<script>top.location.href='/';</script>",
+        ] {
+            assert!(matches!(
+                check_pon_optical_view_access(denied_view),
+                Err(RouterError::UnsupportedPrivilege(_))
+            ));
+        }
+
+        let valid_data = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR><OBJ_PON_OPTICALPARA_ID></OBJ_PON_OPTICALPARA_ID></ajax_response_xml_root>";
+        assert!(check_pon_optical_data_access(valid_data).is_ok());
+
+        for denied_data in [
+            "",
+            "<html><body>Forbidden</body></html>",
+            "<ajax_response_xml_root><IF_ERRORSTR>FAIL</IF_ERRORSTR></ajax_response_xml_root>",
+        ] {
+            assert!(matches!(
+                check_pon_optical_data_access(denied_data),
+                Err(RouterError::UnsupportedPrivilege(_))
+            ));
+        }
     }
 }
