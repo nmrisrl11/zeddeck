@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+	applyDdnsSimAction,
+	applyDhcpSimAction,
+	applyPortForwardingSimAction,
+	applyRouterDiagSimAction,
+	applyRouterLogsSimAction,
+	applySecuritySimAction,
+	applyUrlFilterSimAction,
+	applyWifiRfSimAction,
+	applyWorstCaseStressPreset,
+} from "@/dev/actions/group2-actions";
+import {
 	applyConnectPreset,
 	applyDiagnosticPreset,
 	applyNotificationStatusPreset,
@@ -13,6 +24,7 @@ import {
 import {
 	applyAccessControlPreset,
 	applyDevicePreset,
+	applyPonOpticalPreset,
 	applyTelemetryPreset,
 	applyWifiPreset,
 } from "@/dev/actions/telemetry-actions";
@@ -341,6 +353,427 @@ describe("dev IPC mock shim, sim actions & live/demo isolation", () => {
 		await expect(window.__TAURI_INTERNALS__?.invoke("reboot_router", {})).rejects.toMatchObject({
 			code: "unsupportedPrivilege",
 		});
+	});
+
+	it("mocks get_pon_optical_info under adminpldt and throws unsupportedPrivilege under admin", async () => {
+		expect(enterDemoSession()).toBe(true);
+		expect(getDevIpcMockSnapshot().privilegeMode).toBe("adminpldt");
+
+		const optical = (await window.__TAURI_INTERNALS__?.invoke("get_pon_optical_info", {})) as {
+			rxPowerDbm: number;
+			txPowerDbm: number;
+			temperatureC: number;
+			voltageMv: number;
+			biasCurrentMa: number;
+			losActive: boolean;
+			onuId: number;
+			regStatusCode: number;
+			ponUptimeSeconds: number;
+		};
+		expect(optical).toEqual({
+			rxPowerDbm: -21.42,
+			txPowerDbm: 2.31,
+			temperatureC: 44.8,
+			voltageMv: 3260,
+			biasCurrentMa: 13.8,
+			losActive: false,
+			onuId: 12,
+			regStatusCode: 5,
+			ponUptimeSeconds: 345_600,
+		});
+
+		applyPonOpticalPreset("los");
+		expect(useRouterStore.getState().ponOpticalInfo?.losActive).toBe(true);
+
+		applyPonOpticalPreset("unsupported");
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("unsupported");
+		expect(getDevIpcMockSnapshot().privilegeMode).toBe("admin");
+
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("get_pon_optical_info", {}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+	});
+
+	it("mocks Wave 1 DHCP, Wi-Fi RF, and Security/UPnP IPC commands and enforces adminpldt privilege gating", async () => {
+		expect(enterDemoSession()).toBe(true);
+		expect(getDevIpcMockSnapshot().privilegeMode).toBe("adminpldt");
+
+		// 1. DHCP pool & static leases CRUD
+		const dhcpInitial = (await window.__TAURI_INTERNALS__?.invoke("get_dhcp_state", {})) as {
+			pool: { minAddress: string; maxAddress: string; dnsServer1: string };
+			staticLeases: Array<{ id: string; name: string; macAddress: string; ipAddress: string }>;
+		};
+		expect(dhcpInitial.pool.minAddress).toBe("192.168.1.10");
+		expect(dhcpInitial.pool.dnsServer1).toBe("198.51.100.53");
+		expect(dhcpInitial.staticLeases.length).toBeGreaterThanOrEqual(2);
+
+		await window.__TAURI_INTERNALS__?.invoke("save_dhcp_static_lease", {
+			payload: {
+				id: null,
+				name: "Printer-Office",
+				macAddress: "02:00:00:00:00:71",
+				ipAddress: "192.168.1.71",
+			},
+		});
+		const dhcpAfterAdd = (await window.__TAURI_INTERNALS__?.invoke("get_dhcp_state", {})) as {
+			staticLeases: Array<{ id: string; name: string; macAddress: string; ipAddress: string }>;
+		};
+		const createdLease = dhcpAfterAdd.staticLeases.find((l) => l.name === "Printer-Office");
+		expect(createdLease).toBeDefined();
+		expect(createdLease?.ipAddress).toBe("192.168.1.71");
+
+		await window.__TAURI_INTERNALS__?.invoke("delete_dhcp_static_lease", {
+			id: createdLease?.id ?? "",
+		});
+		const dhcpAfterDelete = (await window.__TAURI_INTERNALS__?.invoke("get_dhcp_state", {})) as {
+			staticLeases: Array<{ id: string }>;
+		};
+		expect(dhcpAfterDelete.staticLeases.some((l) => l.id === createdLease?.id)).toBe(false);
+
+		// 2. Manual Wi-Fi RF configuration
+		const rfInitial = (await window.__TAURI_INTERNALS__?.invoke(
+			"get_wifi_rf_configs",
+			{},
+		)) as Array<{
+			id: string;
+			band: string;
+			autoChannel: boolean;
+			channel: string;
+			bandwidth: string;
+			txPowerPercent: number;
+		}>;
+		expect(rfInitial).toHaveLength(2);
+		await window.__TAURI_INTERNALS__?.invoke("update_wifi_rf_config", {
+			payload: {
+				id: "DEV.WIFI.RD1",
+				autoChannel: false,
+				autoChannelSkipDfs: false,
+				channel: "11",
+				bandwidth: "20MHz",
+				txPowerPercent: 80,
+			},
+		});
+		const rfAfter = (await window.__TAURI_INTERNALS__?.invoke("get_wifi_rf_configs", {})) as Array<{
+			id: string;
+			autoChannel: boolean;
+			channel: string;
+			bandwidth: string;
+			txPowerPercent: number;
+		}>;
+		expect(rfAfter.find((r) => r.id === "DEV.WIFI.RD1")).toMatchObject({
+			autoChannel: false,
+			channel: "11",
+			bandwidth: "20MHz",
+			txPowerPercent: 80,
+		});
+
+		// 3. Firewall, DMZ & UPnP configuration
+		const secInitial = (await window.__TAURI_INTERNALS__?.invoke(
+			"get_router_security_state",
+			{},
+		)) as {
+			dmz: { enabled: boolean; internalClient: string };
+			firewall: { enabled: boolean; level: string; dosEnabled: boolean; dosThreshold: number };
+			upnp: { enabled: boolean; advertisementPeriodMinutes: number; ttl: number };
+		};
+		expect(secInitial.firewall.level).toBe("medium");
+		expect(secInitial.dmz.enabled).toBe(false);
+		expect(secInitial.upnp.enabled).toBe(true);
+
+		await window.__TAURI_INTERNALS__?.invoke("update_dmz_config", {
+			payload: { enabled: true, internalClient: "192.168.1.40" },
+		});
+		await window.__TAURI_INTERNALS__?.invoke("update_firewall_config", {
+			payload: { enabled: true, level: "high", dosEnabled: true, dosThreshold: 150 },
+		});
+		await window.__TAURI_INTERNALS__?.invoke("update_upnp_config", {
+			payload: { enabled: false, advertisementPeriodMinutes: 60, ttl: 8 },
+		});
+
+		const secAfter = (await window.__TAURI_INTERNALS__?.invoke(
+			"get_router_security_state",
+			{},
+		)) as typeof secInitial;
+		expect(secAfter.dmz).toMatchObject({ enabled: true, internalClient: "192.168.1.40" });
+		expect(secAfter.firewall).toEqual({
+			enabled: true,
+			level: "high",
+			dosEnabled: true,
+			dosThreshold: 150,
+		});
+		expect(secAfter.upnp).toEqual({
+			enabled: false,
+			advertisementPeriodMinutes: 60,
+			ttl: 8,
+		});
+
+		// 4. Standard admin rejects adminpldt-gated DHCP & Security/UPnP commands
+		setDevPrivilegeMode("admin");
+		await expect(window.__TAURI_INTERNALS__?.invoke("get_dhcp_state", {})).rejects.toMatchObject({
+			code: "unsupportedPrivilege",
+		});
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("save_dhcp_static_lease", {
+				payload: {
+					id: null,
+					name: "Blocked",
+					macAddress: "02:00:00:00:00:71",
+					ipAddress: "192.168.1.71",
+				},
+			}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("delete_dhcp_static_lease", { id: "IGD.DHCPBIND1" }),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("get_router_security_state", {}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("update_dmz_config", {
+				payload: { enabled: false, internalClient: "" },
+			}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("update_firewall_config", {
+				payload: { enabled: true, level: "medium", dosEnabled: true, dosThreshold: 200 },
+			}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("update_upnp_config", {
+				payload: { enabled: true, advertisementPeriodMinutes: 30, ttl: 4 },
+			}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+
+		exitDemoSession();
+		expect(useRouterStore.getState().dhcpStatus).toBe("idle");
+		expect(useRouterStore.getState().wifiRfStatus).toBe("idle");
+		expect(useRouterStore.getState().securityStatus).toBe("idle");
+	});
+
+	it("mocks Wave 2 URL Filter, Router Diagnostics, Syslog, and DDNS IPC commands with adminpldt gating", async () => {
+		expect(enterDemoSession()).toBe(true);
+		expect(getDevIpcMockSnapshot().privilegeMode).toBe("adminpldt");
+
+		// 1. URL Filter policy & rules CRUD
+		const urlInitial = (await window.__TAURI_INTERNALS__?.invoke("get_url_filter_state", {})) as {
+			enabled: boolean;
+			mode: string;
+			rules: Array<{ id: string; name: string; url: string }>;
+		};
+		expect(urlInitial.enabled).toBe(true);
+		expect(urlInitial.mode).toBe("blacklist");
+		expect(urlInitial.rules.length).toBeGreaterThanOrEqual(2);
+
+		await window.__TAURI_INTERNALS__?.invoke("set_url_filter_policy", {
+			payload: { enabled: true, mode: "whitelist" },
+		});
+		await window.__TAURI_INTERNALS__?.invoke("save_url_filter_rule", {
+			payload: { id: null, name: "Docs-Site", url: "docs.example.org" },
+		});
+		const urlAfterAdd = (await window.__TAURI_INTERNALS__?.invoke("get_url_filter_state", {})) as {
+			mode: string;
+			rules: Array<{ id: string; name: string; url: string }>;
+		};
+		expect(urlAfterAdd.mode).toBe("whitelist");
+		const createdRule = urlAfterAdd.rules.find((r) => r.name === "Docs-Site");
+		expect(createdRule?.url).toBe("docs.example.org");
+
+		await window.__TAURI_INTERNALS__?.invoke("delete_url_filter_rule", {
+			id: createdRule?.id ?? "",
+		});
+		const urlAfterDel = (await window.__TAURI_INTERNALS__?.invoke("get_url_filter_state", {})) as {
+			rules: Array<{ id: string }>;
+		};
+		expect(urlAfterDel.rules.some((r) => r.id === createdRule?.id)).toBe(false);
+
+		// 2. Router-side diagnostic & router syslog
+		const diagRes = (await window.__TAURI_INTERNALS__?.invoke("run_router_diagnostic", {
+			request: { kind: "ping", target: "1.1.1.1" },
+		})) as { kind: string; target: string; completed: boolean; output: string };
+		expect(diagRes.kind).toBe("ping");
+		expect(diagRes.target).toBe("1.1.1.1");
+		expect(diagRes.completed).toBe(true);
+		expect(diagRes.output).toContain("PING 1.1.1.1");
+
+		const logs = (await window.__TAURI_INTERNALS__?.invoke("get_router_logs", {})) as {
+			enabled: boolean;
+			entries: string[];
+		};
+		expect(logs.enabled).toBe(true);
+		expect(logs.entries.length).toBeGreaterThanOrEqual(3);
+
+		// 3. DDNS update never returns plaintext password
+		const ddnsInitial = (await window.__TAURI_INTERNALS__?.invoke("get_ddns_config", {})) as {
+			enabled: boolean;
+			hasPassword: boolean;
+			supportedProviders: string[];
+		};
+		expect(ddnsInitial.enabled).toBe(false);
+		expect(ddnsInitial.hasPassword).toBe(false);
+		expect(ddnsInitial.supportedProviders).toContain("No-IP");
+
+		await window.__TAURI_INTERNALS__?.invoke("update_ddns_config", {
+			payload: {
+				enabled: true,
+				provider: "No-IP",
+				username: "demo-user",
+				password: "SyntheticDdnsPassword1!",
+				domainName: "home.example.net",
+			},
+		});
+		const ddnsAfter = (await window.__TAURI_INTERNALS__?.invoke("get_ddns_config", {})) as Record<
+			string,
+			unknown
+		>;
+		expect(ddnsAfter.enabled).toBe(true);
+		expect(ddnsAfter.hasPassword).toBe(true);
+		expect(ddnsAfter.domainName).toBe("home.example.net");
+		expect("password" in ddnsAfter).toBe(false);
+
+		// 4. Standard admin rejects all 8 Wave 2 commands with unsupportedPrivilege
+		setDevPrivilegeMode("admin");
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("get_url_filter_state", {}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("set_url_filter_policy", {
+				payload: { enabled: false, mode: "blacklist" },
+			}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("save_url_filter_rule", {
+				payload: { id: null, name: "Blocked", url: "blocked.example.com" },
+			}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("delete_url_filter_rule", { id: "IGD.FWURL1" }),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("run_router_diagnostic", {
+				request: { kind: "ping", target: "1.1.1.1" },
+			}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		await expect(window.__TAURI_INTERNALS__?.invoke("get_router_logs", {})).rejects.toMatchObject({
+			code: "unsupportedPrivilege",
+		});
+		await expect(window.__TAURI_INTERNALS__?.invoke("get_ddns_config", {})).rejects.toMatchObject({
+			code: "unsupportedPrivilege",
+		});
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("update_ddns_config", {
+				payload: {
+					enabled: false,
+					provider: "No-IP",
+					username: "",
+					password: null,
+					domainName: "",
+				},
+			}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+
+		exitDemoSession();
+		expect(useRouterStore.getState().urlFilterStatus).toBe("idle");
+		expect(useRouterStore.getState().routerLogsStatus).toBe("idle");
+		expect(useRouterStore.getState().ddnsStatus).toBe("idle");
+	});
+
+	it("executes all Group 2 Dev Simulator UI actions & worst-case stress preset strictly inside demo scope", async () => {
+		// Seed a live nickname first so we prove worst-case stress never leaks into live localStorage
+		setStorageScope("live");
+		setDeviceLabel("02:00:00:00:AA:11", "Live Only Label");
+		const liveLabelsBefore = window.localStorage.getItem("zeddeck.deviceLabels.v1");
+
+		// Refuses to hijack an active real live session
+		useRouterStore.setState({
+			connection: { status: "connected", info: { ...DEV_ROUTER_INFO } },
+		});
+		applyDhcpSimAction("clear");
+		expect(getDevIpcMockSnapshot().active).toBe(false);
+		useRouterStore.setState({ connection: { status: "idle" } });
+
+		// Enter Demo Session and test every Group 2 simulator action
+		expect(enterDemoSession()).toBe(true);
+		expect(getStorageScope()).toBe("demo");
+
+		applyDhcpSimAction("clear");
+		expect(useRouterStore.getState().dhcpState?.staticLeases).toEqual([]);
+		applyDhcpSimAction("seed");
+		expect(useRouterStore.getState().dhcpState?.staticLeases.length).toBeGreaterThanOrEqual(2);
+		applyDhcpSimAction("toggleUnsupported");
+		expect(useRouterStore.getState().dhcpStatus).toBe("unsupported");
+		applyDhcpSimAction("toggleUnsupported");
+		expect(useRouterStore.getState().dhcpStatus).toBe("ready");
+
+		applyWifiRfSimAction("manual80");
+		expect(useRouterStore.getState().wifiRfConfigs[0]?.autoChannel).toBe(false);
+		expect(useRouterStore.getState().wifiRfConfigs[1]?.bandwidth).toBe("80MHz");
+		applyWifiRfSimAction("toggleUnsupported");
+		expect(useRouterStore.getState().wifiRfStatus).toBe("unsupported");
+		applyWifiRfSimAction("auto");
+		expect(useRouterStore.getState().wifiRfStatus).toBe("ready");
+
+		applyPortForwardingSimAction("clear");
+		expect(useRouterStore.getState().portForwardingRules).toEqual([]);
+		applyPortForwardingSimAction("seed");
+		expect(useRouterStore.getState().portForwardingRules.length).toBeGreaterThanOrEqual(2);
+		applyPortForwardingSimAction("toggleUnsupported");
+		expect(useRouterStore.getState().portForwardingStatus).toBe("unsupported");
+
+		applyUrlFilterSimAction("toggleWhitelist");
+		expect(useRouterStore.getState().urlFilterState?.mode).toBe("whitelist");
+		applyUrlFilterSimAction("clear");
+		expect(useRouterStore.getState().urlFilterState?.rules).toEqual([]);
+		applyUrlFilterSimAction("toggleUnsupported");
+		expect(useRouterStore.getState().urlFilterStatus).toBe("unsupported");
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("get_url_filter_state", {}),
+		).rejects.toMatchObject({ code: "unsupportedPrivilege" });
+		applyUrlFilterSimAction("seed");
+		expect(useRouterStore.getState().urlFilterStatus).toBe("ready");
+
+		applySecuritySimAction("toggleDmz");
+		expect(useRouterStore.getState().securityState?.dmz.enabled).toBe(true);
+		const prevFw = useRouterStore.getState().securityState?.firewall.level;
+		applySecuritySimAction("cycleFirewall");
+		expect(useRouterStore.getState().securityState?.firewall.level).not.toBe(prevFw);
+		applySecuritySimAction("toggleUpnp");
+		expect(useRouterStore.getState().securityState?.upnp.enabled).toBe(false);
+		applySecuritySimAction("toggleUnsupported");
+		expect(useRouterStore.getState().securityStatus).toBe("unsupported");
+
+		applyDdnsSimAction("cycleStatus");
+		expect(useRouterStore.getState().ddnsConfig?.status).toBe("Authentication Failed");
+		applyDdnsSimAction("toggleUnsupported");
+		expect(useRouterStore.getState().ddnsStatus).toBe("unsupported");
+
+		applyRouterDiagSimAction("slowLoss");
+		expect(useRouterStore.getState().routerDiagnosticResult?.output).toContain("75% packet loss");
+		applyRouterDiagSimAction("toggleUnsupported");
+		expect(useRouterStore.getState().routerDiagnosticUnsupported).toBe(true);
+		applyRouterDiagSimAction("normal");
+		expect(useRouterStore.getState().routerDiagnosticResult?.target).toBe("1.1.1.1");
+
+		applyRouterLogsSimAction("errorBurst");
+		expect(useRouterStore.getState().routerLogs?.entries.some((e) => e.includes("[ERROR]"))).toBe(
+			true,
+		);
+		applyRouterLogsSimAction("empty");
+		expect(useRouterStore.getState().routerLogs?.entries).toEqual([]);
+		applyRouterLogsSimAction("toggleUnsupported");
+		expect(useRouterStore.getState().routerLogsStatus).toBe("unsupported");
+
+		// Worst-case stress preset populates every Group 2 view without touching live localStorage
+		applyWorstCaseStressPreset();
+		expect(useRouterStore.getState().dhcpState?.staticLeases[0]?.name).toContain("Unbreakable");
+		expect(useRouterStore.getState().portForwardingRules[0]?.name).toContain("Unbreakable");
+		expect(useRouterStore.getState().urlFilterState?.rules[0]?.url).toContain("overflow-stress");
+		expect(useRouterStore.getState().ddnsConfig?.domainName).toContain("ultra-long");
+		expect(useRouterStore.getState().routerLogs?.entries.length).toBeGreaterThanOrEqual(4);
+		expect(window.localStorage.getItem("zeddeck.deviceLabels.v1")).toBe(liveLabelsBefore);
+
+		exitDemoSession();
+		expect(getStorageScope()).toBe("live");
+		expect(window.localStorage.getItem("zeddeck.deviceLabels.v1")).toBe(liveLabelsBefore);
 	});
 
 	it("completely isolates Live localStorage from Demo events, nicknames, known MACs, and preferences", async () => {

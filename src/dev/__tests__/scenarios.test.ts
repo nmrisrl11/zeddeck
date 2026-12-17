@@ -9,6 +9,7 @@ import {
 } from "@/dev/scenarios/events";
 import {
 	buildAccessControlPreset,
+	buildPonOpticalPreset,
 	buildWifiPreset,
 	DEFAULT_SIM_PORT_FORWARDING,
 	SIM_NEARBY_24G,
@@ -41,6 +42,8 @@ describe("dev scenarios presets", () => {
 		expect(slice.wlanMacFilter?.policies.length).toBeGreaterThan(0);
 		expect(slice.portForwardingStatus).toBe("ready");
 		expect(slice.portForwardingRules?.length).toBeGreaterThanOrEqual(2);
+		expect(slice.ponOpticalStatus).toBe("ready");
+		expect(slice.ponOpticalInfo?.rxPowerDbm).toBe(-21.42);
 	});
 
 	it("validates all device presets including empty, typical, high-density (25+), and break-ui worst-case", () => {
@@ -93,6 +96,10 @@ describe("dev scenarios presets", () => {
 		const pfUnsupported = buildAccessControlPreset("portForwardingUnsupported");
 		expect(pfUnsupported.portForwardingStatus).toBe("unsupported");
 		expect(pfUnsupported.portForwardingRules).toHaveLength(0);
+		expect(buildPonOpticalPreset("optimal").ponOpticalInfo?.regStatusCode).toBe(5);
+		expect(buildPonOpticalPreset("marginal").ponOpticalInfo?.rxPowerDbm).toBe(-26.4);
+		expect(buildPonOpticalPreset("los").ponOpticalInfo?.losActive).toBe(true);
+		expect(buildPonOpticalPreset("unsupported").ponOpticalStatus).toBe("unsupported");
 
 		expect(Object.keys(CONNECT_ERROR_PRESETS)).toEqual([
 			"invalidCredentials",

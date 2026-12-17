@@ -108,5 +108,15 @@ describe("DevSimulatorMount live vs. demo visibility", () => {
 			screen.getByRole("complementary", { name: "ZedDeck Dev Simulator" }),
 		).toBeInTheDocument();
 		expect(screen.getByText("Demo Session — Sandbox")).toBeInTheDocument();
+
+		// Consolidated 4-tab drawer structure (Session, Alerts, Telemetry, System — zero Group 2 tab)
+		const tabs = screen.getAllByRole("tab");
+		expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
+			"Session",
+			"Alerts",
+			"Telemetry",
+			"System",
+		]);
+		expect(screen.queryByRole("tab", { name: /Group 2/i })).toBeNull();
 	});
 });

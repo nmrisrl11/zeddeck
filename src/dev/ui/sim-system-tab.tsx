@@ -2,6 +2,7 @@ import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { applyRouterDiagSimAction, applyRouterLogsSimAction } from "@/dev/actions/group2-actions";
 import {
 	applyDiagnosticPreset,
 	applyUpdaterPreset,
@@ -38,6 +39,8 @@ export function SimSystemTab() {
 	const unknownDeviceAlerts = useRouterStore((state) => state.unknownDeviceAlerts);
 	const autoCheckUpdates = useRouterStore((state) => state.autoCheckUpdates);
 	const pollingIntervalMs = useRouterStore((state) => state.pollingIntervalMs);
+	const routerDiagUnsupported = useRouterStore((state) => state.routerDiagnosticUnsupported);
+	const routerLogsStatus = useRouterStore((state) => state.routerLogsStatus);
 	const baseId = useId();
 
 	function handleCyclePolling(): void {
@@ -65,7 +68,7 @@ export function SimSystemTab() {
 				</div>
 			</SimSection>
 
-			<SimSection title="Diagnostics Result Presets">
+			<SimSection title="Local Diagnostics Presets">
 				<div className="flex flex-wrap gap-1.5">
 					{DIAGNOSTIC_ITEMS.map((item) => (
 						<Button
@@ -78,6 +81,67 @@ export function SimSystemTab() {
 							{item.label}
 						</Button>
 					))}
+				</div>
+			</SimSection>
+
+			<SimSection title="Router Diagnostics & System Logs">
+				<div className="flex flex-wrap gap-1.5">
+					<Button
+						type="button"
+						size="xs"
+						variant="outline"
+						onClick={() => applyRouterDiagSimAction("normal")}
+					>
+						Router Ping OK
+					</Button>
+					<Button
+						type="button"
+						size="xs"
+						variant="outline"
+						onClick={() => applyRouterDiagSimAction("slowLoss")}
+					>
+						Ping Loss/Slow
+					</Button>
+					<Button
+						type="button"
+						size="xs"
+						variant={routerDiagUnsupported ? "default" : "outline"}
+						onClick={() => applyRouterDiagSimAction("toggleUnsupported")}
+					>
+						Diag Unsupported
+					</Button>
+					<Button
+						type="button"
+						size="xs"
+						variant="outline"
+						onClick={() => applyRouterLogsSimAction("normal")}
+					>
+						Logs Normal
+					</Button>
+					<Button
+						type="button"
+						size="xs"
+						variant="destructive-outline"
+						onClick={() => applyRouterLogsSimAction("errorBurst")}
+					>
+						Logs Error Burst
+					</Button>
+					<Button
+						type="button"
+						size="xs"
+						variant="secondary"
+						onClick={() => applyRouterLogsSimAction("empty")}
+					>
+						Logs Empty
+					</Button>
+					<Button
+						type="button"
+						size="xs"
+						variant={routerLogsStatus === "unsupported" ? "default" : "outline"}
+						onClick={() => applyRouterLogsSimAction("toggleUnsupported")}
+					>
+						Logs Unsupported
+					</Button>
 				</div>
 			</SimSection>
 

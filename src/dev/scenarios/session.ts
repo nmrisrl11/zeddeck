@@ -1,6 +1,17 @@
 import { buildRouterStatus, getDevicesForPreset } from "@/dev/scenarios/devices";
+import { DEFAULT_SIM_ROUTER_LOGS } from "@/dev/scenarios/diagnostics";
 import { createSampleDeviceEvents } from "@/dev/scenarios/events";
-import { buildAccessControlPreset, buildWifiPreset, SIM_NEARBY_5G } from "@/dev/scenarios/network";
+import {
+	buildAccessControlPreset,
+	buildWifiPreset,
+	DEFAULT_SIM_DDNS_CONFIG,
+	DEFAULT_SIM_DHCP_STATE,
+	DEFAULT_SIM_PON_OPTICAL,
+	DEFAULT_SIM_SECURITY_STATE,
+	DEFAULT_SIM_URL_FILTER_STATE,
+	DEFAULT_SIM_WIFI_RF_CONFIGS,
+	SIM_NEARBY_5G,
+} from "@/dev/scenarios/network";
 import { buildTelemetryHistoryPreset } from "@/dev/scenarios/telemetry";
 import type { RouterStoreState } from "@/stores/router-store";
 import type {
@@ -177,7 +188,42 @@ export function buildDemoSessionSlice(now: number = Date.now()): Partial<RouterS
 		portForwardingError: null,
 		wifiAdvanced,
 		wifiAdvancedLoading: false,
+		dhcpState: structuredClone(DEFAULT_SIM_DHCP_STATE),
+		dhcpStatus: "ready",
+		isRefreshingDhcp: false,
+		dhcpError: null,
+		wifiRfConfigs: DEFAULT_SIM_WIFI_RF_CONFIGS.map((r) => ({
+			...r,
+			availableChannels: [...r.availableChannels],
+		})),
+		wifiRfStatus: "ready",
+		isRefreshingWifiRf: false,
+		wifiRfError: null,
+		securityState: structuredClone(DEFAULT_SIM_SECURITY_STATE),
+		securityStatus: "ready",
+		isRefreshingSecurity: false,
+		securityError: null,
+		urlFilterState: structuredClone(DEFAULT_SIM_URL_FILTER_STATE),
+		urlFilterStatus: "ready",
+		isRefreshingUrlFilter: false,
+		urlFilterError: null,
+		routerLogs: structuredClone(DEFAULT_SIM_ROUTER_LOGS),
+		routerLogsStatus: "ready",
+		isRefreshingRouterLogs: false,
+		routerLogsError: null,
+		routerDiagnosticResult: null,
+		isRunningRouterDiagnostic: false,
+		routerDiagnosticError: null,
+		routerDiagnosticUnsupported: false,
+		ddnsConfig: structuredClone(DEFAULT_SIM_DDNS_CONFIG),
+		ddnsStatus: "ready",
+		isRefreshingDdns: false,
+		ddnsError: null,
 		networkTelemetry: telemetry,
+		ponOpticalInfo: { ...DEFAULT_SIM_PON_OPTICAL },
+		ponOpticalStatus: "ready",
+		isRefreshingPonOptical: false,
+		ponOpticalError: null,
 		telemetryHistory: history,
 		deviceEvents: createSampleDeviceEvents(now),
 		nearbyNetworks: SIM_NEARBY_5G.map((n) => ({ ...n })),

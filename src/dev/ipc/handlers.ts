@@ -1,4 +1,6 @@
+import { dispatchDevLanSecurityCommand } from "@/dev/ipc/lan-security-handlers";
 import { dispatchDevNetworkCommand, type DevPrivilegeMode } from "@/dev/ipc/network-handlers";
+import { dispatchDevWave2Command } from "@/dev/ipc/wave2-handlers";
 import { buildRouterStatus, getDevicesForPreset } from "@/dev/scenarios/devices";
 import { createDiagnosticPreset } from "@/dev/scenarios/diagnostics";
 import {
@@ -42,6 +44,17 @@ export const MUTATING_IPC_COMMANDS: ReadonlySet<string> = new Set([
 	"delete_wlan_mac_filter_rule",
 	"save_port_forwarding_rule",
 	"delete_port_forwarding_rule",
+	"save_dhcp_static_lease",
+	"delete_dhcp_static_lease",
+	"update_wifi_rf_config",
+	"update_dmz_config",
+	"update_firewall_config",
+	"update_upnp_config",
+	"set_url_filter_policy",
+	"save_url_filter_rule",
+	"delete_url_filter_rule",
+	"run_router_diagnostic",
+	"update_ddns_config",
 	"set_wifi_radio_enabled",
 	"set_wifi_radio_schedule",
 	"set_band_steering_enabled",
@@ -92,6 +105,16 @@ export function dispatchDevIpcCommand(
 	const networkMatch = dispatchDevNetworkCommand(cmd, args, getCurrentDashboard, privilegeMode);
 	if (networkMatch.handled) {
 		return networkMatch.result;
+	}
+
+	const lanSecurityMatch = dispatchDevLanSecurityCommand(cmd, args, privilegeMode);
+	if (lanSecurityMatch.handled) {
+		return lanSecurityMatch.result;
+	}
+
+	const wave2Match = dispatchDevWave2Command(cmd, args, privilegeMode);
+	if (wave2Match.handled) {
+		return wave2Match.result;
 	}
 
 	const store = useRouterStore.getState();

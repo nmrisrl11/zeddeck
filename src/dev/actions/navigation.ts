@@ -2,9 +2,20 @@ import { useSyncExternalStore } from "react";
 
 import { type NavView, useRouterStore } from "@/stores/router-store";
 
-type SystemSubTabLabel = "General" | "Diagnostics" | "Updates & Backup";
-type ParentalSubTabLabel = "Wi-Fi MAC Filter" | "Scheduled Blocking" | "Port Forwarding";
-type ViewSubTabLabel = SystemSubTabLabel | ParentalSubTabLabel;
+export type DevicesSubTabLabel = "Connected Devices" | "DHCP";
+export type WifiSubTabLabel = "Networks" | "Radio & Advanced" | "Nearby Scan";
+export type SystemSubTabLabel = "General" | "Diagnostics" | "Logs" | "Updates & Backup";
+export type ParentalSubTabLabel =
+	| "MAC Filter"
+	| "Schedules"
+	| "Port Forwarding"
+	| "URL Filter"
+	| "Security";
+export type ViewSubTabLabel =
+	| DevicesSubTabLabel
+	| WifiSubTabLabel
+	| SystemSubTabLabel
+	| ParentalSubTabLabel;
 
 let autoNavigateEnabled = true;
 const prefListeners = new Set<() => void>();
@@ -38,12 +49,14 @@ export function useDevAutoNavigate(): boolean {
 
 function activateSubTab(tabLabel: ViewSubTabLabel): void {
 	if (typeof document === "undefined" || typeof window === "undefined") return;
+	const needle = tabLabel.toLowerCase();
 	const tryActivate = () => {
 		const main = document.querySelector("main");
 		if (!main) return;
 		const tabs = main.querySelectorAll<HTMLElement>('[role="tab"]');
 		for (const tab of tabs) {
-			if (tab.textContent?.trim().startsWith(tabLabel)) {
+			const text = tab.textContent?.trim().toLowerCase() ?? "";
+			if (text.startsWith(needle) || text.includes(needle)) {
 				if (tab.getAttribute("data-state") !== "active") {
 					tab.dispatchEvent(
 						new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }),
@@ -60,12 +73,16 @@ function activateSubTab(tabLabel: ViewSubTabLabel): void {
 	});
 }
 
-export function focusAffectedView(view: NavView, subTab?: ViewSubTabLabel): void {
-	if (!autoNavigateEnabled) return;
+export function navigateDemoTo(view: NavView, subTab?: ViewSubTabLabel): void {
 	if (useRouterStore.getState().activeView !== view) {
 		useRouterStore.setState({ activeView: view });
 	}
-	if ((view === "system" || view === "parental") && subTab) {
+	if (subTab) {
 		activateSubTab(subTab);
 	}
+}
+
+export function focusAffectedView(view: NavView, subTab?: ViewSubTabLabel): void {
+	if (!autoNavigateEnabled) return;
+	navigateDemoTo(view, subTab);
 }

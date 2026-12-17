@@ -5,6 +5,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { navigateDemoTo, type ViewSubTabLabel } from "@/dev/actions/navigation";
 import {
 	applyConnectPreset,
 	ensureDemoConnected,
@@ -36,6 +37,18 @@ const VIEWS: readonly { id: NavView; label: string }[] = [
 	{ id: "wifi", label: "Wi-Fi" },
 	{ id: "parental", label: "Access Control" },
 	{ id: "system", label: "System" },
+];
+
+const QUICK_SUBTABS: readonly {
+	readonly label: string;
+	readonly view: NavView;
+	readonly subTab: ViewSubTabLabel;
+}[] = [
+	{ label: "Devices → DHCP", view: "devices", subTab: "DHCP" },
+	{ label: "Port Forwarding", view: "parental", subTab: "Port Forwarding" },
+	{ label: "URL Filter", view: "parental", subTab: "URL Filter" },
+	{ label: "Security", view: "parental", subTab: "Security" },
+	{ label: "System → Logs", view: "system", subTab: "Logs" },
 ];
 
 const LATENCIES: readonly MockLatencyMs[] = [0, 400, 1500];
@@ -77,7 +90,15 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 	function handlePrivilegeMode(mode: DevPrivilegeMode): void {
 		setDevPrivilegeMode(mode);
 		if (mock.active && isConnected) {
-			void useRouterStore.getState().refreshPortForwardingRules();
+			useRouterStore.setState({ routerDiagnosticUnsupported: mode === "admin" });
+			const state = useRouterStore.getState();
+			void state.refreshPortForwardingRules();
+			void state.refreshPonOpticalInfo({ force: true });
+			void state.refreshDhcpState({ force: true });
+			void state.refreshSecurityState({ force: true });
+			void state.refreshUrlFilterState({ force: true });
+			void state.refreshDdnsConfig({ force: true });
+			void state.refreshRouterLogs({ force: true });
 		}
 	}
 
@@ -185,6 +206,23 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 							}}
 						>
 							{view.label}
+						</Button>
+					))}
+				</div>
+				<div className="flex flex-wrap gap-1.5 pt-1">
+					{QUICK_SUBTABS.map((item) => (
+						<Button
+							key={item.label}
+							type="button"
+							size="xs"
+							variant="secondary"
+							onClick={() => {
+								if (ensureDemoConnected()) {
+									navigateDemoTo(item.view, item.subTab);
+								}
+							}}
+						>
+							{item.label}
 						</Button>
 					))}
 				</div>

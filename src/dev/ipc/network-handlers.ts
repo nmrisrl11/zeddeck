@@ -1,4 +1,8 @@
-import { buildAccessControlPreset, buildWifiPreset } from "@/dev/scenarios/network";
+import {
+	buildAccessControlPreset,
+	buildWifiPreset,
+	DEFAULT_SIM_PON_OPTICAL,
+} from "@/dev/scenarios/network";
 import { useRouterStore } from "@/stores/router-store";
 import type {
 	BandSteeringConfig,
@@ -229,6 +233,16 @@ export function dispatchDevNetworkCommand(
 				portForwardingError: null,
 			});
 			return { handled: true };
+		}
+		case "get_pon_optical_info": {
+			if (privilegeMode === "admin") {
+				throw {
+					code: "unsupportedPrivilege",
+					message:
+						"Fiber / PON optical telemetry requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+				};
+			}
+			return { handled: true, result: clone(store.ponOpticalInfo ?? DEFAULT_SIM_PON_OPTICAL) };
 		}
 		case "get_wifi_advanced_settings":
 			return {

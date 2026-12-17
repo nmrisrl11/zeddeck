@@ -1,3 +1,4 @@
+import { applyWorstCaseStressPreset } from "@/dev/actions/group2-actions";
 import { ensureDemoConnected, focusAffectedView } from "@/dev/actions/session-actions";
 import { getDevIpcMockSnapshot, setDevPrivilegeMode } from "@/dev/ipc/mock";
 import {
@@ -8,14 +9,14 @@ import {
 import { createSyntheticDeviceEvent } from "@/dev/scenarios/events";
 import {
 	buildAccessControlPreset,
+	buildPonOpticalPreset,
 	buildWifiPreset,
 	type AccessControlPresetId,
+	type PonOpticalPresetId,
 	type WifiPresetId,
 } from "@/dev/scenarios/network";
-import { WORST_CASE_DEVICE_LABELS } from "@/dev/scenarios/stress";
 import { buildTelemetryHistoryPreset, type TelemetryPresetId } from "@/dev/scenarios/telemetry";
 import { appendDeviceEvents, type DeviceEventType, writeDeviceEvents } from "@/lib/device-events";
-import { setDeviceLabel } from "@/lib/device-labels";
 import { pushTelemetrySample } from "@/lib/telemetry-history";
 import { useRouterStore } from "@/stores/router-store";
 
@@ -43,14 +44,27 @@ export function applyTelemetryPreset(preset: TelemetryPresetId): void {
 	focusAffectedView("overview");
 }
 
+export function applyPonOpticalPreset(preset: PonOpticalPresetId): void {
+	if (!ensureDemoConnected()) return;
+	const { ponOpticalInfo, ponOpticalStatus } = buildPonOpticalPreset(preset);
+	setDevPrivilegeMode(preset === "unsupported" ? "admin" : "adminpldt");
+	useRouterStore.setState({
+		ponOpticalInfo,
+		ponOpticalStatus,
+		isRefreshingPonOptical: false,
+		ponOpticalError: null,
+	});
+	focusAffectedView("overview");
+}
+
 export function applyDevicePreset(preset: DevicePresetId): void {
 	if (!ensureDemoConnected()) return;
-	const devices = getDevicesForPreset(preset);
 	if (preset === "worstCase") {
-		for (const [mac, label] of Object.entries(WORST_CASE_DEVICE_LABELS)) {
-			setDeviceLabel(mac, label);
-		}
+		applyWorstCaseStressPreset();
+		focusAffectedView("devices");
+		return;
 	}
+	const devices = getDevicesForPreset(preset);
 	const dash = useRouterStore.getState().dashboard;
 	if (!dash) return;
 	useRouterStore.setState({

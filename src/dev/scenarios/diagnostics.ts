@@ -1,4 +1,9 @@
-import type { DiagnosticResult } from "@/types/router";
+import type {
+	DiagnosticResult,
+	RouterDiagnosticRequest,
+	RouterDiagnosticResult,
+	RouterLogState,
+} from "@/types/router";
 
 export type DiagnosticPresetId =
 	| "gatewayLatency"
@@ -79,4 +84,53 @@ export function createDiagnosticPreset(
 				ranAt: now,
 			};
 	}
+}
+
+const DEFAULT_SIM_LOG_ENTRIES: readonly string[] = [
+	"2026-12-17 08:00:12 [INFO] system: ZedDeck synthetic syslog initialized (LAN 192.168.1.1)",
+	"2026-12-17 08:14:05 [INFO] dhcpd: ACK 192.168.1.20 to 02:00:00:00:00:11 (studio-laptop)",
+	"2026-12-17 08:42:33 [WARN] firewall: Dropped unsolicited WAN probe on port 23/tcp",
+	"2026-12-17 09:05:19 [INFO] wlan5g: Client 02:00:00:00:00:12 associated (802.11ac 80MHz)",
+	"2026-12-17 09:30:00 [NOTICE] sntp: Clock synchronized with local pool",
+];
+
+export const DEFAULT_SIM_ROUTER_LOGS: Readonly<RouterLogState> = {
+	enabled: true,
+	level: 6,
+	entries: [...DEFAULT_SIM_LOG_ENTRIES],
+	rawText: DEFAULT_SIM_LOG_ENTRIES.join("\n"),
+};
+
+export function createRouterDiagnosticMockResult(
+	request: RouterDiagnosticRequest,
+): RouterDiagnosticResult {
+	const target = request.target.trim();
+	if (request.kind === "traceroute") {
+		return {
+			kind: "traceroute",
+			target,
+			completed: true,
+			durationMs: 1420,
+			output: [
+				`traceroute to ${target}, 15 hops max`,
+				" 1  198.51.100.1  2.1 ms  1.9 ms  2.0 ms",
+				" 2  203.0.113.14  6.4 ms  6.2 ms  6.5 ms",
+				` 3  ${target}  11.8 ms  11.5 ms  11.9 ms`,
+			].join("\n"),
+		};
+	}
+	return {
+		kind: "ping",
+		target,
+		completed: true,
+		durationMs: 680,
+		output: [
+			`PING ${target} (56 data bytes):`,
+			`64 bytes from ${target}: seq=0 ttl=57 time=7.8 ms`,
+			`64 bytes from ${target}: seq=1 ttl=57 time=8.1 ms`,
+			`64 bytes from ${target}: seq=2 ttl=57 time=7.9 ms`,
+			`64 bytes from ${target}: seq=3 ttl=57 time=8.0 ms`,
+			`4 packets transmitted, 4 packets received, 0% packet loss`,
+		].join("\n"),
+	};
 }

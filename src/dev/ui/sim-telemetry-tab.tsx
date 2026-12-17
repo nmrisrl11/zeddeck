@@ -6,12 +6,18 @@ import { Switch } from "@/components/ui/switch";
 import {
 	applyAccessControlPreset,
 	applyDevicePreset,
+	applyPonOpticalPreset,
 	applyTelemetryPreset,
 	applyWifiPreset,
 } from "@/dev/actions/telemetry-actions";
 import type { DevicePresetId } from "@/dev/scenarios/devices";
-import type { AccessControlPresetId, WifiPresetId } from "@/dev/scenarios/network";
+import type {
+	AccessControlPresetId,
+	PonOpticalPresetId,
+	WifiPresetId,
+} from "@/dev/scenarios/network";
 import type { TelemetryPresetId } from "@/dev/scenarios/telemetry";
+import { SimNetworkControls } from "@/dev/ui/sim-network-controls";
 import { SimSection } from "@/dev/ui/sim-section";
 import { useRouterStore } from "@/stores/router-store";
 
@@ -50,6 +56,13 @@ const ACCESS_ITEMS: readonly { id: AccessControlPresetId; label: string }[] = [
 	{ id: "mixedParental", label: "Mixed Parental Rules" },
 	{ id: "portForwardingUnsupported", label: "Port Forwarding (admin)" },
 	{ id: "default", label: "Access Default" },
+];
+
+const PON_OPTICAL_ITEMS: readonly { id: PonOpticalPresetId; label: string }[] = [
+	{ id: "optimal", label: "Optimal (-21.4 dBm)" },
+	{ id: "marginal", label: "Marginal (-26.4 dBm)" },
+	{ id: "los", label: "LOS Active" },
+	{ id: "unsupported", label: "Standard admin" },
 ];
 
 export function SimTelemetryTab({
@@ -113,6 +126,22 @@ export function SimTelemetryTab({
 				</div>
 			</SimSection>
 
+			<SimSection title="Fiber / PON Optical Presets">
+				<div className="flex flex-wrap gap-1.5">
+					{PON_OPTICAL_ITEMS.map((item) => (
+						<Button
+							key={item.id}
+							type="button"
+							size="xs"
+							variant={item.id === "los" ? "destructive-outline" : "outline"}
+							onClick={() => applyPonOpticalPreset(item.id)}
+						>
+							{item.label}
+						</Button>
+					))}
+				</div>
+			</SimSection>
+
 			<SimSection title="Device Table Presets" hint={`${deviceCount} devices`}>
 				<div className="flex flex-wrap gap-1.5">
 					{DEVICE_ITEMS.map((item) => (
@@ -160,6 +189,8 @@ export function SimTelemetryTab({
 					))}
 				</div>
 			</SimSection>
+
+			<SimNetworkControls />
 		</div>
 	);
 }

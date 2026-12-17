@@ -1,12 +1,65 @@
-import type { PortForwardingStatus } from "@/stores/router-store";
+import type { PonOpticalStatus, PortForwardingStatus } from "@/stores/router-store";
 import type {
+	DdnsConfig,
+	DhcpState,
 	NearbyWifiNetwork,
 	ParentalControlRule,
+	PonOpticalInfo,
 	PortForwardingRule,
+	RouterSecurityState,
+	UrlFilterState,
 	WifiAdvancedSettings,
 	WifiNetwork,
+	WifiRadioRfConfig,
 	WlanMacFilterState,
 } from "@/types/router";
+
+export type PonOpticalPresetId = "optimal" | "marginal" | "los" | "unsupported";
+
+export const DEFAULT_SIM_PON_OPTICAL: Readonly<PonOpticalInfo> = {
+	rxPowerDbm: -21.42,
+	txPowerDbm: 2.31,
+	temperatureC: 44.8,
+	voltageMv: 3260,
+	biasCurrentMa: 13.8,
+	losActive: false,
+	onuId: 12,
+	regStatusCode: 5,
+	ponUptimeSeconds: 345_600,
+};
+
+export function buildPonOpticalPreset(preset: PonOpticalPresetId): {
+	ponOpticalInfo: PonOpticalInfo | null;
+	ponOpticalStatus: PonOpticalStatus;
+} {
+	switch (preset) {
+		case "marginal":
+			return {
+				ponOpticalInfo: {
+					...DEFAULT_SIM_PON_OPTICAL,
+					rxPowerDbm: -26.4,
+					temperatureC: 58.6,
+				},
+				ponOpticalStatus: "ready",
+			};
+		case "los":
+			return {
+				ponOpticalInfo: {
+					...DEFAULT_SIM_PON_OPTICAL,
+					rxPowerDbm: -40.0,
+					txPowerDbm: null,
+					losActive: true,
+					regStatusCode: 2,
+					ponUptimeSeconds: 0,
+				},
+				ponOpticalStatus: "ready",
+			};
+		case "unsupported":
+			return { ponOpticalInfo: null, ponOpticalStatus: "unsupported" };
+		default:
+			return { ponOpticalInfo: { ...DEFAULT_SIM_PON_OPTICAL }, ponOpticalStatus: "ready" };
+	}
+}
 
 export type WifiPresetId =
 	| "default"
@@ -145,6 +198,106 @@ export const DEFAULT_SIM_PORT_FORWARDING: readonly PortForwardingRule[] = [
 		interfaceId: null,
 	},
 ];
+
+export const DEFAULT_SIM_DHCP_STATE: Readonly<DhcpState> = {
+	pool: {
+		enabled: true,
+		routerIp: "192.168.1.1",
+		subnetMask: "255.255.255.0",
+		minAddress: "192.168.1.10",
+		maxAddress: "192.168.1.254",
+		leaseTimeSeconds: 86_400,
+		dnsServer1: "198.51.100.53",
+		dnsServer2: "203.0.113.53",
+		dnsServerSource: "ISP",
+	},
+	staticLeases: [
+		{
+			id: "IGD.DHCPBIND1",
+			name: "Home-NAS",
+			macAddress: "02:00:00:00:00:31",
+			ipAddress: "192.168.1.40",
+		},
+		{
+			id: "IGD.DHCPBIND2",
+			name: "Living-TV",
+			macAddress: "02:00:00:00:00:12",
+			ipAddress: "192.168.1.21",
+		},
+	],
+};
+
+export const DEFAULT_SIM_WIFI_RF_CONFIGS: readonly WifiRadioRfConfig[] = [
+	{
+		id: "DEV.WIFI.RD1",
+		band: "2.4G",
+		autoChannel: true,
+		autoChannelSkipDfs: false,
+		channel: "6",
+		availableChannels: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"],
+		bandwidth: "Auto",
+		txPowerPercent: 100,
+		standard: "b,g,n",
+	},
+	{
+		id: "DEV.WIFI.RD2",
+		band: "5G",
+		autoChannel: true,
+		autoChannelSkipDfs: true,
+		channel: "36",
+		availableChannels: ["36", "40", "44", "48", "149", "153", "157", "161"],
+		bandwidth: "80MHz",
+		txPowerPercent: 100,
+		standard: "a,n,ac",
+	},
+];
+
+export const DEFAULT_SIM_SECURITY_STATE: Readonly<RouterSecurityState> = {
+	dmz: {
+		enabled: false,
+		internalClient: "",
+		wanInterface: "IGD.WANIF",
+	},
+	firewall: {
+		enabled: true,
+		level: "medium",
+		dosEnabled: true,
+		dosThreshold: 200,
+	},
+	upnp: {
+		enabled: true,
+		advertisementPeriodMinutes: 30,
+		ttl: 4,
+	},
+};
+
+export const DEFAULT_SIM_URL_FILTER_STATE: Readonly<UrlFilterState> = {
+	enabled: true,
+	mode: "blacklist",
+	rules: [
+		{
+			id: "IGD.FWURL1",
+			name: "Ad-Tracker-Example",
+			url: "ads.example.com",
+		},
+		{
+			id: "IGD.FWURL2",
+			name: "Social-Block",
+			url: "social.example.org",
+		},
+	],
+};
+
+export const DEFAULT_SIM_DDNS_CONFIG: Readonly<DdnsConfig> = {
+	enabled: false,
+	provider: "No-IP",
+	supportedProviders: ["DynDNS", "DtDNS", "No-IP", "easyDNS", "GNUDip.http"],
+	username: "",
+	domainName: "",
+	status: "Disconnected",
+	interfaceId: "IGD.WANIF",
+	hasPassword: false,
+};
 
 export const SIM_NEARBY_24G: readonly NearbyWifiNetwork[] = [
 	{

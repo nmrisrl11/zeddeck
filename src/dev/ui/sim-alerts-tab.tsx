@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { BellRingIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { applyWorstCaseStressPreset } from "@/dev/actions/group2-actions";
 import {
 	applyNotificationStatusPreset,
 	applyRefreshErrorBanner,
@@ -10,7 +12,11 @@ import {
 	applyWanBanner,
 	injectSyntheticDeviceEvent,
 } from "@/dev/actions/session-actions";
-import { invokeRealNativeNotification, useDevIpcMock } from "@/dev/ipc/mock";
+import {
+	invokeRealNativeNotification,
+	setDevForceNextMutationError,
+	useDevIpcMock,
+} from "@/dev/ipc/mock";
 import type { NotificationPresetId } from "@/dev/scenarios/session";
 import { SimSection } from "@/dev/ui/sim-section";
 import { sendDesktopNotification } from "@/hooks/use-unknown-device-alerts";
@@ -27,6 +33,7 @@ export function SimAlertsTab() {
 	const mock = useDevIpcMock();
 	const notificationStatus = useRouterStore((state) => state.notificationStatus);
 	const [toastFeedback, setToastFeedback] = useState<string | null>(null);
+	const faultId = useId();
 
 	async function handleTestToast(): Promise<void> {
 		setToastFeedback("Sending…");
@@ -151,6 +158,30 @@ export function SimAlertsTab() {
 					>
 						Clear
 					</Button>
+				</div>
+			</SimSection>
+
+			<SimSection title="Worst-Case Stress & Fault Injection">
+				<div className="space-y-2">
+					<Button
+						type="button"
+						size="xs"
+						variant="destructive-outline"
+						onClick={() => applyWorstCaseStressPreset()}
+					>
+						Worst-Case / Break-UI (All Views)
+					</Button>
+					<div className="flex items-center justify-between gap-2">
+						<label htmlFor={faultId} className="text-xs text-foreground">
+							Force Next Mutation Error
+						</label>
+						<Switch
+							id={faultId}
+							size="sm"
+							checked={mock.forceNextMutationError}
+							onCheckedChange={setDevForceNextMutationError}
+						/>
+					</div>
 				</div>
 			</SimSection>
 

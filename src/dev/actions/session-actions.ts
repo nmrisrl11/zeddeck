@@ -5,6 +5,7 @@ import {
 } from "@/dev/actions/navigation";
 import { registerDemoDisconnectHook } from "@/dev/ipc/handlers";
 import { getDevIpcMockSnapshot, installDevIpcMock, uninstallDevIpcMock } from "@/dev/ipc/mock";
+import { resetDevWave2State } from "@/dev/ipc/wave2-handlers";
 import { createDiagnosticPreset, type DiagnosticPresetId } from "@/dev/scenarios/diagnostics";
 import { createSyntheticDeviceEvent, UNKNOWN_SAMPLE_DEVICES } from "@/dev/scenarios/events";
 import {
@@ -78,6 +79,7 @@ export function enterDemoSession(): boolean {
 		return false;
 	}
 	clearDemoStorage();
+	resetDevWave2State();
 	setStorageScope("demo");
 	installDevIpcMock();
 	registerDemoDisconnectHook(() => {
@@ -111,6 +113,7 @@ export function exitDemoSession(): void {
 	registerDemoDisconnectHook(null);
 	uninstallDevIpcMock();
 	clearDemoStorage();
+	resetDevWave2State();
 	setStorageScope("live");
 
 	const restoredAutoRefresh = restoreAutoRefreshAfterSimulation();
@@ -123,7 +126,39 @@ export function exitDemoSession(): void {
 		portForwardingError: null,
 		wifiAdvanced: null,
 		wifiAdvancedLoading: false,
+		dhcpState: null,
+		dhcpStatus: "idle",
+		isRefreshingDhcp: false,
+		dhcpError: null,
+		wifiRfConfigs: [],
+		wifiRfStatus: "idle",
+		isRefreshingWifiRf: false,
+		wifiRfError: null,
+		securityState: null,
+		securityStatus: "idle",
+		isRefreshingSecurity: false,
+		securityError: null,
+		urlFilterState: null,
+		urlFilterStatus: "idle",
+		isRefreshingUrlFilter: false,
+		urlFilterError: null,
+		routerLogs: null,
+		routerLogsStatus: "idle",
+		isRefreshingRouterLogs: false,
+		routerLogsError: null,
+		routerDiagnosticResult: null,
+		isRunningRouterDiagnostic: false,
+		routerDiagnosticError: null,
+		routerDiagnosticUnsupported: false,
+		ddnsConfig: null,
+		ddnsStatus: "idle",
+		isRefreshingDdns: false,
+		ddnsError: null,
 		networkTelemetry: null,
+		ponOpticalInfo: null,
+		ponOpticalStatus: "idle",
+		isRefreshingPonOptical: false,
+		ponOpticalError: null,
 		nearbyNetworks: [],
 		nearbyScanBand: null,
 		isScanningNearby: false,
