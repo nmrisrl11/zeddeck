@@ -8,13 +8,13 @@ use tauri_plugin_notification::{NotificationExt, PermissionState};
 use crate::error::RouterError;
 
 /// Maximum Unicode character length allowed for a native OS notification title.
-pub const MAX_NOTIFICATION_TITLE_CHARS: usize = 80;
+const MAX_NOTIFICATION_TITLE_CHARS: usize = 80;
 
 /// Maximum Unicode character length allowed for a native OS notification body.
-pub const MAX_NOTIFICATION_BODY_CHARS: usize = 240;
+const MAX_NOTIFICATION_BODY_CHARS: usize = 240;
 
 /// Minimum interval between consecutive native OS notifications to prevent burst spam.
-pub const MIN_NOTIFICATION_INTERVAL: Duration = Duration::from_secs(2);
+const MIN_NOTIFICATION_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Capability and permission status for native OS desktop notifications.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,7 +43,7 @@ impl NotificationState {
     }
 
     /// Creates a rate limiter with a custom minimum interval (primarily for tests).
-    pub fn with_interval(min_interval: Duration) -> Self {
+    fn with_interval(min_interval: Duration) -> Self {
         Self {
             last_sent_at: Mutex::new(None),
             min_interval,
@@ -54,7 +54,7 @@ impl NotificationState {
     ///
     /// Returns `true` if a toast may be shown (recording `now`), or `false` if a
     /// toast was already sent within `min_interval`.
-    pub fn try_acquire_at(&self, now: Instant) -> bool {
+    fn try_acquire_at(&self, now: Instant) -> bool {
         let mut guard = self
             .last_sent_at
             .lock()
@@ -71,14 +71,14 @@ impl NotificationState {
     }
 
     /// Attempts to claim a notification slot using the current monotonic clock.
-    pub fn try_acquire(&self) -> bool {
+    fn try_acquire(&self) -> bool {
         self.try_acquire_at(Instant::now())
     }
 }
 
 /// Strips control characters (converting newlines/tabs into spaces), trims outer
 /// whitespace, collapses repeated spaces, and clamps length to `max_chars`.
-pub fn sanitize_notification_text(raw: &str, max_chars: usize) -> String {
+fn sanitize_notification_text(raw: &str, max_chars: usize) -> String {
     let mut cleaned = String::with_capacity(raw.len().min(max_chars));
     let mut prev_space = false;
 
@@ -112,10 +112,7 @@ pub fn sanitize_notification_text(raw: &str, max_chars: usize) -> String {
 }
 
 /// Validates and sanitizes a `(title, body)` pair prior to native OS dispatch.
-pub fn validate_notification_content(
-    title: &str,
-    body: &str,
-) -> Result<(String, String), RouterError> {
+fn validate_notification_content(title: &str, body: &str) -> Result<(String, String), RouterError> {
     let clean_title = sanitize_notification_text(title, MAX_NOTIFICATION_TITLE_CHARS);
     if clean_title.is_empty() {
         return Err(RouterError::ValidationError(

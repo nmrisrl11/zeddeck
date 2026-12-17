@@ -9,12 +9,11 @@ use crate::error::RouterError;
 use crate::state::AppState;
 
 /// Static GitHub Releases manifest URL for signed ZedDeck releases.
-pub const UPDATER_ENDPOINT: &str =
+const UPDATER_ENDPOINT: &str =
     "https://github.com/nmrisrl11/zeddeck/releases/latest/download/latest.json";
 
 /// Message returned when a local/unsigned build does not embed a minisign public key.
-pub const UNCONFIGURED_UPDATER_MESSAGE: &str =
-    "Signed updater key is not configured in this build.";
+const UNCONFIGURED_UPDATER_MESSAGE: &str = "Signed updater key is not configured in this build.";
 
 const UPDATER_CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const UPDATER_LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -38,7 +37,7 @@ pub struct AppUpdateStatus {
 
 impl AppUpdateStatus {
     /// Builds the structured status for an unsigned/local build without a signing public key.
-    pub fn unconfigured(current_version: impl Into<String>) -> Self {
+    fn unconfigured(current_version: impl Into<String>) -> Self {
         Self {
             configured: false,
             update_available: false,
@@ -51,7 +50,7 @@ impl AppUpdateStatus {
     }
 
     /// Builds the structured status when the running build is already on the latest release.
-    pub fn up_to_date(current_version: impl Into<String>) -> Self {
+    fn up_to_date(current_version: impl Into<String>) -> Self {
         let current = current_version.into();
         let display = format_version_tag(&current);
         Self {
@@ -66,7 +65,7 @@ impl AppUpdateStatus {
     }
 
     /// Builds the structured status when a newer signed release is available.
-    pub fn available(
+    fn available(
         current_version: impl Into<String>,
         latest_version: impl Into<String>,
         release_notes: Option<String>,
@@ -104,7 +103,7 @@ fn format_version_tag(version: &str) -> String {
 
 /// Resolves the minisign public key, preferring compile-time `ZEDDECK_UPDATER_PUBKEY`
 /// and falling back to a non-empty `plugins.updater.pubkey` entry in `tauri.conf.json`.
-pub fn pick_configured_pubkey(
+fn pick_configured_pubkey(
     compile_time: Option<&str>,
     runtime_config: Option<&str>,
 ) -> Option<String> {

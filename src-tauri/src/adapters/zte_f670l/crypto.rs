@@ -18,7 +18,7 @@ type Aes256CbcDec = cbc::Decryptor<Aes256>;
 ///
 /// Used by ZTE firmware to wrap ephemeral AES key/IV pairs (`encode=...`) on `setEncode` POSTs
 /// and to sign POST body SHA-256 digests in the `Check` HTTP header (`commConf.IntegCheck`).
-pub const DEFAULT_ZTE_RSA_PUBKEY_PEM: &str = "-----BEGIN PUBLIC KEY-----\n\
+const DEFAULT_ZTE_RSA_PUBKEY_PEM: &str = "-----BEGIN PUBLIC KEY-----\n\
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAodPTerkUVCYmv28SOfRV\n\
 7UKHVujx/HjCUTAWy9l0L5H0JV0LfDudTdMNPEKloZsNam3YrtEnq6jqMLJV4ASb\n\
 1d6axmIgJ636wyTUS99gj4BKs6bQSTUSE8h/QkUYv4gEIt3saMS0pZpd90y6+B/9\n\
@@ -30,7 +30,7 @@ nwIDAQAB\n\
 
 /// Runtime transport-encoding flags parsed from ZTE's `commConf` JSON object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CommConfFlags {
+pub(super) struct CommConfFlags {
     pub get_encode: bool,
     pub set_encode: bool,
     pub integ_check: bool,
@@ -47,7 +47,7 @@ impl Default for CommConfFlags {
 }
 
 /// Extracts `getEncode`, `setEncode`, and `IntegCheck` flags from ZTE shell HTML if present.
-pub fn extract_comm_conf_flags(html: &str) -> Option<CommConfFlags> {
+pub(super) fn extract_comm_conf_flags(html: &str) -> Option<CommConfFlags> {
     let marker = "commConf = JSON.parse('";
     let start = html.find(marker)? + marker.len();
     let end = html[start..].find("');")?;
@@ -74,7 +74,7 @@ pub fn extract_comm_conf_flags(html: &str) -> Option<CommConfFlags> {
 /// Extracts a PEM-formatted RSA public key from ZTE shell HTML/JS if present.
 ///
 /// Handles JS string literals where newlines are escaped as `\n`.
-pub fn extract_rsa_pubkey_pem(html: &str) -> Option<String> {
+pub(super) fn extract_rsa_pubkey_pem(html: &str) -> Option<String> {
     const BEGIN: &str = "-----BEGIN PUBLIC KEY-----";
     const END: &str = "-----END PUBLIC KEY-----";
 
@@ -91,7 +91,7 @@ pub fn extract_rsa_pubkey_pem(html: &str) -> Option<String> {
 }
 
 /// Generates `len` cryptographically random ASCII digits (`'0'..='9'`), matching ZTE's `randomNum(16)`.
-pub fn generate_random_digits(len: usize) -> String {
+pub(super) fn generate_random_digits(len: usize) -> String {
     let mut rng = OsRng;
     let mut out = String::with_capacity(len);
     for _ in 0..len {
@@ -113,7 +113,7 @@ fn derive_aes_key_and_iv(key: &str, iv: &str) -> ([u8; 32], [u8; 16]) {
 
 /// Encrypts a field value using ZTE's exact `encodeParaValue(src, key, iv)` algorithm:
 /// AES-256-CBC with `ZeroPadding`, key = `SHA256(key)`, IV = `SHA256(iv)[0..16]`, output = Base64.
-pub fn encode_para_value(src: &str, key: &str, iv: &str) -> Result<String, RouterError> {
+pub(super) fn encode_para_value(src: &str, key: &str, iv: &str) -> Result<String, RouterError> {
     if src.is_empty() {
         return Ok(String::new());
     }
@@ -141,7 +141,7 @@ pub fn encode_para_value(src: &str, key: &str, iv: &str) -> Result<String, Route
 /// Base64 -> AES-256-CBC with `ZeroPadding` unpad -> UTF-8.
 ///
 /// Returns `None` if decoding, decryption, or UTF-8 validation fails.
-pub fn decode_para_value(src: &str, key: &str, iv: &str) -> Option<String> {
+fn decode_para_value(src: &str, key: &str, iv: &str) -> Option<String> {
     let trimmed = src.trim();
     if trimmed.is_empty() {
         return None;
@@ -176,7 +176,7 @@ pub fn decode_para_value(src: &str, key: &str, iv: &str) -> Option<String> {
 
 /// Implements ZTE's exact `getDecodeValue(data)` helper:
 /// `key = _sessionTmpToken`, `iv = reverse(_sessionTmpToken)`, AES-256-CBC ZeroPadding decrypt.
-pub fn decode_get_value(raw: &str, session_token: &str) -> Option<String> {
+pub(super) fn decode_get_value(raw: &str, session_token: &str) -> Option<String> {
     if session_token.is_empty() {
         return None;
     }
@@ -189,7 +189,7 @@ pub fn decode_get_value(raw: &str, session_token: &str) -> Option<String> {
 ///
 /// Only succeeds when `raw` is strictly valid standard Base64 whose decoded bytes are non-empty
 /// printable ASCII (`0x20..=0x7E`), avoiding accidental corruption of plaintext passphrases.
-pub fn try_decode_base64_ascii(raw: &str) -> Option<String> {
+pub(super) fn try_decode_base64_ascii(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.len() < 4 || !trimmed.len().is_multiple_of(4) {
         return None;
@@ -205,7 +205,7 @@ pub fn try_decode_base64_ascii(raw: &str) -> Option<String> {
 
 /// Encrypts `plaintext` with ZTE's RSA-2048 public key using RSAES-PKCS1-v1_5 and returns Base64,
 /// matching `JSEncrypt.encrypt(srcStr)` in ZTE's `asyEncode(srcStr)`.
-pub fn asy_encode(plaintext: &str, pubkey_pem: Option<&str>) -> Result<String, RouterError> {
+fn asy_encode(plaintext: &str, pubkey_pem: Option<&str>) -> Result<String, RouterError> {
     let pem = pubkey_pem.unwrap_or(DEFAULT_ZTE_RSA_PUBKEY_PEM);
     let pub_key = RsaPublicKey::from_public_key_pem(pem)
         .map_err(|_| RouterError::ParseError("Failed to parse router RSA public key.".into()))?;
@@ -221,14 +221,18 @@ pub fn asy_encode(plaintext: &str, pubkey_pem: Option<&str>) -> Result<String, R
 }
 
 /// Implements ZTE's `encodeKey(key, iv)` helper: `asyEncode(format!("{key}+{iv}"))`.
-pub fn encode_key(key: &str, iv: &str, pubkey_pem: Option<&str>) -> Result<String, RouterError> {
+pub(super) fn encode_key(
+    key: &str,
+    iv: &str,
+    pubkey_pem: Option<&str>,
+) -> Result<String, RouterError> {
     let kv = format!("{key}+{iv}");
     asy_encode(&kv, pubkey_pem)
 }
 
 /// Computes the `Check` HTTP header required when `commConf.IntegCheck` is enabled:
 /// `asyEncode(hex(SHA256(post_body)))`.
-pub fn compute_integrity_check_header(
+pub(super) fn compute_integrity_check_header(
     post_body: &str,
     pubkey_pem: Option<&str>,
 ) -> Result<String, RouterError> {
@@ -237,7 +241,7 @@ pub fn compute_integrity_check_header(
 }
 
 /// Encodes a single string matching JavaScript's `encodeURIComponent`.
-pub fn encode_uri_component(input: &str) -> String {
+fn encode_uri_component(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for byte in input.as_bytes() {
         let keep = byte.is_ascii_alphanumeric()
@@ -268,7 +272,7 @@ fn hex_upper_nibble(n: u8) -> char {
 
 /// Builds a `key=value&...` POST body matching ZTE's `InitialPostData` (`encodeURIComponent`),
 /// ensuring the `Check` header SHA-256 digest is computed over the exact transmitted bytes.
-pub fn encode_zte_form_body(pairs: &[(&str, &str)]) -> String {
+pub(super) fn encode_zte_form_body(pairs: &[(&str, &str)]) -> String {
     let mut body = String::new();
     for (idx, (key, value)) in pairs.iter().enumerate() {
         if idx > 0 {

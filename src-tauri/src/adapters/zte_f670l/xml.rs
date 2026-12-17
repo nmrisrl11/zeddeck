@@ -7,9 +7,9 @@ use quick_xml::events::Event;
 use crate::error::RouterError;
 use crate::models::{
     BandSteeringConfig, ConnectedDevice, DeviceInterface, LanPortStatus, NearbyWifiNetwork,
-    ParentalControlAction, ParentalControlRule, RouterInfo, WanConnectionStatus, WifiBand,
-    WifiNetwork, WifiRadioSchedule, WifiRadioState, WlanMacFilterMode, WlanMacFilterPolicy,
-    WlanMacFilterRule,
+    ParentalControlAction, ParentalControlRule, PortForwardingProtocol, PortForwardingRule,
+    RouterInfo, WanConnectionStatus, WifiBand, WifiNetwork, WifiRadioSchedule, WifiRadioState,
+    WlanMacFilterMode, WlanMacFilterPolicy, WlanMacFilterRule,
 };
 
 use super::crypto;
@@ -303,7 +303,7 @@ fn format_security_mode(inst: &InstanceMap) -> String {
 }
 
 /// Parses the one-time numeric challenge token from `/?_type=loginData&_tag=login_token`.
-pub fn parse_login_token(xml: &str) -> Result<String, RouterError> {
+pub(super) fn parse_login_token(xml: &str) -> Result<String, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
     let token = doc.root_text.trim();
@@ -316,7 +316,7 @@ pub fn parse_login_token(xml: &str) -> Result<String, RouterError> {
 }
 
 /// Returns `true` when the router XML or JSON response reports `SessionTimeout`.
-pub fn is_session_timeout(body: &str) -> bool {
+pub(super) fn is_session_timeout(body: &str) -> bool {
     let trimmed = body.trim_start();
     if trimmed.starts_with('{') {
         return serde_json::from_str::<serde_json::Value>(trimmed)
@@ -336,7 +336,7 @@ pub fn is_session_timeout(body: &str) -> bool {
 }
 
 /// Returns `true` when the XML response includes `<encode>{field_name}</encode>`.
-pub fn is_field_encoded(xml: &str, field_name: &str) -> bool {
+pub(super) fn is_field_encoded(xml: &str, field_name: &str) -> bool {
     parse_zte_xml(xml)
         .ok()
         .is_some_and(|doc| doc.encoded_fields.contains(field_name))
@@ -344,7 +344,7 @@ pub fn is_field_encoded(xml: &str, field_name: &str) -> bool {
 
 /// Validates `<IF_ERRORSTR>` in any ZTE XML response (or `IF_ERRORSTR` in JSON endpoints such as
 /// `isolation_model.lua`), returning `SessionExpired` on timeout or `ParseError` on any non-`SUCC` error status.
-pub fn check_xml_error(body: &str) -> Result<(), RouterError> {
+pub(super) fn check_xml_error(body: &str) -> Result<(), RouterError> {
     let trimmed = body.trim_start();
     if trimmed.starts_with('{') {
         let val: serde_json::Value = serde_json::from_str(trimmed)
@@ -367,7 +367,7 @@ pub fn check_xml_error(body: &str) -> Result<(), RouterError> {
 }
 
 /// Parses wired LAN clients from `accessdev_landevs_lua.lua` (`OBJ_ACCESSDEV_ID`).
-pub fn parse_lan_devices(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError> {
+pub(super) fn parse_lan_devices(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -421,7 +421,7 @@ pub fn parse_lan_devices(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError>
 /// Parses wireless clients from `wlan_client_stat_lua.lua` (`OBJ_WLAN_AD_ID` + `OBJ_WLANAP_ID`).
 ///
 /// Maps `DEV.WIFI.AP1..4` to `DeviceInterface::Wifi24g` and `DEV.WIFI.AP5..8` to `DeviceInterface::Wifi5g`.
-pub fn parse_wlan_clients(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError> {
+pub(super) fn parse_wlan_clients(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -511,7 +511,7 @@ pub fn parse_wlan_clients(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError
 /// Maps `DEV.WIFI.RD1` -> `WifiBand::Band24g` and `DEV.WIFI.RD2` -> `WifiBand::Band5g`.
 /// Gracefully falls back to standard Base64 UTF-8 ASCII decoding (for older firmware variants)
 /// and finally to raw plaintext if the passphrase is already unencoded.
-pub fn parse_wifi_networks_with_token(
+pub(super) fn parse_wifi_networks_with_token(
     xml: &str,
     session_token: Option<&str>,
 ) -> Result<Vec<WifiNetwork>, RouterError> {
@@ -597,7 +597,7 @@ fn decode_passphrase_field(raw: &str, encoded: bool, session_token: Option<&str>
 
 /// Parses MAC-based parental control rules from `firewall_parentctrl_lua.lua`
 /// (`<OBJ_PARENT_CONTROL_ID>`).
-pub fn parse_parental_controls(xml: &str) -> Result<Vec<ParentalControlRule>, RouterError> {
+pub(super) fn parse_parental_controls(xml: &str) -> Result<Vec<ParentalControlRule>, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -655,7 +655,7 @@ fn parse_bounded_u8(raw: Option<&String>, max: u8) -> Option<u8> {
 }
 
 /// Parses router hardware/firmware metadata and uptime seconds from `devmgr_statusmgr_lua.lua`.
-pub fn parse_router_status(
+pub(super) fn parse_router_status(
     xml: &str,
     gateway_url: &str,
 ) -> Result<(RouterInfo, Option<u64>), RouterError> {
@@ -692,10 +692,10 @@ pub fn parse_router_status(
 }
 
 /// Tuple of `(uptime_seconds, cpu_usage_percent, memory_usage_percent)` parsed from `devmgr_statusmgr_lua.lua`.
-pub type RouterMetrics = (Option<u64>, Option<u8>, Option<u8>);
+pub(super) type RouterMetrics = (Option<u64>, Option<u8>, Option<u8>);
 
 /// Parses `(uptime_seconds, cpu_usage_percent, memory_usage_percent)` from `devmgr_statusmgr_lua.lua`.
-pub fn parse_router_metrics(xml: &str) -> Result<RouterMetrics, RouterError> {
+pub(super) fn parse_router_metrics(xml: &str) -> Result<RouterMetrics, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -756,7 +756,9 @@ fn radio_band_map(doc: &ZteXmlDocument) -> HashMap<&str, WifiBand> {
 
 /// Parses per-SSID WLAN MAC filter policies from `wlan_macfilteraclpolicy_lua.lua`
 /// (`OBJ_WLANSETTING_ID` + `OBJ_WLANAP_ID`).
-pub fn parse_wlan_mac_filter_policies(xml: &str) -> Result<Vec<WlanMacFilterPolicy>, RouterError> {
+pub(super) fn parse_wlan_mac_filter_policies(
+    xml: &str,
+) -> Result<Vec<WlanMacFilterPolicy>, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -798,7 +800,7 @@ pub fn parse_wlan_mac_filter_policies(xml: &str) -> Result<Vec<WlanMacFilterPoli
 }
 
 /// Parses WLAN MAC filter entries from `wlan_macfilterrule_lua.lua` (`OBJ_ACLCFG_ID`).
-pub fn parse_wlan_mac_filter_rules(
+pub(super) fn parse_wlan_mac_filter_rules(
     xml: &str,
     policies: &[WlanMacFilterPolicy],
 ) -> Result<Vec<WlanMacFilterRule>, RouterError> {
@@ -846,18 +848,18 @@ pub fn parse_wlan_mac_filter_rules(
 
 /// Parsed snapshot of `wlan_wlanbasiconoff_lua.lua` (`OBJ_WLANTIMECFG_ID`, `OBJ_WLANTIME_ID`, `OBJ_WLANSETTING_ID`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WlanBasicOnOffRaw {
-    pub timer_enable: String,
-    pub time_start_hour: String,
-    pub time_start_min: String,
-    pub time_end_hour: String,
-    pub time_end_min: String,
-    pub radio_schedule: Option<WifiRadioSchedule>,
-    pub radios: Vec<WifiRadioState>,
+pub(super) struct WlanBasicOnOffRaw {
+    pub(super) timer_enable: String,
+    pub(super) time_start_hour: String,
+    pub(super) time_start_min: String,
+    pub(super) time_end_hour: String,
+    pub(super) time_end_min: String,
+    pub(super) radio_schedule: Option<WifiRadioSchedule>,
+    pub(super) radios: Vec<WifiRadioState>,
 }
 
 /// Parses Wi-Fi radio power states and schedule parameters from `wlan_wlanbasiconoff_lua.lua`.
-pub fn parse_wlan_basic_onoff(xml: &str) -> Result<WlanBasicOnOffRaw, RouterError> {
+pub(super) fn parse_wlan_basic_onoff(xml: &str) -> Result<WlanBasicOnOffRaw, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -922,10 +924,10 @@ pub fn parse_wlan_basic_onoff(xml: &str) -> Result<WlanBasicOnOffRaw, RouterErro
 
 /// Single synced SSID pair slot parsed from `wlan_BandSteering_lua.lua` (`OBJ_SPLIT_BSWLANCONF_ID`).
 #[derive(Clone, PartialEq, Eq)]
-pub struct BandSteeringSlotRaw {
-    pub ssid_id: String,
-    pub essid: String,
-    pub passphrase: String,
+pub(super) struct BandSteeringSlotRaw {
+    pub(super) ssid_id: String,
+    pub(super) essid: String,
+    pub(super) passphrase: String,
 }
 
 impl fmt::Debug for BandSteeringSlotRaw {
@@ -940,18 +942,18 @@ impl fmt::Debug for BandSteeringSlotRaw {
 
 /// Parsed snapshot of `wlan_BandSteering_lua.lua`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BandSteeringRaw {
-    pub inst_id: String,
-    pub ssid_sync: u8,
-    pub load_enable: String,
-    pub rssi_lmt_24g: String,
-    pub rssi_lmt_5g: String,
-    pub slots: Vec<BandSteeringSlotRaw>,
+pub(super) struct BandSteeringRaw {
+    pub(super) inst_id: String,
+    pub(super) ssid_sync: u8,
+    pub(super) load_enable: String,
+    pub(super) rssi_lmt_24g: String,
+    pub(super) rssi_lmt_5g: String,
+    pub(super) slots: Vec<BandSteeringSlotRaw>,
 }
 
 impl BandSteeringRaw {
     /// Converts the parsed XML snapshot into the normalized [`BandSteeringConfig`] model.
-    pub fn to_config(&self) -> BandSteeringConfig {
+    pub(super) fn to_config(&self) -> BandSteeringConfig {
         BandSteeringConfig {
             enabled: (self.ssid_sync & 1) != 0,
             load_balance_enabled: self.load_enable.trim() == "1",
@@ -962,7 +964,7 @@ impl BandSteeringRaw {
 }
 
 /// Parses Band Steering / SSIDSync settings from `wlan_BandSteering_lua.lua`.
-pub fn parse_band_steering(
+pub(super) fn parse_band_steering(
     xml: &str,
     session_token: Option<&str>,
 ) -> Result<BandSteeringRaw, RouterError> {
@@ -1021,16 +1023,16 @@ pub fn parse_band_steering(
 
 /// Parsed snapshot of `isolation_model.lua` (`OBJ_ISOLATIONALL_ID`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IsolationRaw {
-    pub inst_id: String,
-    pub enabled: bool,
+pub(super) struct IsolationRaw {
+    pub(super) inst_id: String,
+    pub(super) enabled: bool,
 }
 
 /// Parses `isolation_model.lua` response (either JSON or XML).
 ///
 /// Returns `Ok(None)` when the firmware reports `FAIL` or omits `OBJ_ISOLATIONALL_ID`
 /// (as observed on standard PLDT accounts where global SSID isolation is disabled/unavailable).
-pub fn parse_isolation_status(body: &str) -> Result<Option<IsolationRaw>, RouterError> {
+pub(super) fn parse_isolation_status(body: &str) -> Result<Option<IsolationRaw>, RouterError> {
     let trimmed = body.trim_start();
     if trimmed.starts_with('{') {
         let val: serde_json::Value = serde_json::from_str(trimmed)
@@ -1085,15 +1087,15 @@ pub fn parse_isolation_status(body: &str) -> Result<Option<IsolationRaw>, Router
 
 /// Per-radio WPS configuration entry parsed from `wlan_wps_lua.lua` (`OBJ_WLANSETTING_ID` + `OBJ_WPS_ID`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WpsEntryRaw {
-    pub radio_id: String,
-    pub wps_inst_id: String,
-    pub enabled: bool,
-    pub wps_mode: String,
+pub(super) struct WpsEntryRaw {
+    pub(super) radio_id: String,
+    pub(super) wps_inst_id: String,
+    pub(super) enabled: bool,
+    pub(super) wps_mode: String,
 }
 
 /// Parses WPS status entries across radios from `wlan_wps_lua.lua`.
-pub fn parse_wps_entries(xml: &str) -> Result<Vec<WpsEntryRaw>, RouterError> {
+pub(super) fn parse_wps_entries(xml: &str) -> Result<Vec<WpsEntryRaw>, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -1132,7 +1134,7 @@ pub fn parse_wps_entries(xml: &str) -> Result<Vec<WpsEntryRaw>, RouterError> {
 /// Parses neighboring Wi-Fi access points from `wlan_sta_wlan_profile_lua.lua` (`OBJ_WLANGETNEBAP_ID`).
 ///
 /// Results are sorted by strongest signal (`rssi` descending, `None` last).
-pub fn parse_nearby_wifi_networks(
+pub(super) fn parse_nearby_wifi_networks(
     xml: &str,
     band: WifiBand,
 ) -> Result<Vec<NearbyWifiNetwork>, RouterError> {
@@ -1231,7 +1233,7 @@ fn format_wan_connection_type(inst: &InstanceMap) -> String {
 }
 
 /// Parses WAN internet connection status from `wan_internetstatus_lua.lua` (`ID_WAN_COMFIG`).
-pub fn parse_wan_connections(xml: &str) -> Result<Vec<WanConnectionStatus>, RouterError> {
+pub(super) fn parse_wan_connections(xml: &str) -> Result<Vec<WanConnectionStatus>, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -1304,7 +1306,7 @@ pub fn parse_wan_connections(xml: &str) -> Result<Vec<WanConnectionStatus>, Rout
 /// - `Status == 0` => Linked (`Up`); `1` => `NoLink`, `2` => `Error`, `3` => `Disabled`.
 /// - `Speed`: `1 => 10`, `2 => 100`, `3 => 1000`, `4 => 2500`, `5 => 5000`, `6 => 10000` Mbps.
 /// - `Duplex`: `0 => Auto`, `1 => Half`, `2 => Full`.
-pub fn parse_lan_ports(xml: &str) -> Result<Vec<LanPortStatus>, RouterError> {
+pub(super) fn parse_lan_ports(xml: &str) -> Result<Vec<LanPortStatus>, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -1388,12 +1390,12 @@ pub fn parse_lan_ports(xml: &str) -> Result<Vec<LanPortStatus>, RouterError> {
 ///
 /// Security invariant: Custom `Debug` implementation redacts `keyword` when non-empty.
 #[derive(Clone, PartialEq, Eq)]
-pub struct AccountUserRaw {
-    pub inst_id: String,
-    pub username: String,
-    pub right: String,
-    pub enable: String,
-    pub keyword: String,
+pub(super) struct AccountUserRaw {
+    pub(super) inst_id: String,
+    pub(super) username: String,
+    pub(super) right: String,
+    pub(super) enable: String,
+    pub(super) keyword: String,
 }
 
 impl fmt::Debug for AccountUserRaw {
@@ -1414,7 +1416,7 @@ impl fmt::Debug for AccountUserRaw {
 }
 
 /// Parses router user account entries from `devauth_accountmgr_lua.lua` (`OBJ_USERINFO_ID`).
-pub fn parse_account_users(xml: &str) -> Result<Vec<AccountUserRaw>, RouterError> {
+pub(super) fn parse_account_users(xml: &str) -> Result<Vec<AccountUserRaw>, RouterError> {
     let doc = parse_zte_xml(xml)?;
     check_doc_error(&doc)?;
 
@@ -1440,6 +1442,80 @@ pub fn parse_account_users(xml: &str) -> Result<Vec<AccountUserRaw>, RouterError
     Ok(users)
 }
 
+/// Parses NAT port forwarding rules from `firewall_portforwarding_lua.lua` (`OBJ_FWPM_ID`).
+///
+/// Handles empty `<OBJ_FWPM_ID></OBJ_FWPM_ID>` containers cleanly and falls back to `Description`
+/// when `Alias` is blank.
+pub(super) fn parse_port_forwarding_rules(
+    xml: &str,
+) -> Result<Vec<PortForwardingRule>, RouterError> {
+    let doc = parse_zte_xml(xml)?;
+    check_doc_error(&doc)?;
+
+    let mut rules = Vec::new();
+    for inst in doc.instances("OBJ_FWPM_ID") {
+        let Some(id) = non_empty(inst, "_InstID") else {
+            continue;
+        };
+
+        let name = non_empty(inst, "Alias")
+            .or_else(|| non_empty(inst, "Description"))
+            .unwrap_or_else(|| "Unnamed Rule".into());
+        let enabled = inst.get("Enable").map(|s| s.trim()) == Some("1");
+        let protocol = match inst.get("Protocol").map(|s| s.trim()) {
+            Some(v) if v.eq_ignore_ascii_case("UDP") => PortForwardingProtocol::Udp,
+            Some(v)
+                if v.eq_ignore_ascii_case("BOTH")
+                    || v.eq_ignore_ascii_case("TCP AND UDP")
+                    || v.eq_ignore_ascii_case("TCP/UDP") =>
+            {
+                PortForwardingProtocol::Both
+            }
+            _ => PortForwardingProtocol::Tcp,
+        };
+
+        let internal_client = non_empty(inst, "InternalClient").unwrap_or_default();
+        let external_port_start = parse_opt::<u16>(inst, "ExternalPort").unwrap_or(0);
+        let external_port_end = parse_opt::<u16>(inst, "ExternalPortEndRange")
+            .filter(|&p| p > 0)
+            .unwrap_or(external_port_start);
+        let internal_port_start =
+            parse_opt::<u16>(inst, "InternalPort").unwrap_or(external_port_start);
+        let internal_port_end = parse_opt::<u16>(inst, "InternalPortEndRange")
+            .filter(|&p| p > 0)
+            .unwrap_or(internal_port_start);
+
+        let remote_host_start = non_empty(inst, "RemoteHost").unwrap_or_else(|| "0.0.0.0".into());
+        let remote_host_end =
+            non_empty(inst, "RemoteHostEndRange").unwrap_or_else(|| "0.0.0.0".into());
+
+        let interface_id = non_empty(inst, "Interface");
+        let all_interface = match inst.get("AllInterface").map(|s| s.trim()) {
+            Some("0") => false,
+            Some("1") => true,
+            _ => interface_id.is_none(),
+        };
+
+        rules.push(PortForwardingRule {
+            id,
+            name,
+            enabled,
+            protocol,
+            internal_client,
+            external_port_start,
+            external_port_end,
+            internal_port_start,
+            internal_port_end,
+            remote_host_start,
+            remote_host_end,
+            all_interface,
+            interface_id,
+        });
+    }
+
+    Ok(rules)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1461,6 +1537,7 @@ mod tests {
     const FIXTURE_WAN_INTERNET_STATUS: &str = include_str!("fixtures/wan_internet_status.xml");
     const FIXTURE_LAN_PORT_STATUS: &str = include_str!("fixtures/lan_port_status.xml");
     const FIXTURE_ACCOUNT_MGR: &str = include_str!("fixtures/account_mgr.xml");
+    const FIXTURE_PORT_FORWARDING: &str = include_str!("fixtures/port_forwarding.xml");
 
     #[test]
     fn parses_login_token_fixture() {
@@ -1779,6 +1856,10 @@ mod tests {
             parse_account_users(FIXTURE_SESSION_TIMEOUT),
             Err(RouterError::SessionExpired)
         );
+        assert_eq!(
+            parse_port_forwarding_rules(FIXTURE_SESSION_TIMEOUT),
+            Err(RouterError::SessionExpired)
+        );
     }
 
     #[test]
@@ -2049,6 +2130,64 @@ mod tests {
                 rssi_limit_24g: -55,
                 rssi_limit_5g: -80,
             }
+        );
+    }
+
+    #[test]
+    fn parses_port_forwarding_rules_fixture_and_empty_list() {
+        let rules = parse_port_forwarding_rules(FIXTURE_PORT_FORWARDING)
+            .expect("should parse port forwarding rules");
+        assert_eq!(rules.len(), 3);
+
+        // Rule 1: TCP, AllInterface=1, entity-unescaped + trimmed Alias
+        assert_eq!(rules[0].id, "DEV.NAT.PtMapping1");
+        assert_eq!(rules[0].name, "Home HTTPS");
+        assert!(rules[0].enabled);
+        assert_eq!(rules[0].protocol, PortForwardingProtocol::Tcp);
+        assert_eq!(rules[0].internal_client, "192.168.1.50");
+        assert_eq!(rules[0].external_port_start, 8443);
+        assert_eq!(rules[0].external_port_end, 8443);
+        assert_eq!(rules[0].internal_port_start, 443);
+        assert_eq!(rules[0].internal_port_end, 443);
+        assert_eq!(rules[0].remote_host_start, "0.0.0.0");
+        assert_eq!(rules[0].remote_host_end, "0.0.0.0");
+        assert!(rules[0].all_interface);
+        assert_eq!(rules[0].interface_id, None);
+
+        // Rule 2: UDP port range, AllInterface=0 with specific WAN interface & remote host range
+        assert_eq!(rules[1].id, "DEV.NAT.PtMapping2");
+        assert_eq!(rules[1].name, "WireGuard Range");
+        assert!(rules[1].enabled);
+        assert_eq!(rules[1].protocol, PortForwardingProtocol::Udp);
+        assert_eq!(rules[1].internal_client, "192.168.1.60");
+        assert_eq!(rules[1].external_port_start, 51820);
+        assert_eq!(rules[1].external_port_end, 51825);
+        assert_eq!(rules[1].internal_port_start, 51820);
+        assert_eq!(rules[1].internal_port_end, 51825);
+        assert_eq!(rules[1].remote_host_start, "203.0.113.10");
+        assert_eq!(rules[1].remote_host_end, "203.0.113.20");
+        assert!(!rules[1].all_interface);
+        assert_eq!(rules[1].interface_id.as_deref(), Some("DEV.IP.IF3"));
+
+        // Rule 3: BOTH disabled rule falling back to Description when Alias is blank
+        assert_eq!(rules[2].id, "DEV.NAT.PtMapping3");
+        assert_eq!(rules[2].name, "Game Server Fallback");
+        assert!(!rules[2].enabled);
+        assert_eq!(rules[2].protocol, PortForwardingProtocol::Both);
+        assert_eq!(rules[2].internal_client, "192.168.1.70");
+        assert_eq!(rules[2].external_port_start, 25565);
+        assert_eq!(rules[2].internal_port_start, 25565);
+        assert!(rules[2].all_interface);
+
+        // Empty <OBJ_FWPM_ID></OBJ_FWPM_ID> and self-closing <OBJ_FWPM_ID/>
+        let empty_xml = "<ajax_response_xml_root><IF_ERRORPARAM>SUCC</IF_ERRORPARAM><IF_ERRORTYPE>SUCC</IF_ERRORTYPE><IF_ERRORSTR>SUCC</IF_ERRORSTR><IF_ERRORID>0</IF_ERRORID><OBJ_FWPM_ID></OBJ_FWPM_ID></ajax_response_xml_root>";
+        assert!(parse_port_forwarding_rules(empty_xml).unwrap().is_empty());
+
+        let self_closing = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR><OBJ_FWPM_ID/></ajax_response_xml_root>";
+        assert!(
+            parse_port_forwarding_rules(self_closing)
+                .unwrap()
+                .is_empty()
         );
     }
 }

@@ -13,9 +13,9 @@ use crate::diagnostics::{self, DiagnosticRequest, DiagnosticResult};
 use crate::error::RouterError;
 use crate::models::{
     AdminPasswordPayload, BandSteeringConfig, DashboardState, NearbyWifiNetwork, NetworkTelemetry,
-    ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus, SavedProfile,
-    WifiAdvancedSettings, WifiBand, WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode,
-    WlanMacFilterRulePayload, WlanMacFilterState,
+    ParentalControlPayload, ParentalControlRule, PortForwardingPayload, PortForwardingRule,
+    RouterInfo, RouterStatus, SavedProfile, WifiAdvancedSettings, WifiBand, WifiRadioSchedule,
+    WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
 };
 use crate::notifications::{self, NotificationState, NotificationStatus};
 use crate::security;
@@ -606,6 +606,37 @@ pub async fn delete_wlan_mac_filter_rule(
         validate_non_empty_id(&id, "MAC filter rule identifier cannot be empty.", true)?;
     let adapter = state.active_adapter().await?;
     adapter.delete_wlan_mac_filter_rule(trimmed_id).await
+}
+
+/// Lists NAT port forwarding rules configured on the router (requires superadmin `adminpldt` on ZTE F670L).
+#[tauri::command]
+pub async fn get_port_forwarding_rules(
+    state: State<'_, AppState>,
+) -> Result<Vec<PortForwardingRule>, RouterError> {
+    let adapter = state.active_adapter().await?;
+    adapter.get_port_forwarding_rules().await
+}
+
+/// Validates and creates (`id: None`) or updates (`id: Some(...)`) a NAT port forwarding rule.
+#[tauri::command]
+pub async fn save_port_forwarding_rule(
+    state: State<'_, AppState>,
+    payload: PortForwardingPayload,
+) -> Result<(), RouterError> {
+    let validated = security::validate_port_forwarding_payload(&payload)?;
+    let adapter = state.active_adapter().await?;
+    adapter.save_port_forwarding_rule(validated).await
+}
+
+/// Deletes an existing NAT port forwarding rule by router instance ID (`_InstID`).
+#[tauri::command]
+pub async fn delete_port_forwarding_rule(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), RouterError> {
+    let validated_id = security::validate_port_forwarding_rule_id(&id)?;
+    let adapter = state.active_adapter().await?;
+    adapter.delete_port_forwarding_rule(&validated_id).await
 }
 
 /// Validates a Wi-Fi SSID/password update (including optional VAP isolation and max clients)

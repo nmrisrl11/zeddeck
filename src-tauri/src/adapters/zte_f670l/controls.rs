@@ -3,8 +3,9 @@ use std::time::Duration;
 use crate::error::RouterError;
 use crate::models::{
     AdminPasswordPayload, BandSteeringConfig, NearbyWifiNetwork, NetworkTelemetry,
-    WifiAdvancedSettings, WifiBand, WifiRadioSchedule, WifiRadioState, WlanMacFilterMode,
-    WlanMacFilterPolicy, WlanMacFilterRulePayload, WlanMacFilterState,
+    PortForwardingPayload, PortForwardingProtocol, PortForwardingRule, WifiAdvancedSettings,
+    WifiBand, WifiRadioSchedule, WifiRadioState, WlanMacFilterMode, WlanMacFilterPolicy,
+    WlanMacFilterRulePayload, WlanMacFilterState,
 };
 use crate::security;
 
@@ -40,6 +41,203 @@ const DATA_STATUS_LAN_INFO: &str = "status_lan_info_lua.lua";
 const VIEW_ACCOUNT_MGR: &str = "accountMgr";
 const DATA_ACCOUNT_MGR: &str = "devauth_accountmgr_lua.lua";
 
+const VIEW_PORT_FORWARDING: &str = "portForwarding";
+const VIEW_PORT_FORWARDING_PARAMS: &[(&str, &str)] = &[("Menu3Location", "0")];
+const DATA_PORT_FORWARDING: &str = "firewall_portforwarding_lua.lua";
+
+const PORT_FORWARDING_PRIVILEGE_MSG: &str =
+    "Port forwarding requires a superadmin (adminpldt) router account on ZTE F670L firmware.";
+
+fn port_forwarding_privilege_error() -> RouterError {
+    RouterError::UnsupportedPrivilege(PORT_FORWARDING_PRIVILEGE_MSG.into())
+}
+
+fn map_port_forwarding_privilege_err(err: RouterError) -> RouterError {
+    match err {
+        RouterError::UnsupportedPrivilege(_) => port_forwarding_privilege_error(),
+        other => other,
+    }
+}
+
+/// Verifies that the `menuView` (`_tag=portForwarding&Menu3Location=0`) HTML actually rendered
+/// the Port Forwarding UI rather than an access-denied stub, login redirect, or empty response.
+fn check_port_forwarding_view_access(html: &str) -> Result<(), RouterError> {
+    if xml::is_session_timeout(html) {
+        return Err(RouterError::SessionExpired);
+    }
+
+    if html.contains(DATA_PORT_FORWARDING)
+        || html.contains("OBJ_FWPM_ID")
+        || html.contains("id=\"PortForwarding\"")
+    {
+        Ok(())
+    } else {
+        Err(port_forwarding_privilege_error())
+    }
+}
+
+/// Verifies that `GET firewall_portforwarding_lua.lua` returned a Port Forwarding XML container
+/// rather than a privilege denial / non-XML redirect on standard `admin` accounts.
+fn check_port_forwarding_data_access(body: &str) -> Result<(), RouterError> {
+    if xml::is_session_timeout(body) {
+        return Err(RouterError::SessionExpired);
+    }
+
+    if body.contains("<OBJ_FWPM_ID") {
+        Ok(())
+    } else {
+        Err(port_forwarding_privilege_error())
+    }
+}
+
+fn port_forwarding_protocol_wire_value(protocol: PortForwardingProtocol) -> &'static str {
+    match protocol {
+        PortForwardingProtocol::Tcp => "TCP",
+        PortForwardingProtocol::Udp => "UDP",
+        PortForwardingProtocol::Both => "BOTH",
+    }
+}
+
+struct PortForwardingFormParams<'a> {
+    action: &'a str,
+    enabled: bool,
+    inst_id: &'a str,
+    remote_host_start: &'a str,
+    remote_host_end: &'a str,
+    all_interface: bool,
+    interface_id: Option<&'a str>,
+    name: &'a str,
+    protocol: PortForwardingProtocol,
+    internal_client: &'a str,
+    external_port_start: u16,
+    external_port_end: u16,
+    internal_port_start: u16,
+    internal_port_end: u16,
+}
+
+/// Shared DRY builder matching the exact captured ZTE F670L form field order for
+/// `firewall_portforwarding_lua.lua` (`IF_ACTION=Apply` or `IF_ACTION=Delete`).
+///
+/// Matches ZTE's `hiddenValueChangeByCustom`:
+/// - When `all_interface` is `true` (or `interface_id` is absent), emits `AllInterface=1` and omits `Interface`.
+/// - When `all_interface` is `false` with a specific `interface_id`, emits `AllInterface=0` followed by `Interface=<id>`.
+fn build_port_forwarding_form_fields(
+    params: &PortForwardingFormParams<'_>,
+) -> Vec<(String, String)> {
+    let specific_interface = if params.all_interface {
+        None
+    } else {
+        params.interface_id.map(str::trim).filter(|s| !s.is_empty())
+    };
+    let effective_all_interface = specific_interface.is_none();
+
+    let mut fields = Vec::with_capacity(17);
+    fields.push(("IF_ACTION".into(), params.action.into()));
+    fields.push((
+        "Enable".into(),
+        if params.enabled { "1" } else { "0" }.into(),
+    ));
+    fields.push(("_InstID".into(), params.inst_id.into()));
+    fields.push(("RemoteHost".into(), params.remote_host_start.into()));
+    fields.push(("RemoteHostEndRange".into(), params.remote_host_end.into()));
+    fields.push((
+        "AllInterface".into(),
+        if effective_all_interface { "1" } else { "0" }.into(),
+    ));
+    if let Some(iface) = specific_interface {
+        fields.push(("Interface".into(), iface.into()));
+    }
+    fields.push(("Alias".into(), params.name.into()));
+    fields.push(("Description".into(), String::new()));
+    fields.push((
+        "Protocol".into(),
+        port_forwarding_protocol_wire_value(params.protocol).into(),
+    ));
+    fields.push(("InternalClient".into(), params.internal_client.into()));
+    fields.push((
+        "ExternalPort".into(),
+        params.external_port_start.to_string(),
+    ));
+    fields.push((
+        "ExternalPortEndRange".into(),
+        params.external_port_end.to_string(),
+    ));
+    fields.push((
+        "InternalPort".into(),
+        params.internal_port_start.to_string(),
+    ));
+    fields.push((
+        "InternalPortEndRange".into(),
+        params.internal_port_end.to_string(),
+    ));
+    fields.push(("Btn_cancel_PortForwarding".into(), String::new()));
+    fields.push(("Btn_apply_PortForwarding".into(), String::new()));
+
+    fields
+}
+
+/// Builds the exact form fields for creating or updating a port forwarding rule (`IF_ACTION=Apply`),
+/// preserving an existing rule's `AllInterface`/`Interface` binding on edit.
+fn build_port_forwarding_save_fields(
+    payload: &PortForwardingPayload,
+    existing: Option<&PortForwardingRule>,
+) -> Vec<(String, String)> {
+    let inst_id = payload.id.as_deref().unwrap_or("-1");
+    let remote_start = payload
+        .remote_host_start
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("0.0.0.0");
+    let remote_end = payload
+        .remote_host_end
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("0.0.0.0");
+
+    let (all_interface, interface_id) = match existing {
+        Some(rule) => (rule.all_interface, rule.interface_id.as_deref()),
+        None => (true, None),
+    };
+
+    build_port_forwarding_form_fields(&PortForwardingFormParams {
+        action: "Apply",
+        enabled: payload.enabled,
+        inst_id,
+        remote_host_start: remote_start,
+        remote_host_end: remote_end,
+        all_interface,
+        interface_id,
+        name: &payload.name,
+        protocol: payload.protocol,
+        internal_client: &payload.internal_client,
+        external_port_start: payload.external_port_start,
+        external_port_end: payload.external_port_end,
+        internal_port_start: payload.internal_port_start,
+        internal_port_end: payload.internal_port_end,
+    })
+}
+
+/// Builds the exact form fields for deleting an existing port forwarding rule (`IF_ACTION=Delete`),
+/// preserving the rule's captured field layout including `AllInterface`/`Interface`.
+fn build_port_forwarding_delete_fields(rule: &PortForwardingRule) -> Vec<(String, String)> {
+    build_port_forwarding_form_fields(&PortForwardingFormParams {
+        action: "Delete",
+        enabled: rule.enabled,
+        inst_id: &rule.id,
+        remote_host_start: &rule.remote_host_start,
+        remote_host_end: &rule.remote_host_end,
+        all_interface: rule.all_interface,
+        interface_id: rule.interface_id.as_deref(),
+        name: &rule.name,
+        protocol: rule.protocol,
+        internal_client: &rule.internal_client,
+        external_port_start: rule.external_port_start,
+        external_port_end: rule.external_port_end,
+        internal_port_start: rule.internal_port_start,
+        internal_port_end: rule.internal_port_end,
+    })
+}
+
 fn acl_policy_wire_value(mode: WlanMacFilterMode) -> &'static str {
     match mode {
         WlanMacFilterMode::Disabled => "Disabled",
@@ -51,7 +249,7 @@ fn acl_policy_wire_value(mode: WlanMacFilterMode) -> &'static str {
 /// Builds the exact multi-instance form fields for `wlan_macfilteraclpolicy_lua.lua` (`IF_ACTION=Apply`).
 ///
 /// Updates `target_ssid_id` to `mode` while preserving every other SSID's existing ACL policy.
-pub(super) fn build_wlan_mac_filter_policy_fields(
+fn build_wlan_mac_filter_policy_fields(
     policies: &[WlanMacFilterPolicy],
     target_ssid_id: &str,
     mode: WlanMacFilterMode,
@@ -84,7 +282,7 @@ pub(super) fn build_wlan_mac_filter_policy_fields(
 }
 
 /// Builds the exact form fields for `wlan_macfilterrule_lua.lua` (`IF_ACTION=Apply`).
-pub(super) fn build_wlan_mac_filter_rule_save_fields(
+fn build_wlan_mac_filter_rule_save_fields(
     payload: &WlanMacFilterRulePayload,
 ) -> Vec<(String, String)> {
     let inst_id = payload.id.as_deref().unwrap_or("-1");
@@ -98,7 +296,7 @@ pub(super) fn build_wlan_mac_filter_rule_save_fields(
 }
 
 /// Builds the exact form fields for `wlan_macfilterrule_lua.lua` (`IF_ACTION=Delete`).
-pub(super) fn build_wlan_mac_filter_rule_delete_fields(id: &str) -> Vec<(String, String)> {
+fn build_wlan_mac_filter_rule_delete_fields(id: &str) -> Vec<(String, String)> {
     vec![
         ("IF_ACTION".into(), "Delete".into()),
         ("_InstID".into(), id.to_string()),
@@ -164,7 +362,7 @@ fn build_wlan_basic_onoff_fields(
 ///
 /// Updates `target_radio_id` while preserving the other radio's power state and all configured
 /// schedule fields (`TimerEnable`, `TimeStartHour`/`Min`, `TimeEndHour`/`Min`).
-pub(super) fn build_wifi_radio_fields(
+fn build_wifi_radio_fields(
     onoff: &WlanBasicOnOffRaw,
     target_radio_id: &str,
     enabled: bool,
@@ -208,7 +406,7 @@ pub(super) fn build_wifi_radio_fields(
 
 /// Builds the exact form fields for updating the Wi-Fi radio sleep schedule on
 /// `wlan_wlanbasiconoff_lua.lua` (`IF_ACTION=Apply`), preserving existing radio power states.
-pub(super) fn build_wifi_radio_schedule_fields(
+fn build_wifi_radio_schedule_fields(
     onoff: &WlanBasicOnOffRaw,
     schedule: &WifiRadioSchedule,
 ) -> Result<Vec<(String, String)>, RouterError> {
@@ -283,10 +481,7 @@ fn build_band_steering_fields_inner(
 ///
 /// Toggles primary Band Steering (bit 0 of `SSIDSync`, `BsSSIDEnable15`) while preserving
 /// existing SSID sync slots and RSSI threshold parameters.
-pub(super) fn build_band_steering_fields(
-    raw: &BandSteeringRaw,
-    enabled: bool,
-) -> Vec<(String, String)> {
+fn build_band_steering_fields(raw: &BandSteeringRaw, enabled: bool) -> Vec<(String, String)> {
     build_band_steering_fields_inner(
         raw,
         enabled,
@@ -298,7 +493,7 @@ pub(super) fn build_band_steering_fields(
 
 /// Builds the exact form fields for updating Band Steering enablement, load balancing, and
 /// 2.4G/5G RSSI thresholds while preserving synced SSID slot fields.
-pub(super) fn build_band_steering_config_fields(
+fn build_band_steering_config_fields(
     raw: &BandSteeringRaw,
     config: &BandSteeringConfig,
 ) -> Result<Vec<(String, String)>, RouterError> {
@@ -318,7 +513,7 @@ pub(super) fn build_band_steering_config_fields(
 }
 
 /// Builds the exact form fields for `isolation_model.lua` (`IF_ACTION=Apply`).
-pub(super) fn build_isolate_all_ssid_fields(inst_id: &str, enabled: bool) -> Vec<(String, String)> {
+fn build_isolate_all_ssid_fields(inst_id: &str, enabled: bool) -> Vec<(String, String)> {
     vec![
         ("IF_ACTION".into(), "Apply".into()),
         ("_InstID".into(), inst_id.to_string()),
@@ -330,7 +525,7 @@ pub(super) fn build_isolate_all_ssid_fields(inst_id: &str, enabled: bool) -> Vec
 }
 
 /// Builds the exact form fields for `wlan_wps_lua.lua` (`IF_ACTION=Apply`).
-pub(super) fn build_wps_fields(entry: &WpsEntryRaw, enabled: bool) -> Vec<(String, String)> {
+fn build_wps_fields(entry: &WpsEntryRaw, enabled: bool) -> Vec<(String, String)> {
     let choose = if enabled { "PBC" } else { "Disabled" };
     let wps_mode = if enabled {
         "0"
@@ -350,7 +545,7 @@ pub(super) fn build_wps_fields(entry: &WpsEntryRaw, enabled: bool) -> Vec<(Strin
 }
 
 /// Builds the exact form fields for `wlan_chanel_refresh_lua.lua` (`IF_ACTION=W2BTN|W5BTN`).
-pub(super) fn build_channel_refresh_fields(band: WifiBand) -> Vec<(String, String)> {
+fn build_channel_refresh_fields(band: WifiBand) -> Vec<(String, String)> {
     match band {
         WifiBand::Band24g => vec![
             ("IF_ACTION".into(), "W2BTN".into()),
@@ -366,7 +561,7 @@ pub(super) fn build_channel_refresh_fields(band: WifiBand) -> Vec<(String, Strin
 /// Builds the exact form fields for `devauth_accountmgr_lua.lua` (`IF_ACTION=Apply`),
 /// encrypting `Password` and `NewPassword` with AES-256-CBC + RSA-2048 `encode` key when
 /// `encode_passwords` is `true` (matching `<encode>Password,NewPassword</encode>`).
-pub(super) fn build_admin_password_fields(
+fn build_admin_password_fields(
     user: &AccountUserRaw,
     payload: &AdminPasswordPayload,
     encode_passwords: bool,
@@ -802,6 +997,119 @@ impl ZteF670lAdapter {
         self.update_session_password(payload.new_password).await;
         Ok(())
     }
+
+    async fn prime_port_forwarding_view_once(&self) -> Result<(), RouterError> {
+        let html = self
+            .prime_menu_view_with_params(VIEW_PORT_FORWARDING, VIEW_PORT_FORWARDING_PARAMS)
+            .await
+            .map_err(map_port_forwarding_privilege_err)?;
+        check_port_forwarding_view_access(&html)
+    }
+
+    async fn prime_port_forwarding_view(&self) -> Result<(), RouterError> {
+        match self.prime_port_forwarding_view_once().await {
+            Ok(()) => Ok(()),
+            Err(RouterError::SessionExpired) => {
+                self.reauthenticate().await?;
+                self.prime_port_forwarding_view_once().await
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn fetch_port_forwarding_xml_once(&self) -> Result<String, RouterError> {
+        self.prime_port_forwarding_view_once().await?;
+        let body = self
+            .get_menu_data_once(DATA_PORT_FORWARDING, &[], false, None)
+            .await
+            .map_err(map_port_forwarding_privilege_err)?;
+        check_port_forwarding_data_access(&body)?;
+        Ok(body)
+    }
+
+    pub(super) async fn fetch_port_forwarding_rules(
+        &self,
+    ) -> Result<Vec<PortForwardingRule>, RouterError> {
+        let xml_body = match self.fetch_port_forwarding_xml_once().await {
+            Ok(body) => body,
+            Err(RouterError::SessionExpired) => {
+                self.reauthenticate().await?;
+                self.fetch_port_forwarding_xml_once().await?
+            }
+            Err(err) => return Err(err),
+        };
+        xml::parse_port_forwarding_rules(&xml_body)
+    }
+
+    pub(super) async fn apply_port_forwarding_rule(
+        &self,
+        payload: PortForwardingPayload,
+    ) -> Result<(), RouterError> {
+        let validated = security::validate_port_forwarding_payload(&payload)?;
+
+        let existing = if let Some(ref rule_id) = validated.id {
+            let current_rules = self.fetch_port_forwarding_rules().await?;
+            let matched = current_rules
+                .into_iter()
+                .find(|r| r.id == *rule_id)
+                .ok_or_else(|| {
+                    RouterError::ValidationError(
+                        "Selected port forwarding rule was not found on the router.".into(),
+                    )
+                })?;
+            Some(matched)
+        } else {
+            self.prime_port_forwarding_view().await?;
+            None
+        };
+
+        let fields = build_port_forwarding_save_fields(&validated, existing.as_ref());
+        let maybe_body = self
+            .post_primed_menu_data_with_view_params(
+                VIEW_PORT_FORWARDING,
+                VIEW_PORT_FORWARDING_PARAMS,
+                DATA_PORT_FORWARDING,
+                &fields,
+                false,
+            )
+            .await
+            .map_err(map_port_forwarding_privilege_err)?;
+
+        if let Some(body) = maybe_body {
+            xml::check_xml_error(&body)?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn remove_port_forwarding_rule(&self, id: &str) -> Result<(), RouterError> {
+        let validated_id = security::validate_port_forwarding_rule_id(id)?;
+        let current_rules = self.fetch_port_forwarding_rules().await?;
+        let existing = current_rules
+            .into_iter()
+            .find(|r| r.id == validated_id)
+            .ok_or_else(|| {
+                RouterError::ValidationError(
+                    "Selected port forwarding rule was not found on the router.".into(),
+                )
+            })?;
+
+        let fields = build_port_forwarding_delete_fields(&existing);
+        let maybe_body = self
+            .post_primed_menu_data_with_view_params(
+                VIEW_PORT_FORWARDING,
+                VIEW_PORT_FORWARDING_PARAMS,
+                DATA_PORT_FORWARDING,
+                &fields,
+                false,
+            )
+            .await
+            .map_err(map_port_forwarding_privilege_err)?;
+
+        if let Some(body) = maybe_body {
+            xml::check_xml_error(&body)?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -1233,5 +1541,146 @@ mod tests {
                 Err(RouterError::ValidationError(_))
             ));
         }
+    }
+
+    #[test]
+    fn port_forwarding_access_checks_distinguish_authorized_timeout_and_denied() {
+        let valid_view = r#"<div id="PortForwarding"><span class="form-action">/?_type=menuData&_tag=firewall_portforwarding_lua.lua</span></div>"#;
+        assert!(check_port_forwarding_view_access(valid_view).is_ok());
+
+        let timeout_xml = "<ajax_response_xml_root><IF_ERRORSTR>SessionTimeout</IF_ERRORSTR></ajax_response_xml_root>";
+        assert_eq!(
+            check_port_forwarding_view_access(timeout_xml),
+            Err(RouterError::SessionExpired)
+        );
+        assert_eq!(
+            check_port_forwarding_data_access(timeout_xml),
+            Err(RouterError::SessionExpired)
+        );
+
+        for denied_view in [
+            "",
+            "<html><body>Access Denied</body></html>",
+            "<script>top.location.href='/';</script>",
+        ] {
+            assert!(matches!(
+                check_port_forwarding_view_access(denied_view),
+                Err(RouterError::UnsupportedPrivilege(_))
+            ));
+        }
+
+        let valid_empty_data = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR><OBJ_FWPM_ID></OBJ_FWPM_ID></ajax_response_xml_root>";
+        assert!(check_port_forwarding_data_access(valid_empty_data).is_ok());
+
+        for denied_data in [
+            "",
+            "<html><body>Forbidden</body></html>",
+            "<ajax_response_xml_root><IF_ERRORSTR>FAIL</IF_ERRORSTR></ajax_response_xml_root>",
+        ] {
+            assert!(matches!(
+                check_port_forwarding_data_access(denied_data),
+                Err(RouterError::UnsupportedPrivilege(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn port_forwarding_form_fields_match_captured_order_and_preserve_interface() {
+        let create_payload = PortForwardingPayload {
+            id: None,
+            name: "Home HTTPS".into(),
+            enabled: true,
+            protocol: PortForwardingProtocol::Tcp,
+            internal_client: "192.168.1.50".into(),
+            external_port_start: 8443,
+            external_port_end: 8443,
+            internal_port_start: 443,
+            internal_port_end: 443,
+            remote_host_start: Some("0.0.0.0".into()),
+            remote_host_end: Some("0.0.0.0".into()),
+        };
+
+        let create_fields = build_port_forwarding_save_fields(&create_payload, None);
+        let expected_create: Vec<(String, String)> = vec![
+            ("IF_ACTION", "Apply"),
+            ("Enable", "1"),
+            ("_InstID", "-1"),
+            ("RemoteHost", "0.0.0.0"),
+            ("RemoteHostEndRange", "0.0.0.0"),
+            ("AllInterface", "1"),
+            ("Alias", "Home HTTPS"),
+            ("Description", ""),
+            ("Protocol", "TCP"),
+            ("InternalClient", "192.168.1.50"),
+            ("ExternalPort", "8443"),
+            ("ExternalPortEndRange", "8443"),
+            ("InternalPort", "443"),
+            ("InternalPortEndRange", "443"),
+            ("Btn_cancel_PortForwarding", ""),
+            ("Btn_apply_PortForwarding", ""),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect();
+        assert_eq!(create_fields, expected_create);
+
+        // Edit preserving specific WAN interface (AllInterface=0 + Interface=DEV.IP.IF3)
+        let existing_bound = PortForwardingRule {
+            id: "DEV.NAT.PtMapping2".into(),
+            name: "WireGuard".into(),
+            enabled: true,
+            protocol: PortForwardingProtocol::Udp,
+            internal_client: "192.168.1.60".into(),
+            external_port_start: 51820,
+            external_port_end: 51825,
+            internal_port_start: 51820,
+            internal_port_end: 51825,
+            remote_host_start: "203.0.113.10".into(),
+            remote_host_end: "203.0.113.20".into(),
+            all_interface: false,
+            interface_id: Some("DEV.IP.IF3".into()),
+        };
+
+        let edit_payload = PortForwardingPayload {
+            id: Some("DEV.NAT.PtMapping2".into()),
+            name: "WireGuard Updated".into(),
+            enabled: false,
+            protocol: PortForwardingProtocol::Both,
+            internal_client: "192.168.1.61".into(),
+            external_port_start: 51820,
+            external_port_end: 51825,
+            internal_port_start: 51820,
+            internal_port_end: 51825,
+            remote_host_start: Some("203.0.113.10".into()),
+            remote_host_end: Some("203.0.113.20".into()),
+        };
+
+        let edit_fields = build_port_forwarding_save_fields(&edit_payload, Some(&existing_bound));
+        assert_eq!(edit_fields[0], ("IF_ACTION".into(), "Apply".into()));
+        assert_eq!(edit_fields[1], ("Enable".into(), "0".into()));
+        assert_eq!(
+            edit_fields[2],
+            ("_InstID".into(), "DEV.NAT.PtMapping2".into())
+        );
+        assert_eq!(edit_fields[5], ("AllInterface".into(), "0".into()));
+        assert_eq!(edit_fields[6], ("Interface".into(), "DEV.IP.IF3".into()));
+        assert_eq!(edit_fields[7], ("Alias".into(), "WireGuard Updated".into()));
+        assert_eq!(edit_fields[9], ("Protocol".into(), "BOTH".into()));
+
+        // Delete preserves full field list including AllInterface=0 and Interface=DEV.IP.IF3
+        let del_fields = build_port_forwarding_delete_fields(&existing_bound);
+        assert_eq!(del_fields[0], ("IF_ACTION".into(), "Delete".into()));
+        assert_eq!(del_fields[1], ("Enable".into(), "1".into()));
+        assert_eq!(
+            del_fields[2],
+            ("_InstID".into(), "DEV.NAT.PtMapping2".into())
+        );
+        assert_eq!(del_fields[5], ("AllInterface".into(), "0".into()));
+        assert_eq!(del_fields[6], ("Interface".into(), "DEV.IP.IF3".into()));
+        assert_eq!(del_fields[9], ("Protocol".into(), "UDP".into()));
+        assert_eq!(
+            del_fields[16],
+            ("Btn_apply_PortForwarding".into(), String::new())
+        );
     }
 }

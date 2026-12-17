@@ -1,6 +1,7 @@
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use reqwest::header::REFERER;
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 use sha2::{Digest, Sha256};
@@ -9,6 +10,9 @@ use url::Url;
 use crate::error::RouterError;
 
 use super::xml;
+
+const PLDT_SUPERADMIN_USERNAME: &str = "adminpldt";
+const PLDT_SUPERADMIN_PATH: &str = "/PLDTadminLogin";
 
 /// Deserializes a JSON boolean that ZTE firmware may encode as `bool`, `0`/`1`, or `"true"`/`"false"`.
 fn deserialize_flexible_bool<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
@@ -58,7 +62,7 @@ where
 ///
 /// Security invariant: Custom `Debug` implementation redacts `sess_token`.
 #[derive(Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct LoginEntryResponse {
+pub(super) struct LoginEntryResponse {
     #[serde(default)]
     pub sess_token: Option<String>,
     #[serde(default, deserialize_with = "deserialize_flexible_bool")]
@@ -91,7 +95,7 @@ impl fmt::Debug for LoginEntryResponse {
 }
 
 /// Returns the current Unix timestamp in milliseconds for ZTE cache-busting (`_=<ts>`).
-pub fn unix_timestamp_ms() -> u64 {
+pub(super) fn unix_timestamp_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -99,15 +103,86 @@ pub fn unix_timestamp_ms() -> u64 {
 }
 
 /// Builds a gateway URL with the given query parameters on top of a validated base URL.
-pub fn build_query_url(base_url: &Url, params: &[(&str, &str)]) -> Result<Url, RouterError> {
+pub(super) fn build_query_url(base_url: &Url, params: &[(&str, &str)]) -> Result<Url, RouterError> {
     let mut url = base_url.clone();
     url.set_path("/");
     url.query_pairs_mut().clear().extend_pairs(params);
     Ok(url)
 }
 
+/// Returns `true` when `username` targets the PLDT ZTE F670L superadmin portal (`/PLDTadminLogin`).
+fn is_superadmin_username(username: &str) -> bool {
+    username
+        .trim()
+        .eq_ignore_ascii_case(PLDT_SUPERADMIN_USERNAME)
+}
+
+/// Returns the router portal shell URL for `username`:
+/// `<gateway>/PLDTadminLogin` for `adminpldt` (case-insensitive), or `<gateway>/` for standard `admin`.
+pub(super) fn portal_shell_url(base_url: &Url, username: &str) -> Url {
+    let mut url = base_url.clone();
+    url.set_query(None);
+    url.set_fragment(None);
+    if is_superadmin_username(username) {
+        url.set_path(PLDT_SUPERADMIN_PATH);
+    } else {
+        url.set_path("/");
+    }
+    url
+}
+
+/// Returns the `Referer` header value to attach to login/portal requests for `username`:
+/// `Some("<gateway>/PLDTadminLogin")` for `adminpldt`, or `None` for standard `admin`.
+pub(super) fn login_referer_url(base_url: &Url, username: &str) -> Option<String> {
+    if is_superadmin_username(username) {
+        Some(portal_shell_url(base_url, username).to_string())
+    } else {
+        None
+    }
+}
+
+fn apply_optional_referer(
+    req: reqwest::RequestBuilder,
+    referer: Option<&str>,
+) -> reqwest::RequestBuilder {
+    match referer {
+        Some(value) if !value.trim().is_empty() => req.header(REFERER, value),
+        _ => req,
+    }
+}
+
+/// Step 0 (superadmin only): primes `GET <gateway>/PLDTadminLogin` so ZTE firmware initializes
+/// the superadmin login portal context before `login_entry`. No-op for standard `admin`.
+pub(super) async fn prime_login_portal(
+    client: &reqwest::Client,
+    base_url: &Url,
+    username: &str,
+) -> Result<(), RouterError> {
+    if !is_superadmin_username(username) {
+        return Ok(());
+    }
+
+    let url = portal_shell_url(base_url, username);
+    let resp = client.get(url).send().await?;
+    let status = resp.status();
+
+    if status.is_success() || status.is_redirection() {
+        return Ok(());
+    }
+    if status.as_u16() == 404 {
+        return Err(RouterError::UnsupportedPrivilege(
+            "Router does not expose the /PLDTadminLogin superadmin login portal.".into(),
+        ));
+    }
+
+    Err(RouterError::HttpError(format!(
+        "Router rejected superadmin login portal with HTTP status {}.",
+        status.as_u16()
+    )))
+}
+
 /// Computes the ZTE F670L login password hash: lowercase 64-char hex SHA-256 of `password + login_token`.
-pub fn compute_password_hash(password: &str, login_token: &str) -> String {
+fn compute_password_hash(password: &str, login_token: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(password.as_bytes());
     hasher.update(login_token.as_bytes());
@@ -248,7 +323,7 @@ fn extract_html_input_token(input: &str, name: &str) -> Option<String> {
 /// Extracts `_sessionTOKEN` or `_sessionTmpToken` from ZTE `menuView` HTML/JS or XML responses.
 ///
 /// Automatically decodes JavaScript `\xHH` hex escape sequences used by ZTE firmware.
-pub fn extract_session_token(html_or_xml: &str) -> Option<String> {
+pub(super) fn extract_session_token(html_or_xml: &str) -> Option<String> {
     extract_js_assigned_token(html_or_xml, "_sessionTmpToken")
         .or_else(|| extract_js_assigned_token(html_or_xml, "_sessionTOKEN"))
         .or_else(|| extract_xml_tag_value(html_or_xml, "_sessionTOKEN"))
@@ -275,7 +350,7 @@ fn is_session_locked_message(msg: &str) -> bool {
 /// Classifies a `login_entry` JSON response into `Ok(())`, `InvalidCredentials`, or `SessionLocked`.
 ///
 /// Security invariant: Never echoes tokens, passwords, or raw router payloads in error messages.
-pub fn classify_login_response(resp: &LoginEntryResponse) -> Result<(), RouterError> {
+pub(super) fn classify_login_response(resp: &LoginEntryResponse) -> Result<(), RouterError> {
     if let Some(secs) = resp.locking_time
         && secs > 0
     {
@@ -311,12 +386,15 @@ pub fn classify_login_response(resp: &LoginEntryResponse) -> Result<(), RouterEr
 /// Step 1 of ZTE F670L login: `GET /?_type=loginData&_tag=login_entry`.
 ///
 /// Initializes the router session cookie and returns the bootstrap `sess_token`.
-pub async fn bootstrap_login_entry(
+pub(super) async fn bootstrap_login_entry(
     client: &reqwest::Client,
     base_url: &Url,
+    referer: Option<&str>,
 ) -> Result<LoginEntryResponse, RouterError> {
     let url = build_query_url(base_url, &[("_type", "loginData"), ("_tag", "login_entry")])?;
-    let resp = client.get(url).send().await?;
+    let resp = apply_optional_referer(client.get(url), referer)
+        .send()
+        .await?;
 
     if !resp.status().is_success() {
         return Err(RouterError::HttpError(format!(
@@ -333,16 +411,19 @@ pub async fn bootstrap_login_entry(
 /// Step 2 of ZTE F670L login: `GET /?_type=loginData&_tag=login_token&_=<ts>`.
 ///
 /// Retrieves the one-time numeric challenge token used to hash the admin password.
-pub async fn fetch_login_token(
+pub(super) async fn fetch_login_token(
     client: &reqwest::Client,
     base_url: &Url,
+    referer: Option<&str>,
 ) -> Result<String, RouterError> {
     let ts = unix_timestamp_ms().to_string();
     let url = build_query_url(
         base_url,
         &[("_type", "loginData"), ("_tag", "login_token"), ("_", &ts)],
     )?;
-    let resp = client.get(url).send().await?;
+    let resp = apply_optional_referer(client.get(url), referer)
+        .send()
+        .await?;
 
     if !resp.status().is_success() {
         return Err(RouterError::HttpError(format!(
@@ -358,13 +439,14 @@ pub async fn fetch_login_token(
 /// Step 3 of ZTE F670L login: `POST /?_type=loginData&_tag=login_entry`.
 ///
 /// Hashes `password + login_token` with SHA-256 and submits the login form.
-pub async fn submit_login(
+pub(super) async fn submit_login(
     client: &reqwest::Client,
     base_url: &Url,
     username: &str,
     password: &str,
     login_token: &str,
     session_token: &str,
+    referer: Option<&str>,
 ) -> Result<LoginEntryResponse, RouterError> {
     let url = build_query_url(base_url, &[("_type", "loginData"), ("_tag", "login_entry")])?;
     let password_hash = compute_password_hash(password, login_token);
@@ -376,7 +458,9 @@ pub async fn submit_login(
         ("_sessionTOKEN", session_token),
     ];
 
-    let resp = client.post(url).form(&form).send().await?;
+    let resp = apply_optional_referer(client.post(url).form(&form), referer)
+        .send()
+        .await?;
 
     if !resp.status().is_success() {
         return Err(RouterError::HttpError(format!(
@@ -396,10 +480,11 @@ pub async fn submit_login(
 /// Step 4 of ZTE F670L session lifecycle: `POST /?_type=loginData&_tag=logout_entry`.
 ///
 /// Sends `IF_LogOff=1` and `_sessionTOKEN` so the single admin session slot is released cleanly.
-pub async fn submit_logout(
+pub(super) async fn submit_logout(
     client: &reqwest::Client,
     base_url: &Url,
     session_token: &str,
+    referer: Option<&str>,
 ) -> Result<(), RouterError> {
     let url = build_query_url(
         base_url,
@@ -407,7 +492,9 @@ pub async fn submit_logout(
     )?;
     let form = [("IF_LogOff", "1"), ("_sessionTOKEN", session_token)];
 
-    let resp = client.post(url).form(&form).send().await?;
+    let resp = apply_optional_referer(client.post(url).form(&form), referer)
+        .send()
+        .await?;
     let status = resp.status();
 
     // ZTE may respond with 200 OK JSON or a 302 redirect to the login page (redirects are disabled).
@@ -552,5 +639,36 @@ mod tests {
         let debug_str = format!("{resp:?}");
         assert!(!debug_str.contains("super_secret_session_token"));
         assert!(debug_str.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn superadmin_login_helpers_select_pldt_portal_and_referer_case_insensitively() {
+        let base = Url::parse("https://192.168.1.1/").unwrap();
+        let alt_port = Url::parse("https://10.0.0.1:8443/").unwrap();
+
+        for superadmin in ["adminpldt", "ADMINPLDT", "AdminPldt", "  adminpldt  "] {
+            assert!(is_superadmin_username(superadmin));
+            assert_eq!(
+                portal_shell_url(&base, superadmin).as_str(),
+                "https://192.168.1.1/PLDTadminLogin"
+            );
+            assert_eq!(
+                login_referer_url(&base, superadmin).as_deref(),
+                Some("https://192.168.1.1/PLDTadminLogin")
+            );
+            assert_eq!(
+                login_referer_url(&alt_port, superadmin).as_deref(),
+                Some("https://10.0.0.1:8443/PLDTadminLogin")
+            );
+        }
+
+        for standard in ["admin", "ADMIN", "user", "adminpldt2", ""] {
+            assert!(!is_superadmin_username(standard));
+            assert_eq!(
+                portal_shell_url(&base, standard).as_str(),
+                "https://192.168.1.1/"
+            );
+            assert_eq!(login_referer_url(&base, standard), None);
+        }
     }
 }

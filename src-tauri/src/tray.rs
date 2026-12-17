@@ -6,10 +6,10 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, Wry};
 
 /// Stable Tauri identifier for ZedDeck's system tray icon.
-pub const TRAY_ID: &str = "zeddeck-tray";
+const TRAY_ID: &str = "zeddeck-tray";
 
 /// Default tray tooltip and menu status text shown before connecting to a router.
-pub const DEFAULT_STATUS_LABEL: &str = "ZedDeck — Disconnected";
+const DEFAULT_STATUS_LABEL: &str = "ZedDeck — Disconnected";
 
 const MENU_STATUS_ID: &str = "tray_status";
 const MENU_TOGGLE_ID: &str = "tray_toggle_window";
@@ -71,7 +71,7 @@ impl TrayState {
 
 /// Sanitizes tray status text by stripping control characters, trimming whitespace,
 /// clamping length, and falling back to [`DEFAULT_STATUS_LABEL`] when empty.
-pub fn sanitize_tray_label(raw: &str) -> String {
+fn sanitize_tray_label(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
         .filter(|ch| !ch.is_control())
@@ -84,7 +84,7 @@ pub fn sanitize_tray_label(raw: &str) -> String {
 }
 
 /// Restores, unhides, and focuses the primary `"main"` application window.
-pub fn show_and_focus_main_window(app: &AppHandle) {
+fn show_and_focus_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();

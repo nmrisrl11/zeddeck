@@ -1,14 +1,14 @@
-pub mod adapters;
-pub mod commands;
-pub mod diagnostics;
-pub mod error;
-pub mod models;
-pub mod notifications;
-pub mod security;
-pub mod state;
-pub mod tray;
-pub mod updater;
-pub mod wol;
+mod adapters;
+mod commands;
+mod diagnostics;
+mod error;
+mod models;
+mod notifications;
+mod security;
+mod state;
+mod tray;
+mod updater;
+mod wol;
 
 use std::time::Duration;
 
@@ -79,6 +79,9 @@ pub fn run() {
             commands::set_wlan_mac_filter_policy,
             commands::save_wlan_mac_filter_rule,
             commands::delete_wlan_mac_filter_rule,
+            commands::get_port_forwarding_rules,
+            commands::save_port_forwarding_rule,
+            commands::delete_port_forwarding_rule,
             commands::update_wifi_network,
             commands::get_wifi_advanced_settings,
             commands::set_wifi_radio_enabled,

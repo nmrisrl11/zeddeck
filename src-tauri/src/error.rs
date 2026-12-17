@@ -41,7 +41,7 @@ pub enum RouterError {
 
 impl RouterError {
     /// Stable machine-readable error code for frontend IPC handling.
-    pub const fn code(&self) -> &'static str {
+    const fn code(&self) -> &'static str {
         match self {
             Self::InvalidGateway(_) => "invalidGateway",
             Self::Unreachable(_) => "unreachable",

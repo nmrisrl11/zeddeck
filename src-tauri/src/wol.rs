@@ -7,13 +7,13 @@ use crate::error::RouterError;
 use crate::security;
 
 /// Length in bytes of a standard Wake-on-LAN magic packet (`6 * 0xFF + 16 * 6-byte MAC`).
-pub const MAGIC_PACKET_LEN: usize = 102;
+const MAGIC_PACKET_LEN: usize = 102;
 
 /// Standard Wake-on-LAN UDP destination port (RFC discard port `9`).
-pub const DEFAULT_WOL_PORT: u16 = 9;
+const DEFAULT_WOL_PORT: u16 = 9;
 
 /// Default limited LAN broadcast IPv4 address (`255.255.255.255`).
-pub const GLOBAL_BROADCAST_IP: Ipv4Addr = Ipv4Addr::BROADCAST;
+const GLOBAL_BROADCAST_IP: Ipv4Addr = Ipv4Addr::BROADCAST;
 
 /// Result of dispatching a local Wake-on-LAN magic packet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,7 +33,7 @@ fn current_epoch_ms() -> u64 {
 
 /// Validates and parses a MAC address into its normalized uppercase colon-separated
 /// string (`AA:BB:CC:DD:EE:FF`) and raw 6-byte array.
-pub fn parse_mac_bytes(mac_address: &str) -> Result<(String, [u8; 6]), RouterError> {
+fn parse_mac_bytes(mac_address: &str) -> Result<(String, [u8; 6]), RouterError> {
     let normalized = security::validate_mac_address(mac_address)?;
     let mut bytes = [0u8; 6];
     for (idx, part) in normalized.split(':').enumerate() {
@@ -48,9 +48,7 @@ pub fn parse_mac_bytes(mac_address: &str) -> Result<(String, [u8; 6]), RouterErr
 
 /// Builds a standard 102-byte Wake-on-LAN magic packet (`6x 0xFF` followed by `16x` the
 /// 6-byte target MAC address) and returns `(normalized_mac, packet_bytes)`.
-pub fn build_magic_packet(
-    mac_address: &str,
-) -> Result<(String, [u8; MAGIC_PACKET_LEN]), RouterError> {
+fn build_magic_packet(mac_address: &str) -> Result<(String, [u8; MAGIC_PACKET_LEN]), RouterError> {
     let (normalized, mac_bytes) = parse_mac_bytes(mac_address)?;
     let mut packet = [0u8; MAGIC_PACKET_LEN];
     packet[..6].fill(0xFF);
@@ -65,7 +63,7 @@ pub fn build_magic_packet(
 /// Security invariant: Only allows the global LAN broadcast (`255.255.255.255`) or a
 /// validated private RFC1918 LAN IPv4 address (plus `127.0.0.1` for local loopback tests).
 /// Never allows public internet IP addresses or hostnames.
-pub fn resolve_broadcast_target(
+fn resolve_broadcast_target(
     broadcast_ip: Option<&str>,
     port: Option<u16>,
 ) -> Result<SocketAddr, RouterError> {

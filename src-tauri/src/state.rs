@@ -19,16 +19,16 @@ use crate::security;
 ///
 /// Security invariant: Never contains the router admin password. Passwords live
 /// strictly in the native OS credential manager via `crate::security`.
-pub type ProfileMetadata = SavedProfile;
+type ProfileMetadata = SavedProfile;
 
 /// Legacy filename for a single local connection profile inside the app config directory.
-pub const PROFILE_FILE_NAME: &str = "profile.json";
+const PROFILE_FILE_NAME: &str = "profile.json";
 
 /// Filename for the multi-router profiles store inside the app config directory.
-pub const PROFILES_FILE_NAME: &str = "profiles.json";
+const PROFILES_FILE_NAME: &str = "profiles.json";
 
 /// Maximum number of saved router profiles permitted in `profiles.json`.
-pub const MAX_SAVED_PROFILES: usize = 32;
+const MAX_SAVED_PROFILES: usize = 32;
 
 /// Non-sensitive metadata for a saved router profile stored in `<app_config_dir>/profiles.json`.
 ///
@@ -48,7 +48,7 @@ pub struct SavedRouterProfile {
 
 impl SavedRouterProfile {
     /// Converts this multi-router profile into the legacy single-profile representation.
-    pub fn to_saved_profile(&self) -> SavedProfile {
+    fn to_saved_profile(&self) -> SavedProfile {
         SavedProfile {
             gateway_url: self.gateway_url.clone(),
             username: self.username.clone(),
@@ -229,7 +229,7 @@ fn app_config_dir(app: &AppHandle) -> Result<PathBuf, RouterError> {
 }
 
 /// Generates a deterministic, URL-safe profile ID from a normalized gateway URL and username.
-pub fn generate_profile_id(gateway_url: &str, username: &str) -> String {
+fn generate_profile_id(gateway_url: &str, username: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(gateway_url.as_bytes());
     hasher.update(b"|");
@@ -298,7 +298,7 @@ fn unique_profile_id(store: &SavedProfilesStore, gateway_url: &str, username: &s
 /// Reads non-sensitive profile metadata from `path`.
 ///
 /// Returns `Ok(None)` when the file does not exist.
-pub fn read_profile_from(path: &Path) -> Result<Option<ProfileMetadata>, RouterError> {
+fn read_profile_from(path: &Path) -> Result<Option<ProfileMetadata>, RouterError> {
     let contents = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
@@ -315,7 +315,7 @@ pub fn read_profile_from(path: &Path) -> Result<Option<ProfileMetadata>, RouterE
 }
 
 /// Deletes the profile metadata file at `path`. Succeeds cleanly if the file does not exist.
-pub fn delete_profile_at(path: &Path) -> Result<(), RouterError> {
+fn delete_profile_at(path: &Path) -> Result<(), RouterError> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
@@ -328,7 +328,7 @@ pub fn delete_profile_at(path: &Path) -> Result<(), RouterError> {
 /// Writes the multi-router `SavedProfilesStore` to `path`, creating parent directories as needed.
 ///
 /// Security invariant: `SavedProfilesStore` contains zero password or token fields.
-pub fn write_profiles_store_to(path: &Path, store: &SavedProfilesStore) -> Result<(), RouterError> {
+fn write_profiles_store_to(path: &Path, store: &SavedProfilesStore) -> Result<(), RouterError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -347,7 +347,7 @@ pub fn write_profiles_store_to(path: &Path, store: &SavedProfilesStore) -> Resul
 
 /// Loads `profiles.json` from `config_dir`, automatically performing a one-way migration
 /// from legacy `profile.json` if `profiles.json` does not exist yet.
-pub fn load_saved_profiles_from_dir(config_dir: &Path) -> Result<SavedProfilesStore, RouterError> {
+fn load_saved_profiles_from_dir(config_dir: &Path) -> Result<SavedProfilesStore, RouterError> {
     let profiles_path = config_dir.join(PROFILES_FILE_NAME);
     match fs::read_to_string(&profiles_path) {
         Ok(contents) => {
@@ -402,7 +402,7 @@ pub fn load_saved_profiles_from_dir(config_dir: &Path) -> Result<SavedProfilesSt
 }
 
 /// Inserts or updates a saved router profile in `config_dir/profiles.json` and marks it active.
-pub fn upsert_saved_profile_in_dir(
+fn upsert_saved_profile_in_dir(
     config_dir: &Path,
     profile: SavedRouterProfile,
 ) -> Result<SavedRouterProfile, RouterError> {
@@ -478,7 +478,7 @@ pub fn upsert_saved_profile_in_dir(
 ///
 /// Returns `Ok(Some(removed))` when found and removed, or `Ok(None)` if not present.
 /// Always persists `profiles.json` on removal so legacy `profile.json` cannot re-migrate.
-pub fn delete_saved_profile_by_id_in_dir(
+fn delete_saved_profile_by_id_in_dir(
     config_dir: &Path,
     profile_id: &str,
 ) -> Result<Option<SavedRouterProfile>, RouterError> {
@@ -505,7 +505,7 @@ pub fn delete_saved_profile_by_id_in_dir(
 }
 
 /// Updates `last_connected_at` (Unix epoch milliseconds) and marks `profile_id` active.
-pub fn touch_profile_last_connected_in_dir(
+fn touch_profile_last_connected_in_dir(
     config_dir: &Path,
     profile_id: &str,
     timestamp_ms: u64,
@@ -530,7 +530,7 @@ pub fn touch_profile_last_connected_in_dir(
 
 /// Reads the active profile from the multi-router store in `config_dir` (migrating legacy
 /// `profile.json` automatically if needed).
-pub fn load_active_saved_profile_in_dir(
+fn load_active_saved_profile_in_dir(
     config_dir: &Path,
 ) -> Result<Option<ProfileMetadata>, RouterError> {
     let store = load_saved_profiles_from_dir(config_dir)?;
@@ -541,7 +541,7 @@ pub fn load_active_saved_profile_in_dir(
 
 /// Deletes the active profile from the multi-router store in `config_dir` and removes any
 /// legacy `profile.json` once no profiles remain.
-pub fn delete_active_saved_profile_in_dir(config_dir: &Path) -> Result<(), RouterError> {
+fn delete_active_saved_profile_in_dir(config_dir: &Path) -> Result<(), RouterError> {
     let store = load_saved_profiles_from_dir(config_dir)?;
     if let Some(active) = store.active_profile() {
         let _ = delete_saved_profile_by_id_in_dir(config_dir, &active.id)?;

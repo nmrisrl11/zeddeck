@@ -1,13 +1,13 @@
-pub mod auth;
+mod auth;
 mod controls;
-pub mod crypto;
-pub mod xml;
+mod crypto;
+mod xml;
 
 use std::collections::HashSet;
 use std::fmt;
 use std::time::Duration;
 
-use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{CONTENT_TYPE, REFERER};
 use tokio::sync::Mutex;
 use url::Url;
 
@@ -15,20 +15,20 @@ use crate::adapters::{BoxFuture, RouterAdapter};
 use crate::error::RouterError;
 use crate::models::{
     AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, NearbyWifiNetwork, NetworkTelemetry,
-    ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus, WifiAdvancedSettings,
-    WifiBand, WifiNetwork, WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode,
-    WlanMacFilterRulePayload, WlanMacFilterState,
+    ParentalControlPayload, ParentalControlRule, PortForwardingPayload, PortForwardingRule,
+    RouterInfo, RouterStatus, WifiAdvancedSettings, WifiBand, WifiNetwork, WifiRadioSchedule,
+    WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
 };
 use crate::security;
 
 const VIEW_STATUS_MGR: &str = "statusMgr";
 const DATA_STATUS_MGR: &str = "devmgr_statusmgr_lua.lua";
 
-pub(super) const VIEW_LOCAL_NET_STATUS: &str = "localNetStatus";
+const VIEW_LOCAL_NET_STATUS: &str = "localNetStatus";
 const DATA_LAN_DEVICES: &str = "accessdev_landevs_lua.lua";
 const DATA_WLAN_CLIENTS: &str = "wlan_client_stat_lua.lua";
 
-pub(super) const VIEW_WLAN_BASIC: &str = "wlanBasic";
+const VIEW_WLAN_BASIC: &str = "wlanBasic";
 const DATA_WLAN_SSID_CONF: &str = "wlan_wlansssidconf_lua.lua";
 
 const VIEW_PARENT_CTRL: &str = "parentCtrl";
@@ -70,7 +70,7 @@ impl fmt::Debug for SessionInner {
 }
 
 /// Local LAN adapter for PLDT **ZTE F670L** routers.
-pub struct ZteF670lAdapter {
+pub(crate) struct ZteF670lAdapter {
     client: reqwest::Client,
     gateway_url: Url,
     session: Mutex<SessionInner>,
@@ -92,7 +92,7 @@ impl ZteF670lAdapter {
     /// Creates a new LAN-scoped adapter for the given gateway URL.
     ///
     /// Enforces RFC1918 LAN IPv4 validation before constructing the TLS-relaxed `reqwest::Client`.
-    pub fn new(gateway: &str) -> Result<Self, RouterError> {
+    pub(crate) fn new(gateway: &str) -> Result<Self, RouterError> {
         let gateway_url = security::validate_gateway_url(gateway)?;
         let client = security::build_lan_http_client(&gateway_url)?;
 
@@ -104,17 +104,25 @@ impl ZteF670lAdapter {
     }
 
     /// Returns the normalized gateway URL string (e.g. `https://192.168.1.1`).
-    pub fn gateway_str(&self) -> String {
+    fn gateway_str(&self) -> String {
         security::normalize_gateway_str(&self.gateway_url)
     }
 
-    /// Performs the 3-step ZTE F670L login handshake and stores session state in memory.
+    /// Performs the ZTE F670L login handshake and stores session state in memory.
+    ///
+    /// Automatically primes `/PLDTadminLogin` and attaches `Referer: <gateway>/PLDTadminLogin`
+    /// when logging in as `adminpldt` (case-insensitive), leaving standard `admin` on `/`.
     async fn authenticate_with(&self, username: &str, password: &str) -> Result<(), RouterError> {
-        let boot = auth::bootstrap_login_entry(&self.client, &self.gateway_url).await?;
+        let referer = auth::login_referer_url(&self.gateway_url, username);
+        auth::prime_login_portal(&self.client, &self.gateway_url, username).await?;
+
+        let boot = auth::bootstrap_login_entry(&self.client, &self.gateway_url, referer.as_deref())
+            .await?;
         auth::classify_login_response(&boot)?;
         let boot_token = boot.sess_token.unwrap_or_default();
 
-        let login_token = auth::fetch_login_token(&self.client, &self.gateway_url).await?;
+        let login_token =
+            auth::fetch_login_token(&self.client, &self.gateway_url, referer.as_deref()).await?;
         let login_resp = auth::submit_login(
             &self.client,
             &self.gateway_url,
@@ -122,6 +130,7 @@ impl ZteF670lAdapter {
             password,
             &login_token,
             &boot_token,
+            referer.as_deref(),
         )
         .await?;
 
@@ -137,16 +146,23 @@ impl ZteF670lAdapter {
         guard.authenticated = true;
         drop(guard);
 
-        // Best-effort shell fetch to capture firmware-specific commConf flags and RSA public key.
-        self.refresh_shell_crypto_config().await;
+        // Best-effort shell fetch to capture firmware-specific commConf flags, RSA public key,
+        // and refreshed `_sessionTmpToken` (`/` for standard `admin`, `/PLDTadminLogin` for `adminpldt`).
+        self.refresh_shell_crypto_config(username).await;
 
         Ok(())
     }
 
-    /// Best-effort fetch of `/` after login to pick up firmware-specific `commConf` flags,
-    /// RSA public key (`asyEncode`), and refreshed `_sessionTmpToken`.
-    async fn refresh_shell_crypto_config(&self) {
-        let Ok(resp) = self.client.get(self.gateway_url.clone()).send().await else {
+    /// Best-effort fetch of `/` (or `/PLDTadminLogin` for `adminpldt`) after login to pick up
+    /// firmware-specific `commConf` flags, RSA public key (`asyEncode`), and refreshed `_sessionTmpToken`.
+    async fn refresh_shell_crypto_config(&self, username: &str) {
+        let shell_url = auth::portal_shell_url(&self.gateway_url, username);
+        let mut req = self.client.get(shell_url);
+        if let Some(referer) = auth::login_referer_url(&self.gateway_url, username) {
+            req = req.header(REFERER, referer);
+        }
+
+        let Ok(resp) = req.send().await else {
             return;
         };
         if !resp.status().is_success() {
@@ -174,7 +190,7 @@ impl ZteF670lAdapter {
         }
     }
 
-    pub(super) async fn crypto_context(&self) -> (crypto::CommConfFlags, Option<String>) {
+    async fn crypto_context(&self) -> (crypto::CommConfFlags, Option<String>) {
         let guard = self.session.lock().await;
         (guard.comm_conf, guard.rsa_pubkey_pem.clone())
     }
@@ -196,6 +212,14 @@ impl ZteF670lAdapter {
         self.authenticate_with(&username, &password).await
     }
 
+    async fn session_referer(&self) -> Option<String> {
+        let guard = self.session.lock().await;
+        guard
+            .username
+            .as_deref()
+            .and_then(|user| auth::login_referer_url(&self.gateway_url, user))
+    }
+
     async fn update_session_token(&self, token: Option<String>) {
         if let Some(tok) = token
             && !tok.trim().is_empty()
@@ -205,15 +229,15 @@ impl ZteF670lAdapter {
         }
     }
 
-    pub(super) async fn current_session_token(&self) -> Option<String> {
+    async fn current_session_token(&self) -> Option<String> {
         self.session.lock().await.session_token.clone()
     }
 
-    pub(super) async fn current_session_username(&self) -> Option<String> {
+    async fn current_session_username(&self) -> Option<String> {
         self.session.lock().await.username.clone()
     }
 
-    pub(super) async fn update_session_password(&self, new_password: String) {
+    async fn update_session_password(&self, new_password: String) {
         let mut guard = self.session.lock().await;
         guard.password = Some(new_password);
     }
@@ -226,19 +250,31 @@ impl ZteF670lAdapter {
         guard.session_token.take()
     }
 
-    /// Primes a ZTE `menuView` page and extracts any refreshed `_sessionTOKEN`.
-    pub(super) async fn prime_menu_view(
+    /// Primes a ZTE `menuView` page with optional extra query parameters, extracts any
+    /// refreshed `_sessionTOKEN`, and returns the raw HTML body.
+    async fn prime_menu_view_with_params(
         &self,
         menu_view_tag: &str,
-    ) -> Result<Option<String>, RouterError> {
+        extra_params: &[(&str, &str)],
+    ) -> Result<String, RouterError> {
         let ts = auth::unix_timestamp_ms().to_string();
-        let url = auth::build_query_url(
-            &self.gateway_url,
-            &[("_type", "menuView"), ("_tag", menu_view_tag), ("_", &ts)],
-        )?;
+        let mut query: Vec<(&str, &str)> = Vec::with_capacity(3 + extra_params.len());
+        query.push(("_type", "menuView"));
+        query.push(("_tag", menu_view_tag));
+        query.extend_from_slice(extra_params);
+        query.push(("_", &ts));
 
-        let resp = self.client.get(url).send().await?;
+        let url = auth::build_query_url(&self.gateway_url, &query)?;
+        let mut req = self.client.get(url);
+        if let Some(referer) = self.session_referer().await {
+            req = req.header(REFERER, referer);
+        }
+
+        let resp = req.send().await?;
         let status = resp.status();
+        if status.is_redirection() {
+            return Err(RouterError::SessionExpired);
+        }
         if status.as_u16() == 401 || status.as_u16() == 403 || status.as_u16() == 404 {
             return Err(RouterError::UnsupportedPrivilege(format!(
                 "Router denied access to view '{menu_view_tag}' (HTTP {}).",
@@ -254,21 +290,24 @@ impl ZteF670lAdapter {
 
         let html = resp.text().await?;
         let token = auth::extract_session_token(&html);
-        self.update_session_token(token.clone()).await;
-        Ok(token)
+        self.update_session_token(token).await;
+        Ok(html)
     }
 
-    /// Single attempt: primes `menuView` then fetches `menuData` with optional query parameters.
-    async fn fetch_menu_data_once_with_params(
+    /// Primes a ZTE `menuView` page and refreshes the in-memory `_sessionTOKEN`.
+    async fn prime_menu_view(&self, menu_view_tag: &str) -> Result<(), RouterError> {
+        let _html = self.prime_menu_view_with_params(menu_view_tag, &[]).await?;
+        Ok(())
+    }
+
+    /// Fetches a `menuData` endpoint directly (caller is responsible for priming `menuView`).
+    async fn get_menu_data_once(
         &self,
-        menu_view_tag: &str,
         menu_data_tag: &str,
         extra_params: &[(&str, &str)],
         include_session_token: bool,
         custom_timeout: Option<Duration>,
     ) -> Result<String, RouterError> {
-        self.prime_menu_view(menu_view_tag).await?;
-
         let ts = auth::unix_timestamp_ms().to_string();
         let session_token = if include_session_token {
             Some(
@@ -292,6 +331,9 @@ impl ZteF670lAdapter {
         let url = auth::build_query_url(&self.gateway_url, &query)?;
 
         let mut req = self.client.get(url);
+        if let Some(referer) = self.session_referer().await {
+            req = req.header(REFERER, referer);
+        }
         if let Some(timeout) = custom_timeout {
             req = req.timeout(timeout);
         }
@@ -320,10 +362,29 @@ impl ZteF670lAdapter {
         Ok(body)
     }
 
+    /// Single attempt: primes `menuView` then fetches `menuData` with optional query parameters.
+    async fn fetch_menu_data_once_with_params(
+        &self,
+        menu_view_tag: &str,
+        menu_data_tag: &str,
+        extra_params: &[(&str, &str)],
+        include_session_token: bool,
+        custom_timeout: Option<Duration>,
+    ) -> Result<String, RouterError> {
+        self.prime_menu_view(menu_view_tag).await?;
+        self.get_menu_data_once(
+            menu_data_tag,
+            extra_params,
+            include_session_token,
+            custom_timeout,
+        )
+        .await
+    }
+
     /// DRY helper that primes `menuView`, extracts refreshed `_sessionTOKEN`, fetches `menuData`
     /// with optional extra query parameters, and transparently re-authenticates ONCE on
     /// `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
-    pub(super) async fn get_primed_menu_data_with_params(
+    async fn get_primed_menu_data_with_params(
         &self,
         menu_view_tag: &str,
         menu_data_tag: &str,
@@ -370,7 +431,7 @@ impl ZteF670lAdapter {
 
     /// DRY helper that primes `menuView`, extracts refreshed `_sessionTOKEN`, fetches `menuData`,
     /// and transparently re-authenticates ONCE on `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
-    pub(super) async fn get_primed_menu_data(
+    async fn get_primed_menu_data(
         &self,
         menu_view_tag: &str,
         menu_data_tag: &str,
@@ -412,6 +473,10 @@ impl ZteF670lAdapter {
             .post(url)
             .header(CONTENT_TYPE, FORM_URLENCODED_UTF8);
 
+        if let Some(referer) = self.session_referer().await {
+            req = req.header(REFERER, referer);
+        }
+
         if comm_conf.integ_check {
             let check = crypto::compute_integrity_check_header(&body, rsa_pubkey_pem.as_deref())?;
             req = req.header("Check", check);
@@ -447,11 +512,12 @@ impl ZteF670lAdapter {
         }
     }
 
-    /// Primes `menu_view_tag` and submits a `menuData` POST, transparently re-authenticating ONCE
-    /// on `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
-    pub(super) async fn post_primed_menu_data(
+    /// Submits a `menuData` POST, transparently re-authenticating ONCE and re-priming
+    /// `menu_view_tag` (with `view_params`) on `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
+    async fn post_primed_menu_data_with_view_params(
         &self,
         menu_view_tag: &str,
+        view_params: &[(&str, &str)],
         menu_data_tag: &str,
         fields: &[(String, String)],
         allow_mid_flight_reset: bool,
@@ -466,7 +532,8 @@ impl ZteF670lAdapter {
 
         if xml::is_session_timeout(&body) {
             self.reauthenticate().await?;
-            self.prime_menu_view(menu_view_tag).await?;
+            self.prime_menu_view_with_params(menu_view_tag, view_params)
+                .await?;
 
             let retry_body = self
                 .post_menu_data_once(menu_data_tag, fields, allow_mid_flight_reset)
@@ -480,6 +547,25 @@ impl ZteF670lAdapter {
         }
 
         Ok(Some(body))
+    }
+
+    /// Submits a `menuData` POST, transparently re-authenticating ONCE and re-priming
+    /// `menu_view_tag` on `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>`.
+    async fn post_primed_menu_data(
+        &self,
+        menu_view_tag: &str,
+        menu_data_tag: &str,
+        fields: &[(String, String)],
+        allow_mid_flight_reset: bool,
+    ) -> Result<Option<String>, RouterError> {
+        self.post_primed_menu_data_with_view_params(
+            menu_view_tag,
+            &[],
+            menu_data_tag,
+            fields,
+            allow_mid_flight_reset,
+        )
+        .await
     }
 }
 
@@ -695,9 +781,11 @@ impl RouterAdapter for ZteF670lAdapter {
 
     fn logout(&self) -> BoxFuture<'_, Result<(), RouterError>> {
         Box::pin(async move {
+            let referer = self.session_referer().await;
             let token = self.clear_session().await;
             if let Some(tok) = token {
-                auth::submit_logout(&self.client, &self.gateway_url, &tok).await?;
+                auth::submit_logout(&self.client, &self.gateway_url, &tok, referer.as_deref())
+                    .await?;
             }
             Ok(())
         })
@@ -991,6 +1079,26 @@ impl RouterAdapter for ZteF670lAdapter {
         payload: AdminPasswordPayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async move { self.apply_admin_password_change(payload).await })
+    }
+
+    fn get_port_forwarding_rules(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<PortForwardingRule>, RouterError>> {
+        Box::pin(async move { self.fetch_port_forwarding_rules().await })
+    }
+
+    fn save_port_forwarding_rule<'a>(
+        &'a self,
+        payload: PortForwardingPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.apply_port_forwarding_rule(payload).await })
+    }
+
+    fn delete_port_forwarding_rule<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async move { self.remove_port_forwarding_rule(id).await })
     }
 }
 

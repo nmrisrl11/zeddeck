@@ -286,6 +286,55 @@ pub struct WlanMacFilterRulePayload {
     pub mac_address: String,
 }
 
+/// Transport protocol matched by a NAT port forwarding rule (`OBJ_FWPM_ID` -> `Protocol`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PortForwardingProtocol {
+    #[default]
+    Tcp,
+    Udp,
+    Both,
+}
+
+/// Normalized NAT port forwarding rule (`OBJ_FWPM_ID` in `firewall_portforwarding_lua.lua`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortForwardingRule {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub protocol: PortForwardingProtocol,
+    pub internal_client: String,
+    pub external_port_start: u16,
+    pub external_port_end: u16,
+    pub internal_port_start: u16,
+    pub internal_port_end: u16,
+    pub remote_host_start: String,
+    pub remote_host_end: String,
+    pub all_interface: bool,
+    pub interface_id: Option<String>,
+}
+
+/// Payload sent from the frontend to create (`id: None`) or update (`id: Some(...)`)
+/// a NAT port forwarding rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortForwardingPayload {
+    pub id: Option<String>,
+    pub name: String,
+    pub enabled: bool,
+    pub protocol: PortForwardingProtocol,
+    pub internal_client: String,
+    pub external_port_start: u16,
+    pub external_port_end: u16,
+    pub internal_port_start: u16,
+    pub internal_port_end: u16,
+    #[serde(default)]
+    pub remote_host_start: Option<String>,
+    #[serde(default)]
+    pub remote_host_end: Option<String>,
+}
+
 /// Physical Wi-Fi radio power state (`OBJ_WLANSETTING_ID` -> `RadioStatus`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -771,5 +820,69 @@ mod tests {
             .expect("legacy WifiAdvancedSettings should deserialize");
         assert_eq!(parsed_adv.radio_schedule, None);
         assert_eq!(parsed_adv.band_steering_config, None);
+    }
+
+    #[test]
+    fn port_forwarding_models_match_camel_case_ipc_contract() {
+        assert_eq!(
+            serde_json::to_string(&PortForwardingProtocol::Tcp).unwrap(),
+            "\"tcp\""
+        );
+        assert_eq!(
+            serde_json::to_string(&PortForwardingProtocol::Udp).unwrap(),
+            "\"udp\""
+        );
+        assert_eq!(
+            serde_json::to_string(&PortForwardingProtocol::Both).unwrap(),
+            "\"both\""
+        );
+
+        let rule = PortForwardingRule {
+            id: "DEV.NAT.PtMapping1".into(),
+            name: "Home Server".into(),
+            enabled: true,
+            protocol: PortForwardingProtocol::Both,
+            internal_client: "192.168.1.50".into(),
+            external_port_start: 8080,
+            external_port_end: 8081,
+            internal_port_start: 80,
+            internal_port_end: 81,
+            remote_host_start: "0.0.0.0".into(),
+            remote_host_end: "0.0.0.0".into(),
+            all_interface: true,
+            interface_id: None,
+        };
+        let json = serde_json::to_value(&rule).unwrap();
+        assert_eq!(json["id"], "DEV.NAT.PtMapping1");
+        assert_eq!(json["name"], "Home Server");
+        assert_eq!(json["enabled"], true);
+        assert_eq!(json["protocol"], "both");
+        assert_eq!(json["internalClient"], "192.168.1.50");
+        assert_eq!(json["externalPortStart"], 8080);
+        assert_eq!(json["externalPortEnd"], 8081);
+        assert_eq!(json["internalPortStart"], 80);
+        assert_eq!(json["internalPortEnd"], 81);
+        assert_eq!(json["remoteHostStart"], "0.0.0.0");
+        assert_eq!(json["remoteHostEnd"], "0.0.0.0");
+        assert_eq!(json["allInterface"], true);
+        assert!(json["interfaceId"].is_null());
+
+        let minimal_payload_json = r#"{
+            "id": null,
+            "name": "SSH Bastion",
+            "enabled": true,
+            "protocol": "tcp",
+            "internalClient": "192.168.1.25",
+            "externalPortStart": 2222,
+            "externalPortEnd": 2222,
+            "internalPortStart": 22,
+            "internalPortEnd": 22
+        }"#;
+        let payload: PortForwardingPayload = serde_json::from_str(minimal_payload_json)
+            .expect("PortForwardingPayload without optional remote hosts should deserialize");
+        assert_eq!(payload.id, None);
+        assert_eq!(payload.protocol, PortForwardingProtocol::Tcp);
+        assert_eq!(payload.remote_host_start, None);
+        assert_eq!(payload.remote_host_end, None);
     }
 }

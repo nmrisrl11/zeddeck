@@ -13,34 +13,34 @@ use crate::error::RouterError;
 use crate::security;
 
 /// Default number of ICMP echo requests sent by `Ping`.
-pub const DEFAULT_PING_COUNT: u8 = 4;
+const DEFAULT_PING_COUNT: u8 = 4;
 
 /// Maximum allowed ICMP echo count for `Ping`.
-pub const MAX_PING_COUNT: u8 = 4;
+const MAX_PING_COUNT: u8 = 4;
 
 /// Default maximum hop limit for `Traceroute`.
-pub const DEFAULT_TRACEROUTE_HOPS: u8 = 15;
+const DEFAULT_TRACEROUTE_HOPS: u8 = 15;
 
 /// Maximum allowed hop limit for `Traceroute`.
-pub const MAX_TRACEROUTE_HOPS: u8 = 15;
+const MAX_TRACEROUTE_HOPS: u8 = 15;
 
 /// Default number of TCP connect probes for `GatewayLatency`.
-pub const DEFAULT_GATEWAY_PROBES: u8 = 3;
+const DEFAULT_GATEWAY_PROBES: u8 = 3;
 
 /// Maximum allowed TCP connect probes for `GatewayLatency`.
-pub const MAX_GATEWAY_PROBES: u8 = 4;
+const MAX_GATEWAY_PROBES: u8 = 4;
 
 /// Maximum wall-clock duration allowed for any single diagnostic run.
-pub const DIAGNOSTIC_TIMEOUT: Duration = Duration::from_secs(15);
+const DIAGNOSTIC_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Per-probe TCP connect timeout for `GatewayLatency`.
-pub const GATEWAY_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+const GATEWAY_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Maximum UTF-8 byte length preserved in `DiagnosticResult.output` (16 KB).
-pub const MAX_OUTPUT_BYTES: usize = 16 * 1024;
+const MAX_OUTPUT_BYTES: usize = 16 * 1024;
 
 /// Minimum cooldown interval between consecutive diagnostic runs.
-pub const DIAGNOSTIC_COOLDOWN: Duration = Duration::from_secs(1);
+const DIAGNOSTIC_COOLDOWN: Duration = Duration::from_secs(1);
 
 const MAX_DNS_RESULTS: usize = 64;
 const TRUNCATION_NOTICE: &str = "\n... (output truncated)";
@@ -80,7 +80,7 @@ pub struct DiagnosticResult {
 
 /// Lightweight concurrency and cooldown guard ensuring at most one diagnostic runs at
 /// a time and rapid clicks cannot spawn process storms.
-pub struct DiagnosticThrottle {
+struct DiagnosticThrottle {
     semaphore: Semaphore,
     last_finished_at: StdMutex<Option<Instant>>,
     cooldown: Duration,
@@ -88,7 +88,7 @@ pub struct DiagnosticThrottle {
 
 impl DiagnosticThrottle {
     /// Creates a new throttle guard allowing 1 concurrent run with `cooldown` between runs.
-    pub fn new(cooldown: Duration) -> Self {
+    fn new(cooldown: Duration) -> Self {
         Self {
             semaphore: Semaphore::new(1),
             last_finished_at: StdMutex::new(None),
@@ -194,10 +194,7 @@ fn is_valid_rfc_hostname(candidate: &str) -> bool {
 /// - For `Ping`, `DnsLookup`, and `Traceroute`, accepts only valid IPv4/IPv6 literals or
 ///   RFC-compliant ASCII hostnames (`1..=253` chars, `[a-zA-Z0-9.-]`), never starting with
 ///   `-` and containing zero whitespace, control chars, or shell metacharacters.
-pub fn validate_diagnostic_target(
-    kind: DiagnosticKind,
-    target: &str,
-) -> Result<String, RouterError> {
+fn validate_diagnostic_target(kind: DiagnosticKind, target: &str) -> Result<String, RouterError> {
     if kind == DiagnosticKind::GatewayLatency {
         let validated = security::validate_gateway_url(target)?;
         return Ok(security::normalize_gateway_str(&validated));
@@ -248,10 +245,7 @@ pub fn validate_diagnostic_target(
 
 /// Validates and defaults the optional `count` parameter (ping packets, traceroute hops,
 /// or gateway latency probes) within strict safety caps.
-pub fn validate_diagnostic_count(
-    kind: DiagnosticKind,
-    count: Option<u8>,
-) -> Result<u8, RouterError> {
+fn validate_diagnostic_count(kind: DiagnosticKind, count: Option<u8>) -> Result<u8, RouterError> {
     match kind {
         DiagnosticKind::Ping => {
             let value = count.unwrap_or(DEFAULT_PING_COUNT);
@@ -286,7 +280,7 @@ pub fn validate_diagnostic_count(
 
 /// Truncates diagnostic text output safely on a UTF-8 character boundary so IPC payloads
 /// never exceed `max_bytes`.
-pub fn truncate_output(raw: &str, max_bytes: usize) -> String {
+fn truncate_output(raw: &str, max_bytes: usize) -> String {
     let trimmed = raw.trim_end();
     if trimmed.len() <= max_bytes {
         return trimmed.to_string();
@@ -311,7 +305,7 @@ pub fn truncate_output(raw: &str, max_bytes: usize) -> String {
 
 /// Best-effort extracts the average round-trip latency (in milliseconds) from Windows or
 /// Unix `ping` output.
-pub fn parse_ping_average_latency_ms(output: &str) -> Option<f64> {
+fn parse_ping_average_latency_ms(output: &str) -> Option<f64> {
     // Unix summary: `rtt min/avg/max/mdev = 10.123/12.456/15.789/1.234 ms`
     // macOS summary: `round-trip min/avg/max/stddev = ... ms`
     for line in output.lines() {
@@ -721,7 +715,7 @@ async fn run_gateway_latency(
 
 /// Executes a read-only local host network diagnostic with strict input validation,
 /// zero shell invocation, bounded timeouts/output, and a provided throttle guard.
-pub async fn run_local_diagnostic_with_throttle(
+async fn run_local_diagnostic_with_throttle(
     request: DiagnosticRequest,
     throttle: &DiagnosticThrottle,
 ) -> Result<DiagnosticResult, RouterError> {

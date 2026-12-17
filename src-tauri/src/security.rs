@@ -6,23 +6,29 @@ use url::{Host, Url};
 
 use crate::error::RouterError;
 use crate::models::{
-    AdminPasswordPayload, ParentalControlPayload, WifiUpdatePayload, WlanMacFilterRulePayload,
+    AdminPasswordPayload, ParentalControlPayload, PortForwardingPayload, WifiUpdatePayload,
+    WlanMacFilterRulePayload,
 };
 
 /// OS credential service identifier for the native OS keychain (`keyring`).
-pub const KEYRING_SERVICE: &str = "com.zeddeck.app";
+const KEYRING_SERVICE: &str = "com.zeddeck.app";
 
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Returns `true` only if `ip` is a strict RFC1918 private LAN IPv4 address
+/// (`10.0.0.0/8`, `172.16.0.0/12`, or `192.168.0.0/16`), excluding loopback,
+/// `0.0.0.0`, multicast, broadcast, link-local, CGNAT, and public addresses.
+const fn is_strict_rfc1918_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    (a == 192 && b == 168) || a == 10 || (a == 172 && b >= 16 && b <= 31)
+}
 
 /// Returns `true` only if `ip` is an RFC1918 private LAN IPv4 address
 /// (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`) or `127.0.0.1` (local mock).
 pub const fn is_allowed_lan_ipv4(ip: Ipv4Addr) -> bool {
     let [a, b, c, d] = ip.octets();
-    (a == 192 && b == 168)
-        || a == 10
-        || (a == 172 && b >= 16 && b <= 31)
-        || (a == 127 && b == 0 && c == 0 && d == 1)
+    is_strict_rfc1918_ipv4(ip) || (a == 127 && b == 0 && c == 0 && d == 1)
 }
 
 /// Validates that a user-supplied gateway URL is strictly an HTTP(S) URL
@@ -114,7 +120,7 @@ pub fn build_lan_http_client(gateway_url: &Url) -> Result<reqwest::Client, Route
 }
 
 /// Builds the canonical OS keychain account key: `<normalized_gateway>|<username>`.
-pub fn keyring_account(gateway: &str, username: &str) -> Result<String, RouterError> {
+fn keyring_account(gateway: &str, username: &str) -> Result<String, RouterError> {
     let url = validate_gateway_url(gateway)?;
     let trimmed_user = username.trim();
     if trimmed_user.is_empty() {
@@ -158,7 +164,7 @@ pub fn load_password(gateway: &str, username: &str) -> Result<Option<String>, Ro
 
 /// Deletes the saved router admin password from the OS credential manager.
 /// Succeeds cleanly if no entry is currently stored.
-pub fn delete_password(gateway: &str, username: &str) -> Result<(), RouterError> {
+fn delete_password(gateway: &str, username: &str) -> Result<(), RouterError> {
     let entry = open_keyring_entry(gateway, username)?;
     match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -170,7 +176,7 @@ pub fn delete_password(gateway: &str, username: &str) -> Result<(), RouterError>
 
 /// Returns `true` if any `(gateway, username)` pair in `remaining_pairs` maps to
 /// the same canonical OS keychain account as `(gateway, username)`.
-pub fn is_keyring_account_shared<'a>(
+fn is_keyring_account_shared<'a>(
     gateway: &str,
     username: &str,
     remaining_pairs: impl IntoIterator<Item = (&'a str, &'a str)>,
@@ -264,7 +270,7 @@ pub fn validate_rssi_limit(rssi_dbm: i32) -> Result<i32, RouterError> {
 }
 
 /// Validates a Wi-Fi SSID (1..=32 UTF-8 bytes after trimming, no control characters).
-pub fn validate_ssid(ssid: &str) -> Result<String, RouterError> {
+fn validate_ssid(ssid: &str) -> Result<String, RouterError> {
     let trimmed = ssid.trim();
     if trimmed.is_empty() {
         return Err(RouterError::ValidationError(
@@ -285,7 +291,7 @@ pub fn validate_ssid(ssid: &str) -> Result<String, RouterError> {
 }
 
 /// Validates a WPA2/WPA3 passphrase (8..=63 printable ASCII characters, `0x20..=0x7E`).
-pub fn validate_wpa_passphrase(passphrase: &str) -> Result<(), RouterError> {
+fn validate_wpa_passphrase(passphrase: &str) -> Result<(), RouterError> {
     let bytes = passphrase.as_bytes();
     if !(8..=63).contains(&bytes.len()) {
         return Err(RouterError::ValidationError(
@@ -405,6 +411,27 @@ pub fn parse_clock_time(value: &str) -> Result<(u8, u8, String), RouterError> {
     Ok((hour, minute, format!("{hour:02}:{minute:02}")))
 }
 
+/// Shared helper validating a non-empty rule name up to `max_bytes` UTF-8 bytes without control chars.
+fn validate_rule_name(raw: &str, max_bytes: usize) -> Result<String, RouterError> {
+    if raw.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Rule name cannot contain control characters.".into(),
+        ));
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(RouterError::ValidationError(
+            "Rule name cannot be empty.".into(),
+        ));
+    }
+    if trimmed.len() > max_bytes {
+        return Err(RouterError::ValidationError(format!(
+            "Rule name must be {max_bytes} bytes or fewer."
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
 /// Validates and normalizes a [`ParentalControlPayload`] before sending it to the router.
 pub fn validate_parental_control_payload(
     payload: &ParentalControlPayload,
@@ -422,22 +449,7 @@ pub fn validate_parental_control_payload(
         None => None,
     };
 
-    let name = payload.name.trim();
-    if name.is_empty() {
-        return Err(RouterError::ValidationError(
-            "Rule name cannot be empty.".into(),
-        ));
-    }
-    if name.len() > 32 {
-        return Err(RouterError::ValidationError(
-            "Rule name must be 32 bytes or fewer.".into(),
-        ));
-    }
-    if name.chars().any(char::is_control) {
-        return Err(RouterError::ValidationError(
-            "Rule name cannot contain control characters.".into(),
-        ));
-    }
+    let name = validate_rule_name(&payload.name, 32)?;
 
     let mac_address = validate_mac_address(&payload.mac_address)?;
 
@@ -457,7 +469,7 @@ pub fn validate_parental_control_payload(
 
     Ok(ParentalControlPayload {
         id,
-        name: name.to_string(),
+        name,
         mac_address,
         enabled: payload.enabled,
         days_mask: payload.days_mask,
@@ -484,22 +496,7 @@ pub fn validate_wlan_mac_filter_rule(
         None => None,
     };
 
-    let name = payload.name.trim();
-    if name.is_empty() {
-        return Err(RouterError::ValidationError(
-            "Rule name cannot be empty.".into(),
-        ));
-    }
-    if name.len() > 32 {
-        return Err(RouterError::ValidationError(
-            "Rule name must be 32 bytes or fewer.".into(),
-        ));
-    }
-    if name.chars().any(char::is_control) {
-        return Err(RouterError::ValidationError(
-            "Rule name cannot contain control characters.".into(),
-        ));
-    }
+    let name = validate_rule_name(&payload.name, 32)?;
 
     let ssid_id = payload.ssid_id.trim();
     if ssid_id.is_empty() || ssid_id.chars().any(char::is_control) {
@@ -512,9 +509,125 @@ pub fn validate_wlan_mac_filter_rule(
 
     Ok(WlanMacFilterRulePayload {
         id,
-        name: name.to_string(),
+        name,
         ssid_id: ssid_id.to_string(),
         mac_address,
+    })
+}
+
+/// Validates a port forwarding rule instance identifier (`_InstID`), rejecting empty,
+/// control-character, or sentinel (`-1`) values.
+pub fn validate_port_forwarding_rule_id(id: &str) -> Result<String, RouterError> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() || trimmed == "-1" || trimmed.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Port forwarding rule identifier cannot be empty.".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Validates a port forwarding target LAN host IPv4 address.
+///
+/// Strictly requires an RFC1918 private LAN IPv4 address (`10.0.0.0/8`, `172.16.0.0/12`,
+/// `192.168.0.0/16`) and explicitly rejects loopback (`127.0.0.0/8`), unspecified (`0.0.0.0`),
+/// multicast, broadcast, link-local, CGNAT, and public IPv4 addresses.
+fn validate_lan_client_ipv4(raw: &str) -> Result<String, RouterError> {
+    let trimmed = raw.trim();
+    let ip: Ipv4Addr = trimmed.parse().map_err(|_| {
+        RouterError::ValidationError(
+            "LAN host must be a valid private RFC1918 IPv4 address (e.g. 192.168.1.50).".into(),
+        )
+    })?;
+
+    if !is_strict_rfc1918_ipv4(ip) {
+        return Err(RouterError::ValidationError(
+            "LAN host must be a private RFC1918 IPv4 address (192.168.x.x, 10.x.x.x, or 172.16-31.x.x). Loopback, 0.0.0.0, multicast, broadcast, and public IPs are not allowed."
+                .into(),
+        ));
+    }
+
+    Ok(ip.to_string())
+}
+
+fn validate_port_range(start: u16, end: u16, label: &str) -> Result<(), RouterError> {
+    if start == 0 || end == 0 {
+        return Err(RouterError::ValidationError(format!(
+            "{label} ports must be between 1 and 65535."
+        )));
+    }
+    if start > end {
+        return Err(RouterError::ValidationError(format!(
+            "{label} start port must be less than or equal to end port."
+        )));
+    }
+    Ok(())
+}
+
+fn validate_optional_remote_ipv4(
+    raw: Option<&str>,
+    field_label: &str,
+) -> Result<Ipv4Addr, RouterError> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(Ipv4Addr::UNSPECIFIED);
+    };
+
+    trimmed.parse::<Ipv4Addr>().map_err(|_| {
+        RouterError::ValidationError(format!(
+            "{field_label} must be a valid IPv4 address (or 0.0.0.0 for any host)."
+        ))
+    })
+}
+
+/// Validates and normalizes a [`PortForwardingPayload`] before sending it to the router.
+pub fn validate_port_forwarding_payload(
+    payload: &PortForwardingPayload,
+) -> Result<PortForwardingPayload, RouterError> {
+    let id = match payload.id.as_deref() {
+        Some(raw) => Some(validate_port_forwarding_rule_id(raw)?),
+        None => None,
+    };
+
+    let name = validate_rule_name(&payload.name, 64)?;
+    let internal_client = validate_lan_client_ipv4(&payload.internal_client)?;
+
+    validate_port_range(
+        payload.external_port_start,
+        payload.external_port_end,
+        "External (WAN)",
+    )?;
+    validate_port_range(
+        payload.internal_port_start,
+        payload.internal_port_end,
+        "Internal (LAN)",
+    )?;
+
+    let remote_start =
+        validate_optional_remote_ipv4(payload.remote_host_start.as_deref(), "Remote host start")?;
+    let remote_end =
+        validate_optional_remote_ipv4(payload.remote_host_end.as_deref(), "Remote host end")?;
+
+    if !remote_start.is_unspecified()
+        && !remote_end.is_unspecified()
+        && u32::from(remote_start) > u32::from(remote_end)
+    {
+        return Err(RouterError::ValidationError(
+            "Remote host start IP must be less than or equal to remote host end IP.".into(),
+        ));
+    }
+
+    Ok(PortForwardingPayload {
+        id,
+        name,
+        enabled: payload.enabled,
+        protocol: payload.protocol,
+        internal_client,
+        external_port_start: payload.external_port_start,
+        external_port_end: payload.external_port_end,
+        internal_port_start: payload.internal_port_start,
+        internal_port_end: payload.internal_port_end,
+        remote_host_start: Some(remote_start.to_string()),
+        remote_host_end: Some(remote_end.to_string()),
     })
 }
 
@@ -1038,5 +1151,159 @@ mod tests {
         assert!(is_keyring_account_shared("https://192.168.1.1", "admin", remaining).unwrap());
         assert!(!is_keyring_account_shared("https://192.168.1.1", "adminpldt", remaining).unwrap());
         assert!(!is_keyring_account_shared("https://10.0.0.1", "admin", remaining).unwrap());
+    }
+
+    #[test]
+    fn validates_port_forwarding_rule_ids() {
+        assert_eq!(
+            validate_port_forwarding_rule_id(" DEV.NAT.PtMapping1 ").unwrap(),
+            "DEV.NAT.PtMapping1"
+        );
+
+        for bad in ["", "   ", "-1", " -1 ", "DEV\nNAT1", "DEV\tNAT1"] {
+            assert!(
+                matches!(
+                    validate_port_forwarding_rule_id(bad),
+                    Err(RouterError::ValidationError(_))
+                ),
+                "expected ValidationError for rule id {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_port_forwarding_payload_rfc1918_ports_and_defaults() {
+        use crate::models::PortForwardingProtocol;
+
+        let base = PortForwardingPayload {
+            id: None,
+            name: "  Home Server  ".into(),
+            enabled: true,
+            protocol: PortForwardingProtocol::Tcp,
+            internal_client: " 192.168.1.50 ".into(),
+            external_port_start: 8080,
+            external_port_end: 8081,
+            internal_port_start: 80,
+            internal_port_end: 81,
+            remote_host_start: None,
+            remote_host_end: Some("   ".into()),
+        };
+
+        let validated = validate_port_forwarding_payload(&base).unwrap();
+        assert_eq!(validated.id, None);
+        assert_eq!(validated.name, "Home Server");
+        assert_eq!(validated.internal_client, "192.168.1.50");
+        assert_eq!(validated.remote_host_start.as_deref(), Some("0.0.0.0"));
+        assert_eq!(validated.remote_host_end.as_deref(), Some("0.0.0.0"));
+
+        // Accepts all three RFC1918 private blocks and full port boundaries (1..=65535)
+        for valid_ip in ["10.0.0.12", "172.16.0.5", "172.31.255.254", "192.168.0.2"] {
+            let mut p = base.clone();
+            p.id = Some(" DEV.NAT.PtMapping2 ".into());
+            p.internal_client = valid_ip.into();
+            p.external_port_start = 1;
+            p.external_port_end = 65535;
+            p.internal_port_start = 1;
+            p.internal_port_end = 65535;
+            p.remote_host_start = Some("203.0.113.10".into());
+            p.remote_host_end = Some("203.0.113.20".into());
+            let ok = validate_port_forwarding_payload(&p).unwrap();
+            assert_eq!(ok.id.as_deref(), Some("DEV.NAT.PtMapping2"));
+            assert_eq!(ok.internal_client, valid_ip);
+        }
+
+        // Accepts 64-byte UTF-8 rule name; rejects 65 bytes, empty, and control chars
+        let mut max_name = base.clone();
+        max_name.name = "a".repeat(64);
+        assert!(validate_port_forwarding_payload(&max_name).is_ok());
+
+        for bad_name in [
+            String::new(),
+            "   ".into(),
+            "a".repeat(65),
+            "Bad\nName".into(),
+        ] {
+            let mut p = base.clone();
+            p.name = bad_name;
+            assert!(matches!(
+                validate_port_forwarding_payload(&p),
+                Err(RouterError::ValidationError(_))
+            ));
+        }
+
+        // Rejects loopback, 0.0.0.0, multicast, broadcast, link-local, CGNAT, public, and non-IPv4
+        let invalid_clients = [
+            "",
+            "127.0.0.1",
+            "127.0.0.2",
+            "0.0.0.0",
+            "224.0.0.1",
+            "239.255.255.250",
+            "255.255.255.255",
+            "169.254.1.1",
+            "100.64.0.1",
+            "172.15.255.255",
+            "172.32.0.1",
+            "192.169.1.1",
+            "8.8.8.8",
+            "1.1.1.1",
+            "localhost",
+            "::1",
+        ];
+        for bad_ip in invalid_clients {
+            let mut p = base.clone();
+            p.internal_client = bad_ip.into();
+            assert!(
+                matches!(
+                    validate_port_forwarding_payload(&p),
+                    Err(RouterError::ValidationError(_))
+                ),
+                "expected ValidationError for internal_client {bad_ip:?}"
+            );
+        }
+
+        // Rejects port 0 and start > end on both external and internal ranges
+        for (es, ee, is, ie) in [
+            (0, 80, 80, 80),
+            (80, 0, 80, 80),
+            (8081, 8080, 80, 80),
+            (80, 80, 0, 80),
+            (80, 80, 80, 0),
+            (80, 80, 9001, 9000),
+        ] {
+            let mut p = base.clone();
+            p.external_port_start = es;
+            p.external_port_end = ee;
+            p.internal_port_start = is;
+            p.internal_port_end = ie;
+            assert!(matches!(
+                validate_port_forwarding_payload(&p),
+                Err(RouterError::ValidationError(_))
+            ));
+        }
+
+        // Rejects invalid remote host IPs and reversed non-zero remote host ranges
+        let mut bad_remote = base.clone();
+        bad_remote.remote_host_start = Some("not-an-ip".into());
+        assert!(matches!(
+            validate_port_forwarding_payload(&bad_remote),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let mut reversed_remote = base.clone();
+        reversed_remote.remote_host_start = Some("203.0.113.20".into());
+        reversed_remote.remote_host_end = Some("203.0.113.10".into());
+        assert!(matches!(
+            validate_port_forwarding_payload(&reversed_remote),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        // Rejects sentinel id "-1"
+        let mut sentinel = base;
+        sentinel.id = Some("-1".into());
+        assert!(matches!(
+            validate_port_forwarding_payload(&sentinel),
+            Err(RouterError::ValidationError(_))
+        ));
     }
 }

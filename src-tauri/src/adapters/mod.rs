@@ -4,24 +4,24 @@ use std::pin::Pin;
 use crate::error::RouterError;
 use crate::models::{
     AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, NearbyWifiNetwork, NetworkTelemetry,
-    ParentalControlPayload, ParentalControlRule, RouterInfo, RouterStatus, WifiAdvancedSettings,
-    WifiBand, WifiNetwork, WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode,
-    WlanMacFilterRulePayload, WlanMacFilterState,
+    ParentalControlPayload, ParentalControlRule, PortForwardingPayload, PortForwardingRule,
+    RouterInfo, RouterStatus, WifiAdvancedSettings, WifiBand, WifiNetwork, WifiRadioSchedule,
+    WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
 };
 
-pub mod zte_f670l;
+pub(crate) mod zte_f670l;
 
 /// Heap-allocated, `Send` future alias so [`RouterAdapter`] remains object-safe
 /// (`Arc<dyn RouterAdapter>`) for Tauri managed state without requiring a
 /// proc-macro dependency.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Model-agnostic contract for local router adapters.
 ///
 /// All model-specific HTTP endpoints, authentication challenges, CSRF/session
 /// token rotation, and XML/JSON response parsing must remain isolated inside
 /// adapter implementations (such as [`zte_f670l`]).
-pub trait RouterAdapter: Send + Sync {
+pub(crate) trait RouterAdapter: Send + Sync {
     fn login<'a>(
         &'a self,
         gateway: &'a str,
@@ -239,6 +239,41 @@ pub trait RouterAdapter: Send + Sync {
             Err(RouterError::UnsupportedPrivilege(
                 "Changing the router admin password is not supported by this router adapter."
                     .into(),
+            ))
+        })
+    }
+
+    /// Lists NAT port forwarding rules configured on the router.
+    fn get_port_forwarding_rules(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<PortForwardingRule>, RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Port forwarding is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Creates (`payload.id == None`) or updates (`payload.id == Some(...)`) a NAT port forwarding rule.
+    fn save_port_forwarding_rule<'a>(
+        &'a self,
+        _payload: PortForwardingPayload,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Port forwarding is not supported by this router adapter.".into(),
+            ))
+        })
+    }
+
+    /// Deletes a NAT port forwarding rule by router instance identifier (`_InstID`).
+    fn delete_port_forwarding_rule<'a>(
+        &'a self,
+        _id: &'a str,
+    ) -> BoxFuture<'a, Result<(), RouterError>> {
+        Box::pin(async {
+            Err(RouterError::UnsupportedPrivilege(
+                "Port forwarding is not supported by this router adapter.".into(),
             ))
         })
     }
