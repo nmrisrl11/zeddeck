@@ -38,6 +38,10 @@ pnpm tauri dev
 
 On Windows PowerShell (if `.ps1` execution policy is restricted), use `pnpm.cmd` and `npx.cmd`.
 
+### Offline UI Development (Dev Simulator)
+
+When running `pnpm dev` (browser) or `pnpm tauri dev` (desktop), `src/main.tsx` lazily mounts a dev-only **Dev Simulator** (`src/dev/`, toggled with `Ctrl+Shift+D` or the top-right `DEV` pill and automatically hidden under WebDriver/Playwright). It mocks all 41 Tauri IPC commands in memory with Session, Alerts, Telemetry, and System presets so you can test every view without a live ZTE F670L router. The entire `src/dev/` module is gated behind `import.meta.env.DEV` and stripped from production builds.
+
 ### Git Hooks (Lefthook)
 
 Running `pnpm install` automatically installs Git hooks from [`lefthook.yml`](lefthook.yml) via the `prepare` script:

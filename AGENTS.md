@@ -67,6 +67,7 @@ src/
 │   ├── ui/               # 16 shadcn/ui (Radix) primitives ONLY — no business logic
 │   └── layout/           # Shared app chrome (AppShell, Sidebar, GatewaySyncDock, TopBar, StatusPill)
 ├── config/               # Centralized APP_CONFIG identity, defaults, compatibility metadata & allowlisted links (app.ts)
+├── dev/                  # Dev-only offline UI & stateful IPC simulator (Ctrl+Shift+D; lazily mounted in src/main.tsx under import.meta.env.DEV, stripped from prod builds)
 ├── features/             # Domain modules grouped by responsibility
 │   ├── connect/          # 2-column split login, multi-router Saved Profiles Quick Connect, keychain toggle
 │   ├── overview/         # Summary metric cards, Router Info + CPU/Mem sparklines, WAN/LAN + local RX/TX throughput sparklines, Router Power

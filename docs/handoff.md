@@ -2,7 +2,7 @@
 
 > Live project context snapshot for **`zeddeck` v1.0.0** after completing **Phase 6 + Group 1 Feature Graduation (Already-Captured ZTE F670L Controls, Multi-Router Profiles, Native OS Notifications, Login Autostart, Privacy-First Minisign Updater, Wake-on-LAN, Shell-Free Local Diagnostics, Live Sparklines, Activity Log/Exports & Full Documentation Sync)**.
 >
-> **Updated:** 2026-12-16  
+> **Updated:** 2026-12-17  
 > **Version:** `1.0.0` (`package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`)  
 > **Project Path:** `C:\Users\NOMER ISRAEL\OneDrive\Desktop\Projects\zeddeck`  
 > **Git State:** `main` (`https://github.com/nmrisrl11/zeddeck.git`, private until `v1.0.0` public launch)  
@@ -49,9 +49,10 @@
   - **Wi-Fi (3 tabs):** Networks (SSID/password + per-SSID Client Isolation & Max Clients + offline QR Code), Radio & Advanced (Radio Power, **Wi-Fi Radio Sleep Schedule**, **Band Steering Load-Balance & RSSI Tuning**, AP Isolation, WPS, Auto Channel Scan), and Nearby Scan.
   - **Access Control (2 tabs):** Per-SSID WLAN MAC Filter & Scheduled Blocking with Radix `Select` 24h pickers and lockout guardrails.
   - **System (3 tabs):** **General** (stacked full-width layout: `RouterHardwareCard`, 2-column `SessionCredentialsCard` + `AdminPasswordCard`, full-width `DesktopPreferencesCard` with a 2-column preference grid for Appearance, Auto-Refresh Interval, Minimize to Tray, Launch at OS Login, WAN & Unknown-Device Alerts with native OS toast status, and compact full-width `PowerActionsCard`), **Diagnostics** (Gateway Latency, Ping, DNS Lookup, Traceroute), and **Updates & Backup** (Privacy-first GitHub Releases update check/install + Local JSON Backup Export/Import).
+  - **Dev-Only Simulator (`src/dev/`) & README Gallery:** Lazily mounted in `src/main.tsx` behind `import.meta.env.DEV` (stripped from `dist/`, hidden under WebDriver), toggled with `Ctrl+Shift+D` or the floating `DEV` pill, mocking all 41 Tauri IPC commands across Session, Alerts, Telemetry, and System tabs for offline UI development; `README.md` showcases a refreshed 6-screenshot gallery (`docs/assets/screenshots/{overview,devices,wifi,access-control,system,diagnostics}.webp`).
 - **Privacy, Security & Verification:**
   - Hardened local-only Tauri v2 CSP in `src-tauri/tauri.conf.json`, `.no_proxy()` LAN proxy guardrail, minimal `capabilities/default.json` (`["core:default"]`), redacted `Debug` on all credential/XML structs, shell-free diagnostics, local-only WoL, and zero-secrets local backup validation.
-  - **110/110** Rust unit tests (`cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`), **109/109** Vitest frontend unit tests (**12 test files**), **24/24** Playwright Chromium E2E tests (**5 spec files**, covering Dark + Light + `900×620` + Group 1 flows), `typecheck`, `oxlint`, `tailwind-lint`, `oxfmt`, and `build`.
+  - **110/110** Rust unit tests (`cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`), **116/116** Vitest frontend unit tests (**14 test files**, including `src/dev/__tests__/`), **24/24** Playwright Chromium E2E tests (**5 spec files**, covering Dark + Light + `900×620` + Group 1 flows), `typecheck`, `oxlint`, `tailwind-lint`, `oxfmt`, and `build`.
   - 5-job parallel cached CI (`.github/workflows/ci.yml`), cross-platform `.github/workflows/release.yml` with GitHub Actions minisign updater secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `ZEDDECK_UPDATER_PUBKEY`) **configured and ready for `v1.0.0`** (automatically enabling `createUpdaterArtifacts: true`, embedding `ZEDDECK_UPDATER_PUBKEY`, and publishing signed `latest.json` artifacts), and verified `v1.0.0` desktop packaging.
 
 ### Remaining Final Launch Steps (User-Authorized)

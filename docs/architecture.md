@@ -114,7 +114,7 @@ zeddeck/
 ├── docs/                           # Architecture, protocol, design, security, MVP & roadmap specs
 ├── e2e/                            # Playwright E2E specs + stateful mock Tauri IPC fixture
 ├── src/
-│   ├── main.tsx
+│   ├── main.tsx                    # React entry; lazily mounts dev-only DevSimulator behind import.meta.env.DEV (stripped from dist/)
 │   ├── index.css                   # Ordered CSS entry importing src/styles/*
 │   ├── App.tsx                     # Root router state, keyboard shortcuts, tray sync, opt-in update check & alerts
 │   ├── styles/
@@ -123,6 +123,7 @@ zeddeck/
 │   │   └── scrollbars.css          # Theme-aware desktop scrollbars
 │   ├── config/
 │   │   └── app.ts                  # Centralized APP_CONFIG identity, defaults, compatibility metadata & allowlisted links
+│   ├── dev/                        # Dev-only offline UI & stateful IPC simulator (Ctrl+Shift+D; mocks all 41 IPC commands, hidden in WebDriver, stripped from dist/)
 │   ├── types/
 │   │   └── router.ts               # Mirror of Rust IPC structs
 │   ├── hooks/
@@ -164,7 +165,7 @@ zeddeck/
     ├── capabilities/default.json   # Minimal core:default capability (zero direct WebView plugin surface)
     └── src/
         ├── main.rs
-        ├── lib.rs                  # Tauri Builder, 5 plugin registrations, 41 commands, tray/--minimized setup & exit logout hook
+        ├── lib.rs                  # Tauri Builder, 4 plugin registrations, 41 commands, tray/--minimized setup & exit logout hook
         ├── state.rs                # Managed AppState & multi-profile profiles.json store (auto-migrating legacy profile.json)
         ├── tray.rs                 # Native system tray menu, status label & minimize-to-tray state
         ├── notifications.rs        # Rust-gated native OS toast notifications (sanitization + 2s burst throttle)

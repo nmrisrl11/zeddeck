@@ -35,11 +35,13 @@ Checking who is connected to your home network, blocking a device, or updating y
 
 ## Screenshots
 
-|                                                             Overview & WAN/LAN Telemetry                                                              |                                                                Connected Devices                                                                 |
-| :---------------------------------------------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------------------------------: |
-|       ![ZedDeck Overview dashboard showing connected device counts, WAN uplink, and LAN1–LAN4 telemetry](docs/assets/screenshots/overview.webp)       | ![ZedDeck Connected Devices table with band filters, signal strength, nicknames, and quick block controls](docs/assets/screenshots/devices.webp) |
-|                                                        **Wi-Fi Networks, Radio & Offline QR**                                                         |                                                 **Access Control (WLAN MAC Filter & Schedules)**                                                 |
-| ![ZedDeck Wi-Fi Networks view with 2.4 GHz and 5 GHz SSID cards, passphrase controls, and offline QR code sharing](docs/assets/screenshots/wifi.webp) |       ![ZedDeck Access Control workspace showing per-SSID WLAN MAC filter policies and rules](docs/assets/screenshots/access-control.webp)       |
+|                                                                    Overview & Live Sparklines                                                                    |                                                                         Connected Devices & Activity Log                                                                         |
+| :--------------------------------------------------------------------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
+|  ![ZedDeck Overview dashboard showing CPU and memory sparklines, WAN uplink, Ethernet ports, and live RX/TX throughput](docs/assets/screenshots/overview.webp)   | ![ZedDeck Connected Devices table with band filters, CSV and JSON export, nicknames, Wake-on-LAN, block controls, and Recent Activity log](docs/assets/screenshots/devices.webp) |
+|                                                               **Wi-Fi Networks & Guest Controls**                                                                |                                                                   **Access Control (MAC Filter & Schedules)**                                                                    |
+| ![ZedDeck Wi-Fi Networks view with 2.4 GHz and 5 GHz SSID cards, per-SSID client isolation, max clients, and offline QR code](docs/assets/screenshots/wifi.webp) |                  ![ZedDeck Access Control workspace showing per-SSID WLAN MAC filter segmented policies and rules](docs/assets/screenshots/access-control.webp)                  |
+|                                                                 **System & Desktop Preferences**                                                                 |                                                                          **Local Network Diagnostics**                                                                           |
+|     ![ZedDeck System General view showing stacked full-width two-column Desktop Preferences and compact Power Control](docs/assets/screenshots/system.webp)      |            ![ZedDeck System Diagnostics view showing a completed local Ping probe with latency summary and copyable output](docs/assets/screenshots/diagnostics.webp)            |
 
 ---
 
@@ -150,6 +152,8 @@ pnpm tauri dev
 ```
 
 > **Windows PowerShell tip:** If PowerShell execution policy blocks `.ps1` shims, invoke `pnpm.cmd` instead of `pnpm` (e.g. `pnpm.cmd tauri dev`).
+>
+> **Offline UI development:** Running `pnpm dev` or `pnpm tauri dev` includes a dev-only **Dev Simulator** (`Ctrl+Shift+D`, stripped from production builds) for previewing all views and mock IPC flows without a live router (see [CONTRIBUTING.md](CONTRIBUTING.md#offline-ui-development-dev-simulator)).
 
 ### Verification & Testing Commands
 
