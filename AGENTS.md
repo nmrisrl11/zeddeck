@@ -49,7 +49,7 @@ Read the relevant blueprint before implementing any feature or changing protocol
    - **Safe mutation guardrails:** Validate SSID (`1–32` UTF-8 bytes) and WPA2/WPA3 passphrases (`8–63` printable ASCII chars) on both frontend and Rust; require explicit confirmation modals before applying Wi-Fi changes or rebooting; perform best-effort router logout on Disconnect/exit.
 
 4. **Open-Source Trademark Hygiene:**
-   - Keep **PLDT** and **ZTE** out of the brand name (`ZedDeck`) and app identifier (`com.zeddeck.app`). Reference ZTE F670L / PLDT strictly as descriptive compatibility metadata with an unofficial/non-affiliated notice.
+   - Keep **PLDT** and **ZTE** out of the brand name (`ZedDeck`) and app identifier (`com.zeddeck.desktop`). Reference ZTE F670L / PLDT strictly as descriptive compatibility metadata with an unofficial/non-affiliated notice.
 
 ---
 

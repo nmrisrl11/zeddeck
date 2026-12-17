@@ -101,6 +101,40 @@ Checking who is connected to your home network, blocking a device, or updating y
 
 ---
 
+## Download & Verification
+
+Prebuilt desktop installers for **Windows (x64)**, **macOS (Apple Silicon & Intel)**, and **Linux (x64)** are published on [GitHub Releases](https://github.com/nmrisrl11/zeddeck/releases/latest):
+
+- **Windows:** Download the **`.msi`** installer (recommended) or the NSIS `.exe` setup binary.
+- **macOS:** Download the Apple Silicon (`aarch64`) or Intel (`x64`) `.dmg` disk image.
+- **Linux:** Download the `.deb` package or portable `.AppImage`.
+
+### Unsigned Open-Source Builds (v1.0)
+
+ZedDeck v1.0 is 100% open-source and compiled directly in GitHub Actions from this public repository, without paid commercial EV code-signing certificates yet (see [docs/roadmap.md](docs/roadmap.md#phase-3--os-code-signing-notarization--ecosystem-polish-v20)):
+
+- **Windows SmartScreen:** If Windows Defender SmartScreen shows _"Windows protected your PC / Unknown publisher"_, click **More info** → **Run anyway** (the `.msi` installer generally triggers fewer heuristic prompts than NSIS `.exe` stubs).
+- **macOS Gatekeeper:** On first launch, if macOS reports the app is from an unidentified developer, open **System Settings → Privacy & Security** and click **Open Anyway**.
+
+### SHA-256 Checksums & VirusTotal Reports
+
+Every release attaches a `SHA256SUMS.txt` manifest and (when `VIRUSTOTAL_API_KEY` is configured) automated **VirusTotal v3** scan permalinks directly in the release notes so you can verify downloads before installing:
+
+```powershell
+# Windows (PowerShell) — compare output against SHA256SUMS.txt
+Get-FileHash .\ZedDeck_*_x64_en-US.msi -Algorithm SHA256
+```
+
+```bash
+# macOS — compare output against SHA256SUMS.txt
+shasum -a 256 ZedDeck_*.dmg
+
+# Linux — verify directly against SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+---
+
 ## Tech Stack & Tools
 
 | Layer              | Technology / Tool                                                                                                                                                                                                                                 |
@@ -184,7 +218,7 @@ cargo clippy --all-targets -- -D warnings
 
 - **Lefthook (`lefthook.yml`):** Installed automatically via `pnpm install` (`prepare` script). Runs parallel `pre-commit` checks (`oxlint`, `tailwind-lint`, `oxfmt`, `rustfmt` on staged files) and parallel `pre-push` checks (`pnpm typecheck`, `pnpm test`, `cargo test`, `cargo clippy`). Bypass once if needed with `LEFTHOOK=0 git commit ...` (or `--no-verify`).
 - **GitHub Actions CI (`.github/workflows/ci.yml`):** Runs 5 parallel cached job groups (`frontend-quality`, `frontend-unit`, `frontend-build`, `frontend-e2e`, and 3-OS `rust-core` matrix across `windows-latest`, `macos-latest`, and `ubuntu-latest`) with pnpm store, Playwright Chromium, and Cargo (`swatinem/rust-cache`) caching, gated by a single `ci-pass` summary check.
-- **GitHub Actions Release (`.github/workflows/release.yml`):** Triggered on `v*` tag pushes or manual `workflow_dispatch`. Runs frontend + Rust verification gates first, creates a draft GitHub Release with auto-generated release notes, and builds cross-platform bundles via `tauri-apps/tauri-action` for **Windows x64** (`.exe` NSIS & `.msi`), **macOS Apple Silicon & Intel** (`.dmg`), and **Linux x64** (`.deb` & `.AppImage`), automatically publishing minisign-signed updater artifacts and `latest.json` when `TAURI_SIGNING_PRIVATE_KEY` (and `ZEDDECK_UPDATER_PUBKEY`) repository secrets are configured (see [docs/security.md](docs/security.md#51-minisign-updater-key-setup-backup--rotation)).
+- **GitHub Actions Release (`.github/workflows/release.yml`):** Triggered on `v*` tag pushes or manual `workflow_dispatch`. Runs frontend + Rust verification gates first, creates a draft GitHub Release with auto-generated release notes, builds cross-platform bundles via `tauri-apps/tauri-action` for **Windows x64** (`.msi` & `.exe` NSIS), **macOS Apple Silicon & Intel** (`.dmg`), and **Linux x64** (`.deb` & `.AppImage`) with minisign-signed updater artifacts and `latest.json` when `TAURI_SIGNING_PRIVATE_KEY` (and `ZEDDECK_UPDATER_PUBKEY`) secrets are configured, and finalizes the draft release with `SHA256SUMS.txt` checksums plus optional automated **VirusTotal v3** scan links (`VIRUSTOTAL_API_KEY`) in the release notes and job summary (see [docs/security.md](docs/security.md#51-minisign-updater-key-setup-backup--rotation)).
 
 ---
 

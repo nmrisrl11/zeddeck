@@ -35,12 +35,12 @@ Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certi
 
 ## 3. Credential Handling & Cross-Platform OS Keychain
 
-- **Native OS Storage (`keyring` v3):** Optional "Save credentials" stores only the router password inside the host operating system's native secret store (service name: `com.zeddeck.app`, account: `<gateway>|<username>`) via Cargo target-specific `keyring` features in `src-tauri/Cargo.toml`:
+- **Native OS Storage (`keyring` v3):** Optional "Save credentials" stores only the router password inside the host operating system's native secret store (service name: `com.zeddeck.desktop`, account: `<gateway>|<username>`) via Cargo target-specific `keyring` features in `src-tauri/Cargo.toml`:
   - **Windows:** Windows Credential Manager (`features = ["windows-native"]`)
   - **macOS:** macOS Keychain (`features = ["apple-native"]`)
   - **Linux:** Secret Service / Linux Keyring (`features = ["sync-secret-service", "crypto-rust"]`)
 - **Non-sensitive local preferences & metadata (zero secrets):**
-  - Multi-router saved profile metadata (`SavedProfilesStore` / `SavedRouterProfile` — profile name, gateway URL, username, `hasSavedPassword` flag, and last-connected timestamp; **zero password fields**) is stored in `<app_config_dir>/profiles.json` (`%APPDATA%/com.zeddeck.app/` on Windows, `~/Library/Application Support/com.zeddeck.app/` on macOS, `~/.config/com.zeddeck.app/` on Linux), with automatic one-way migration from legacy `profile.json`. Deleting a profile removes its OS keychain credential only when no other saved profile shares the same `<gateway>|<username>` account.
+  - Multi-router saved profile metadata (`SavedProfilesStore` / `SavedRouterProfile` — profile name, gateway URL, username, `hasSavedPassword` flag, and last-connected timestamp; **zero password fields**) is stored in `<app_config_dir>/profiles.json` (`%APPDATA%/com.zeddeck.desktop/` on Windows, `~/Library/Application Support/com.zeddeck.desktop/` on macOS, `~/.config/com.zeddeck.desktop/` on Linux), with automatic one-way migration from legacy `profile.json`. Deleting a profile removes its OS keychain credential only when no other saved profile shares the same `<gateway>|<username>` account.
   - Non-sensitive WebView `localStorage` keys:
     - `zeddeck.theme.v1` — `"dark" | "light"` UI theme preference (`src/hooks/use-theme.ts` & `index.html`).
     - `zeddeck.deviceLabels.v1` — custom local device nicknames keyed by MAC address (`src/lib/device-labels.ts`).
@@ -127,6 +127,9 @@ Changing router settings can temporarily disconnect or lock out the user's own d
      1. Immediately generate a fresh keypair and replace all three GitHub Actions secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `ZEDDECK_UPDATER_PUBKEY`).
      2. Publish a new release signed with the new keypair.
      3. State clearly in the GitHub release notes that existing installations pinned to the old public key will reject the new signature by design and must download and install the new release manually once from GitHub Releases to re-anchor trust.
+4. **Release Checksums (`SHA256SUMS.txt`) & Optional VirusTotal v3 Verification (`VIRUSTOTAL_API_KEY`):**
+   - After all platform builds upload to the draft release, the `finalize-release` job in `.github/workflows/release.yml` downloads each release artifact (excluding `*.sig`, `latest.json`, and prior `SHA256SUMS.txt`), computes SHA-256 digests, replaces/uploads `SHA256SUMS.txt`, and idempotently updates the draft release notes (`<!-- zeddeck-verification-start --> ... <!-- zeddeck-verification-end -->`) and `$GITHUB_STEP_SUMMARY`.
+   - To enable automated **VirusTotal v3** installer scanning (Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`), add an optional `VIRUSTOTAL_API_KEY` secret under **Settings → Secrets and variables → Actions**. It is injected strictly via `env:` (never logged), paced at `16s` between requests for free-tier `4 req/min` compliance, degrades gracefully with warnings on transient API/rate-limit errors, and skips cleanly when unset.
 
 ### 5.2 Local Desktop & Host Utilities
 

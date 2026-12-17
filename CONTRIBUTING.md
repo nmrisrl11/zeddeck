@@ -98,11 +98,13 @@ cargo clippy --all-targets -- -D warnings
 
 ---
 
-## Release Signing (Minisign)
+## Release Signing, Checksums & VirusTotal Verification
 
 Official GitHub Releases built by `.github/workflows/release.yml` sign updater bundles and publish `latest.json` using Tauri's minisign updater keys stored exclusively in GitHub Actions secrets (`TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and `ZEDDECK_UPDATER_PUBKEY`). Local/unsigned builds omit those secrets and remain cleanly unconfigured with zero update network requests.
 
-For keypair generation commands, encrypted backup rules, proactive bridge-release rotation, and emergency loss recovery, see [docs/security.md — Section 5.1 (Minisign Updater Key Setup, Backup & Rotation)](docs/security.md#51-minisign-updater-key-setup-backup--rotation).
+After all platform builds finish, the `finalize-release` job automatically computes and uploads `SHA256SUMS.txt` for all release installers, updates the draft release notes idempotently with checksum verification commands, and—when the optional `VIRUSTOTAL_API_KEY` repository secret is configured—scans installer binaries via VirusTotal v3 (free-tier rate-limit paced, gracefully degrading on transient API errors) and publishes scan permalinks in the release notes and job summary.
+
+For keypair generation commands, encrypted backup rules, proactive bridge-release rotation, emergency loss recovery, and `VIRUSTOTAL_API_KEY` secret configuration, see [docs/security.md — Section 5.1 (Minisign Updater Key Setup, Backup & Rotation)](docs/security.md#51-minisign-updater-key-setup-backup--rotation).
 
 ---
 

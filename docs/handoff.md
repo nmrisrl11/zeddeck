@@ -12,7 +12,7 @@
 
 ## 1. Environment & Verified Toolchains
 
-- **Desktop & Frontend:** Tauri v2 (`2.13.x`, `tray-icon` enabled, 4 Rust-only plugins: `opener`, `notification`, `autostart`, `updater`; identifier `com.zeddeck.app`, productName `ZedDeck`, default window `1100×740`, `capabilities/default.json` strictly `["core:default"]` — zero direct WebView plugin surface), React `19.3.1`, Vite `8.4.3`, TypeScript `6.0.3`, Zustand 5, `qrcode` `1.5.4`, Tailwind CSS `4.3.5`, `shadcn/ui` (`new-york` / Radix UI `radix-ui`), `lucide-react` (strict `Icon` suffix).
+- **Desktop & Frontend:** Tauri v2 (`2.13.x`, `tray-icon` enabled, 4 Rust-only plugins: `opener`, `notification`, `autostart`, `updater`; identifier `com.zeddeck.desktop`, productName `ZedDeck`, default window `1100×740`, `capabilities/default.json` strictly `["core:default"]` — zero direct WebView plugin surface), React `19.3.1`, Vite `8.4.3`, TypeScript `6.0.3`, Zustand 5, `qrcode` `1.5.4`, Tailwind CSS `4.3.5`, `shadcn/ui` (`new-york` / Radix UI `radix-ui`), `lucide-react` (strict `Icon` suffix).
 - **Local Toolchains:** Node `v24.14.0`, pnpm `12.18.0`, Rust `rustc 1.100.1` / `cargo 1.100.1` (`%USERPROFILE%\.cargo\bin`), Visual Studio Build Tools 2026 (`18.13.1`).
 - **Quality, Tests & CI:** OXC (`oxlint`, `oxfmt` with `sortTailwindcss`), `tailwind-lint`, **Vitest** (`5.1.2` + `@vitest/coverage-v8`), **Playwright** (`1.66.0` Chromium E2E), **Lefthook** (`2.3.3` parallel `pre-commit`/`pre-push` hooks via `lefthook.yml`, bypassable with `LEFTHOOK=0`), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and 5-job parallel cached `.github/workflows/ci.yml` (`frontend-quality`, `frontend-unit`, `frontend-build`, `frontend-e2e`, 3-OS `rust-core` matrix + `ci-pass` gate).
 - **Installed Agent Skills (`.agents/skills/`):** `load-project-context`, `sync-and-push`, `audit-privacy`, `tauri-v2`, `shadcn`, `vercel-react-best-practices`, `emil-design-eng`, `break-ui`, `frontend-a11y`.
@@ -21,7 +21,7 @@
 
 ## 2. Locked-In Preferences & Conventions
 
-1. **Brand & Positioning:** **ZedDeck** (`com.zeddeck.app`) — open-source, 100% local cross-platform desktop control center for ZTE F670L routers (keep PLDT/ZTE out of brand name; include non-affiliated notice).
+1. **Brand & Positioning:** **ZedDeck** (`com.zeddeck.desktop`) — open-source, 100% local cross-platform desktop control center for ZTE F670L routers (keep PLDT/ZTE out of brand name; include non-affiliated notice).
 2. **Design & Code Style:**
    - Neutral Carbon/Zinc Dark (default) + crisp Paper/Zinc Light themes (`docs/design-system.md`), high-contrast monochrome CTAs, neutral focus rings, strictly reserved semantic status/warning/destructive colors, zero hardcoded `border-white/*` or `bg-zinc-*`, `font-mono tabular-nums` for IPs/MACs/counts, zero `transition-all`.
    - Lucide icons imported with `Icon` suffix (`RouterIcon`, `WifiIcon`, `ShieldBanIcon`, `MoonIcon`, `SunIcon`, etc.); real `@/components/ui/*` shadcn primitives only (zero raw native `<select>` or `<input type="time">`).
@@ -54,7 +54,7 @@
 - **Privacy, Security & Verification:**
   - Hardened local-only Tauri v2 CSP in `src-tauri/tauri.conf.json`, `.no_proxy()` LAN proxy guardrail, minimal `capabilities/default.json` (`["core:default"]`), redacted `Debug` on all credential/XML structs, shell-free diagnostics, local-only WoL, and zero-secrets local backup validation.
   - **117/117** Rust unit tests (`cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`), **137/137** Vitest frontend unit tests (**17 test files**, including `src/lib/__tests__/storage-scope.test.ts` & `src/dev/__tests__/`), **27/27** Playwright Chromium E2E tests (**5 spec files**, covering Dark + Light + `900×620` + Group 1 + Port Forwarding CRUD/CGNAT/admin-privilege + Live-vs-Demo storage isolation flows), `typecheck`, `oxlint`, `tailwind-lint`, `oxfmt`, and `build`.
-  - 5-job parallel cached CI (`.github/workflows/ci.yml`), cross-platform `.github/workflows/release.yml` with GitHub Actions minisign updater secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `ZEDDECK_UPDATER_PUBKEY`) **configured and ready for `v1.0.0`** (automatically enabling `createUpdaterArtifacts: true`, embedding `ZEDDECK_UPDATER_PUBKEY`, and publishing signed `latest.json` artifacts), and verified `v1.0.0` desktop packaging.
+  - 5-job parallel cached CI (`.github/workflows/ci.yml`), cross-platform `.github/workflows/release.yml` with GitHub Actions minisign updater secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `ZEDDECK_UPDATER_PUBKEY`) **configured and ready for `v1.0.0`** (automatically enabling `createUpdaterArtifacts: true`, embedding `ZEDDECK_UPDATER_PUBKEY`, and publishing signed `latest.json` artifacts) plus `finalize-release` generating `SHA256SUMS.txt` and optional VirusTotal v3 scan links (`VIRUSTOTAL_API_KEY`), and verified `v1.0.0` desktop packaging (`com.zeddeck.desktop`).
 
 ### Remaining Final Launch Steps (User-Authorized)
 

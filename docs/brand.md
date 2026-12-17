@@ -27,7 +27,7 @@ A sharp compound word pairing **Zed** (a subtle nod to ZTE GPON routers without 
 **Why ZedDeck works:**
 
 - **Instant utility vibe:** Sounds like a serious, clean local desktop tool developers and power users actually want pinned to their taskbar or system tray.
-- **Short & memorable:** 7 letters, clean GitHub repo slug (`zeddeck`), clean app identifier (`com.zeddeck.app`).
+- **Short & memorable:** 7 letters, clean GitHub repo slug (`zeddeck`), clean app identifier (`com.zeddeck.desktop`).
 - **Trademark-safe for open source:** Avoids using "PLDT" or "ZTE" in the brand name itself, keeping the project safe to distribute and open to supporting additional ZTE/ISP router models in the future.
 
 ---
