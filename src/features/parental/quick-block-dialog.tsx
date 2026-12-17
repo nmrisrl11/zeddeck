@@ -26,7 +26,7 @@ import { getRouterErrorGuidance } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import type { RouterErrorPayload } from "@/types/router";
 
-export type { QuickBlockMethod, QuickBlockTarget };
+export type { QuickBlockTarget };
 
 export interface QuickBlockDialogProps extends QuickBlockExecutors {
 	target: QuickBlockTarget | null;

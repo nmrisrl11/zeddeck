@@ -81,22 +81,11 @@ interface MockRuntimeState {
 
 declare global {
 	interface Window {
-		isTauri?: boolean;
-		__TAURI_INTERNALS__?: {
-			invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
-			transformCallback: (callback?: (response: unknown) => void, once?: boolean) => number;
-			unregisterCallback: (id: number) => void;
-			convertFileSrc: (filePath: string, protocol?: string) => string;
-			metadata: {
-				currentWindow: { label: string };
-				currentWebview: { label: string; windowLabel: string };
-			};
-		};
 		__ZEDDECK_MOCK_INVOCATIONS__?: RecordedInvocation[];
 	}
 }
 
-export const DEFAULT_ROUTER_INFO: RouterInfo = {
+const DEFAULT_ROUTER_INFO: RouterInfo = {
 	model: "ZTE F670L",
 	gatewayUrl: "https://192.168.1.1",
 	firmwareVersion: "V9.0.10P1N1",
@@ -104,7 +93,7 @@ export const DEFAULT_ROUTER_INFO: RouterInfo = {
 	serialNumber: "ZTEGC0001234",
 };
 
-export const DEFAULT_DEVICES: ConnectedDevice[] = [
+const DEFAULT_DEVICES: ConnectedDevice[] = [
 	{
 		id: "dev-1",
 		hostname: "studio-laptop",
@@ -211,7 +200,7 @@ export const DEFAULT_DEVICES: ConnectedDevice[] = [
 	},
 ];
 
-export const DEFAULT_WIFI_NETWORKS: WifiNetwork[] = [
+const DEFAULT_WIFI_NETWORKS: WifiNetwork[] = [
 	{
 		id: "DEV.WIFI.AP1",
 		pskId: "DEV.WIFI.AP1.PSK1",
@@ -240,7 +229,7 @@ export const DEFAULT_WIFI_NETWORKS: WifiNetwork[] = [
 	},
 ];
 
-export const DEFAULT_PARENTAL_CONTROLS: ParentalControlRule[] = [
+const DEFAULT_PARENTAL_CONTROLS: ParentalControlRule[] = [
 	{
 		id: "IGD.PC.RULE1",
 		name: "Bedtime-Tablet",
@@ -253,7 +242,7 @@ export const DEFAULT_PARENTAL_CONTROLS: ParentalControlRule[] = [
 	},
 ];
 
-export const DEFAULT_WLAN_MAC_FILTER: WlanMacFilterState = {
+const DEFAULT_WLAN_MAC_FILTER: WlanMacFilterState = {
 	policies: [
 		{ ssidId: "DEV.WIFI.AP1", alias: "SSID1", band: "2.4G", mode: "ban" },
 		{ ssidId: "DEV.WIFI.AP5", alias: "SSID5", band: "5G", mode: "ban" },
@@ -270,7 +259,7 @@ export const DEFAULT_WLAN_MAC_FILTER: WlanMacFilterState = {
 	],
 };
 
-export const DEFAULT_WIFI_ADVANCED: WifiAdvancedSettings = {
+const DEFAULT_WIFI_ADVANCED: WifiAdvancedSettings = {
 	radios: [
 		{ id: "DEV.WIFI.RD1", band: "2.4G", enabled: true },
 		{ id: "DEV.WIFI.RD2", band: "5G", enabled: true },
@@ -292,7 +281,7 @@ export const DEFAULT_WIFI_ADVANCED: WifiAdvancedSettings = {
 	},
 };
 
-export const DEFAULT_NEARBY_24G: NearbyWifiNetwork[] = [
+const DEFAULT_NEARBY_24G: NearbyWifiNetwork[] = [
 	{
 		ssid: "CafeGuest",
 		bssid: "02:00:00:00:AA:01",
@@ -319,7 +308,7 @@ export const DEFAULT_NEARBY_24G: NearbyWifiNetwork[] = [
 	},
 ];
 
-export const DEFAULT_NEARBY_5G: NearbyWifiNetwork[] = [
+const DEFAULT_NEARBY_5G: NearbyWifiNetwork[] = [
 	{
 		ssid: "Office5G",
 		bssid: "02:00:00:00:BB:01",
@@ -338,7 +327,7 @@ export const DEFAULT_NEARBY_5G: NearbyWifiNetwork[] = [
 	},
 ];
 
-export const DEFAULT_NETWORK_TELEMETRY: NetworkTelemetry = {
+const DEFAULT_NETWORK_TELEMETRY: NetworkTelemetry = {
 	wanConnections: [
 		{
 			id: "IGD.WD1.WCD1.WCPPP1",
@@ -400,12 +389,12 @@ export const DEFAULT_NETWORK_TELEMETRY: NetworkTelemetry = {
 	],
 };
 
-export const DEFAULT_NOTIFICATION_STATUS: NotificationStatus = {
+const DEFAULT_NOTIFICATION_STATUS: NotificationStatus = {
 	supported: true,
 	permission: "granted",
 };
 
-export const DEFAULT_APP_UPDATE_STATUS: AppUpdateStatus = {
+const DEFAULT_APP_UPDATE_STATUS: AppUpdateStatus = {
 	configured: true,
 	updateAvailable: false,
 	currentVersion: "1.0.0",
@@ -1056,7 +1045,7 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 	}, initialState);
 }
 
-export async function getInvocations(page: Page): Promise<RecordedInvocation[]> {
+async function getInvocations(page: Page): Promise<RecordedInvocation[]> {
 	return page.evaluate(() => window.__ZEDDECK_MOCK_INVOCATIONS__ ?? []);
 }
 

@@ -106,11 +106,10 @@ export function isTauriRuntime(): boolean {
 	if (typeof window === "undefined") {
 		return false;
 	}
-	const win = window as unknown as {
-		isTauri?: boolean;
-		__TAURI_INTERNALS__?: unknown;
-	};
-	return Boolean(win.isTauri) || typeof win.__TAURI_INTERNALS__ === "object";
+	return (
+		Boolean(window.isTauri) ||
+		(typeof window.__TAURI_INTERNALS__ === "object" && window.__TAURI_INTERNALS__ !== null)
+	);
 }
 
 /**

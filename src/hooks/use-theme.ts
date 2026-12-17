@@ -2,7 +2,7 @@ import { useCallback, useSyncExternalStore } from "react";
 
 export type Theme = "dark" | "light";
 
-export const THEME_STORAGE_KEY = "zeddeck.theme.v1";
+const THEME_STORAGE_KEY = "zeddeck.theme.v1";
 
 const DEFAULT_THEME: Theme = "dark";
 
@@ -20,7 +20,7 @@ function readDomTheme(): Theme | null {
 	return null;
 }
 
-export function getStoredTheme(): Theme {
+function getStoredTheme(): Theme {
 	if (typeof window === "undefined") return DEFAULT_THEME;
 	try {
 		const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -59,7 +59,7 @@ function notifyListeners(): void {
  * Applies the selected theme to `<html>`, syncs `<meta name="color-scheme">`,
  * persists to `localStorage`, and notifies all subscribed React trees.
  */
-export function applyTheme(theme: Theme, options?: { persist?: boolean }): void {
+function applyTheme(theme: Theme, options?: { persist?: boolean }): void {
 	const next = normalizeTheme(theme);
 	const persist = options?.persist ?? true;
 	const changed = currentTheme !== next;
@@ -80,11 +80,11 @@ export function applyTheme(theme: Theme, options?: { persist?: boolean }): void 
 	}
 }
 
-export function setTheme(theme: Theme): void {
+function setTheme(theme: Theme): void {
 	applyTheme(theme, { persist: true });
 }
 
-export function toggleTheme(): Theme {
+function toggleTheme(): Theme {
 	const next: Theme = currentTheme === "dark" ? "light" : "dark";
 	applyTheme(next, { persist: true });
 	return next;

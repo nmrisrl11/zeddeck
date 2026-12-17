@@ -39,7 +39,7 @@ export function getDeviceInterfaceMeta(iface: DeviceInterface): DeviceInterfaceM
 /**
  * Maps Wi-Fi band identifiers (`2.4G` / `5G`) to the shared interface metadata.
  */
-export const WIFI_BAND_META: Readonly<Record<WifiBand, DeviceInterfaceMeta>> = {
+const WIFI_BAND_META: Readonly<Record<WifiBand, DeviceInterfaceMeta>> = {
 	"2.4G": DEVICE_INTERFACE_META.wifi_24g,
 	"5G": DEVICE_INTERFACE_META.wifi_5g,
 };

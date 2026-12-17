@@ -2,9 +2,9 @@ import { useEffect, useRef } from "react";
 
 import type { NavView } from "@/stores/router-store";
 
-export const DEFAULT_REFRESH_SHORTCUT_THROTTLE_MS = 1_500;
+const DEFAULT_REFRESH_SHORTCUT_THROTTLE_MS = 1_500;
 
-export const NAV_VIEW_SHORTCUTS: Readonly<Record<string, NavView>> = {
+const NAV_VIEW_SHORTCUTS: Readonly<Record<string, NavView>> = {
 	"1": "overview",
 	"2": "devices",
 	"3": "wifi",
@@ -58,7 +58,7 @@ function isDialogOpen(): boolean {
  * Focuses the first visible search input on the current screen, returning `true`
  * if a search field was located and focused.
  */
-export function focusActiveSearchInput(): boolean {
+function focusActiveSearchInput(): boolean {
 	if (typeof document === "undefined") {
 		return false;
 	}
