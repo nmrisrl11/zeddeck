@@ -8,6 +8,11 @@
 
 import { getDeviceLabel, normalizeMac } from "@/lib/device-labels";
 import {
+	getScopedStorageItem,
+	removeScopedStorageItem,
+	setScopedStorageItem,
+} from "@/lib/storage-scope";
+import {
 	MAX_DEVICE_NICKNAME_LENGTH,
 	stripControlChars,
 	validateMacAddress,
@@ -172,15 +177,11 @@ function sanitizeStoredEvent(raw: unknown): DeviceActivityEvent | null {
 
 /**
  * Reads the persisted device activity log (newest first, capped at `MAX_DEVICE_EVENTS`)
- * from `localStorage`. Malformed entries are ignored safely.
+ * from the active storage scope. Malformed entries are ignored safely.
  */
 export function readDeviceEvents(): DeviceActivityEvent[] {
-	if (typeof window === "undefined") {
-		return [];
-	}
-
 	try {
-		const raw = window.localStorage.getItem(DEVICE_EVENTS_STORAGE_KEY);
+		const raw = getScopedStorageItem(DEVICE_EVENTS_STORAGE_KEY);
 		if (!raw) {
 			return [];
 		}
@@ -207,38 +208,26 @@ export function readDeviceEvents(): DeviceActivityEvent[] {
 }
 
 /**
- * Persists the bounded device activity log to `localStorage`.
+ * Persists the bounded device activity log to the active storage scope.
  */
 export function writeDeviceEvents(events: readonly DeviceActivityEvent[]): void {
-	if (typeof window === "undefined") {
-		return;
-	}
-
 	try {
 		if (events.length === 0) {
-			window.localStorage.removeItem(DEVICE_EVENTS_STORAGE_KEY);
+			removeScopedStorageItem(DEVICE_EVENTS_STORAGE_KEY);
 			return;
 		}
 		const bounded = events.slice(0, MAX_DEVICE_EVENTS);
-		window.localStorage.setItem(DEVICE_EVENTS_STORAGE_KEY, JSON.stringify(bounded));
+		setScopedStorageItem(DEVICE_EVENTS_STORAGE_KEY, JSON.stringify(bounded));
 	} catch {
 		// Ignore storage quota or private-mode access errors.
 	}
 }
 
 /**
- * Clears all persisted device activity events from `localStorage`.
+ * Clears all persisted device activity events from the active storage scope.
  */
 export function clearDeviceEvents(): void {
-	if (typeof window === "undefined") {
-		return;
-	}
-
-	try {
-		window.localStorage.removeItem(DEVICE_EVENTS_STORAGE_KEY);
-	} catch {
-		// Ignore storage access errors.
-	}
+	removeScopedStorageItem(DEVICE_EVENTS_STORAGE_KEY);
 }
 
 /**

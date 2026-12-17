@@ -1,6 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { normalizeMac } from "@/lib/device-labels";
+import {
+	getScopedStorageItem,
+	getStorageScope,
+	removeScopedStorageItem,
+	setScopedStorageItem,
+	subscribeStorageScope,
+	type StorageScope,
+} from "@/lib/storage-scope";
 import {
 	getNativeNotificationStatus,
 	isTauriRuntime,
@@ -16,15 +24,11 @@ import type { ConnectedDevice } from "@/types/router";
 export const KNOWN_MACS_STORAGE_KEY = "zeddeck.knownMacs.v1";
 
 /**
- * Reads the persisted set of normalized MAC addresses from `localStorage`.
+ * Reads the persisted set of normalized MAC addresses from the active storage scope.
  */
 export function readKnownMacs(): Set<string> {
-	if (typeof window === "undefined") {
-		return new Set<string>();
-	}
-
 	try {
-		const raw = window.localStorage.getItem(KNOWN_MACS_STORAGE_KEY);
+		const raw = getScopedStorageItem(KNOWN_MACS_STORAGE_KEY);
 		if (!raw) {
 			return new Set<string>();
 		}
@@ -51,13 +55,9 @@ export function readKnownMacs(): Set<string> {
 }
 
 /**
- * Persists a deduplicated, sorted list of normalized MAC addresses to `localStorage`.
+ * Persists a deduplicated, sorted list of normalized MAC addresses to the active storage scope.
  */
 export function writeKnownMacs(macs: Iterable<string>): void {
-	if (typeof window === "undefined") {
-		return;
-	}
-
 	const unique = new Set<string>();
 	for (const mac of macs) {
 		const normalized = normalizeMac(mac);
@@ -66,30 +66,19 @@ export function writeKnownMacs(macs: Iterable<string>): void {
 		}
 	}
 
-	try {
-		if (unique.size === 0) {
-			window.localStorage.removeItem(KNOWN_MACS_STORAGE_KEY);
-			return;
-		}
-		const sorted = Array.from(unique).sort();
-		window.localStorage.setItem(KNOWN_MACS_STORAGE_KEY, JSON.stringify(sorted));
-	} catch {
-		// Ignore storage quota or private-mode access errors.
+	if (unique.size === 0) {
+		removeScopedStorageItem(KNOWN_MACS_STORAGE_KEY);
+		return;
 	}
+	const sorted = Array.from(unique).sort();
+	setScopedStorageItem(KNOWN_MACS_STORAGE_KEY, JSON.stringify(sorted));
 }
 
 /**
- * Removes all persisted known MAC addresses from `localStorage`.
+ * Removes all persisted known MAC addresses from the active storage scope.
  */
 export function clearKnownMacs(): void {
-	if (typeof window === "undefined") {
-		return;
-	}
-	try {
-		window.localStorage.removeItem(KNOWN_MACS_STORAGE_KEY);
-	} catch {
-		// Ignore storage access errors.
-	}
+	removeScopedStorageItem(KNOWN_MACS_STORAGE_KEY);
 }
 
 /**
@@ -209,15 +198,30 @@ function notifyUnknownDevices(devices: readonly ConnectedDevice[]): void {
  *   are recorded in the router store for the in-app banner and trigger a native
  *   OS desktop notification (via Rust IPC in Tauri, falling back to browser Notification).
  */
+function getServerStorageScope(): StorageScope {
+	return "live";
+}
+
 export function useUnknownDeviceAlerts(): void {
 	const isConnected = useRouterStore((state) => state.connection.status === "connected");
 	const dashboard = useRouterStore((state) => state.dashboard);
 	const unknownDeviceAlerts = useRouterStore((state) => state.unknownDeviceAlerts);
 	const recordUnknownDevices = useRouterStore((state) => state.recordUnknownDevices);
+	const storageScope = useSyncExternalStore(
+		subscribeStorageScope,
+		getStorageScope,
+		getServerStorageScope,
+	);
 
 	const hasSeededSessionRef = useRef(false);
+	const lastScopeRef = useRef<StorageScope>(storageScope);
 
 	useEffect(() => {
+		if (lastScopeRef.current !== storageScope) {
+			lastScopeRef.current = storageScope;
+			hasSeededSessionRef.current = false;
+		}
+
 		if (!isConnected) {
 			hasSeededSessionRef.current = false;
 			return;
@@ -268,5 +272,5 @@ export function useUnknownDeviceAlerts(): void {
 			recordUnknownDevices(unseenDevices);
 			notifyUnknownDevices(unseenDevices);
 		}
-	}, [isConnected, dashboard, unknownDeviceAlerts, recordUnknownDevices]);
+	}, [isConnected, dashboard, unknownDeviceAlerts, recordUnknownDevices, storageScope]);
 }

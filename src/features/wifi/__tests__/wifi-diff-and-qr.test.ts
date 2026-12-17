@@ -10,13 +10,13 @@ import {
 	partitionWifiNetworks,
 	sanitizeSignedIntInput,
 	updateWifiOverrides,
-} from "@/features/wifi/wifi-diff";
+} from "@/features/wifi/networks/wifi-diff";
 import {
 	buildWifiQrFilename,
 	buildWifiQrPayload,
 	escapeWifiQrField,
 	isOpenWifiSecurity,
-} from "@/features/wifi/wifi-qr";
+} from "@/features/wifi/networks/wifi-qr";
 import type { WifiNetwork } from "@/types/router";
 
 function makeWifiNetwork(overrides: Partial<WifiNetwork> = {}): WifiNetwork {

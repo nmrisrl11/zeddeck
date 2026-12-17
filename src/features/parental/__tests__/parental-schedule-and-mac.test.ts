@@ -19,7 +19,7 @@ import {
 	toParentalControlPayload,
 	WEEKDAYS_MASK,
 	WEEKENDS_MASK,
-} from "@/features/parental/parental-schedule";
+} from "@/features/parental/scheduled-blocking/parental-schedule";
 import {
 	areWlanRulesEqual,
 	buildActiveWlanBanRulesByMac,
@@ -30,7 +30,7 @@ import {
 	inferRuleBand,
 	isDeviceBlockedByAny,
 	partitionWlanPolicies,
-} from "@/features/parental/wlan-mac-helpers";
+} from "@/features/parental/mac-filter/wlan-mac-helpers";
 import type {
 	ParentalControlRule,
 	WifiNetwork,

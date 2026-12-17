@@ -17,7 +17,8 @@ import {
 	type LocalBackupPreferences,
 	type PollingIntervalMs,
 } from "@/lib/device-events";
-import { normalizeMac } from "@/lib/device-labels";
+import { normalizeMac, refreshDeviceLabels } from "@/lib/device-labels";
+import { getScopedStorageItem, setScopedStorageItem } from "@/lib/storage-scope";
 import {
 	checkForAppUpdate as checkForAppUpdateApi,
 	changeAdminPassword as changeAdminPasswordApi,
@@ -26,6 +27,7 @@ import {
 	connectSavedProfile as connectSavedProfileApi,
 	connectSavedRouter,
 	deleteParentalControl as deleteParentalControlApi,
+	deletePortForwardingRule as deletePortForwardingRuleApi,
 	deleteRouterProfile as deleteRouterProfileApi,
 	deleteWlanMacFilterRule as deleteWlanMacFilterRuleApi,
 	disconnectRouter,
@@ -33,6 +35,7 @@ import {
 	getAutostartEnabled as getAutostartEnabledApi,
 	getNativeNotificationStatus as getNativeNotificationStatusApi,
 	getNetworkTelemetry,
+	getPortForwardingRules,
 	getSavedProfile,
 	getSavedProfiles,
 	getWifiAdvancedSettings,
@@ -42,6 +45,7 @@ import {
 	rebootRouter as rebootRouterApi,
 	runLocalDiagnostic as runLocalDiagnosticApi,
 	saveParentalControl as saveParentalControlApi,
+	savePortForwardingRule as savePortForwardingRuleApi,
 	saveRouterProfile as saveRouterProfileApi,
 	saveWlanMacFilterRule as saveWlanMacFilterRuleApi,
 	scanSurroundingWifi as scanSurroundingWifiApi,
@@ -78,6 +82,8 @@ import type {
 	NetworkTelemetry,
 	NotificationStatus,
 	ParentalControlPayload,
+	PortForwardingPayload,
+	PortForwardingRule,
 	RouterErrorPayload,
 	RouterInfo,
 	SavedProfile,
@@ -95,6 +101,7 @@ import type {
 
 export type NavView = "overview" | "devices" | "wifi" | "parental" | "system";
 export type DeviceBandFilter = "all" | DeviceInterface;
+export type PortForwardingStatus = "idle" | "loading" | "ready" | "unsupported" | "error";
 
 export interface WanAlertBanner {
 	readonly status: "offline" | "restored";
@@ -110,7 +117,8 @@ export const DEFAULT_POLLING_INTERVAL_MS: PollingIntervalMs = 15_000;
 export const REFRESH_THROTTLE_MS = 1_500;
 
 /**
- * Non-sensitive desktop preference storage keys (`localStorage` primitives only).
+ * Non-sensitive desktop preference storage keys (scoped via `storage-scope.ts`:
+ * `localStorage` in live mode, ephemeral in-memory map in demo mode).
  * Never persists passwords, tokens, or router credentials.
  */
 export const PREF_MINIMIZE_TO_TRAY_KEY = "zeddeck.pref.minimizeToTray.v1";
@@ -120,59 +128,31 @@ export const PREF_WAN_ALERTS_KEY = "zeddeck.pref.wanAlerts.v1";
 export const PREF_AUTO_CHECK_UPDATES_KEY = "zeddeck.pref.autoCheckUpdates.v1";
 
 function readBooleanPref(key: string, fallback: boolean): boolean {
-	if (typeof window === "undefined") {
-		return fallback;
+	const raw = getScopedStorageItem(key);
+	if (raw === "true") {
+		return true;
 	}
-	try {
-		const raw = window.localStorage.getItem(key);
-		if (raw === "true") {
-			return true;
-		}
-		if (raw === "false") {
-			return false;
-		}
-		return fallback;
-	} catch {
-		return fallback;
+	if (raw === "false") {
+		return false;
 	}
+	return fallback;
 }
 
 function writeBooleanPref(key: string, value: boolean): void {
-	if (typeof window === "undefined") {
-		return;
-	}
-	try {
-		window.localStorage.setItem(key, value ? "true" : "false");
-	} catch {
-		// Ignore storage quota or private-mode access errors.
-	}
+	setScopedStorageItem(key, value ? "true" : "false");
 }
 
 function readPollingIntervalPref(): PollingIntervalMs {
-	if (typeof window === "undefined") {
+	const raw = getScopedStorageItem(PREF_POLLING_INTERVAL_MS_KEY);
+	if (!raw) {
 		return DEFAULT_POLLING_INTERVAL_MS;
 	}
-	try {
-		const raw = window.localStorage.getItem(PREF_POLLING_INTERVAL_MS_KEY);
-		if (!raw) {
-			return DEFAULT_POLLING_INTERVAL_MS;
-		}
-		const parsed = Number(raw);
-		return isValidPollingIntervalMs(parsed) ? parsed : DEFAULT_POLLING_INTERVAL_MS;
-	} catch {
-		return DEFAULT_POLLING_INTERVAL_MS;
-	}
+	const parsed = Number(raw);
+	return isValidPollingIntervalMs(parsed) ? parsed : DEFAULT_POLLING_INTERVAL_MS;
 }
 
 function writePollingIntervalPref(value: PollingIntervalMs): void {
-	if (typeof window === "undefined") {
-		return;
-	}
-	try {
-		window.localStorage.setItem(PREF_POLLING_INTERVAL_MS_KEY, String(value));
-	} catch {
-		// Ignore storage quota or private-mode access errors.
-	}
+	setScopedStorageItem(PREF_POLLING_INTERVAL_MS_KEY, String(value));
 }
 
 function toLegacySavedProfile(store: SavedProfilesStore): SavedProfile | null {
@@ -234,6 +214,10 @@ export interface RouterStoreState {
 	connection: ConnectionState;
 	dashboard: DashboardState | null;
 	wlanMacFilter: WlanMacFilterState | null;
+	portForwardingRules: PortForwardingRule[];
+	portForwardingStatus: PortForwardingStatus;
+	isRefreshingPortForwarding: boolean;
+	portForwardingError: RouterErrorPayload | null;
 	wifiAdvanced: WifiAdvancedSettings | null;
 	wifiAdvancedLoading: boolean;
 	networkTelemetry: NetworkTelemetry | null;
@@ -287,6 +271,9 @@ export interface RouterStoreActions {
 	) => Promise<RouterErrorPayload | null>;
 	saveWlanMacFilterRule: (payload: WlanMacFilterRulePayload) => Promise<RouterErrorPayload | null>;
 	deleteWlanMacFilterRule: (id: string) => Promise<RouterErrorPayload | null>;
+	refreshPortForwardingRules: () => Promise<RouterErrorPayload | null>;
+	savePortForwardingRule: (payload: PortForwardingPayload) => Promise<RouterErrorPayload | null>;
+	deletePortForwardingRule: (id: string) => Promise<RouterErrorPayload | null>;
 	updateWifiNetwork: (payload: WifiUpdatePayload) => Promise<RouterErrorPayload | null>;
 	refreshWifiAdvanced: () => Promise<RouterErrorPayload | null>;
 	setWifiRadioEnabled: (radioId: string, enabled: boolean) => Promise<RouterErrorPayload | null>;
@@ -329,6 +316,7 @@ export interface RouterStoreActions {
 	dismissUnknownDevices: () => void;
 	resetKnownDevices: () => void;
 	clearDeviceActivityEvents: () => void;
+	rehydrateScopedState: () => void;
 	clearError: () => void;
 }
 
@@ -342,6 +330,7 @@ let sessionEpoch = 0;
 let refreshSeq = 0;
 let profileSeq = 0;
 let wlanFilterSeq = 0;
+let portForwardingSeq = 0;
 let wifiAdvancedSeq = 0;
 let telemetrySeq = 0;
 let nearbyScanSeq = 0;
@@ -360,6 +349,10 @@ function createEmptySessionSlice() {
 	return {
 		dashboard: null,
 		wlanMacFilter: null,
+		portForwardingRules: [] as PortForwardingRule[],
+		portForwardingStatus: "idle" as PortForwardingStatus,
+		isRefreshingPortForwarding: false,
+		portForwardingError: null as RouterErrorPayload | null,
 		wifiAdvanced: null,
 		wifiAdvancedLoading: false,
 		networkTelemetry: null,
@@ -382,6 +375,7 @@ function bumpAllSessionCounters(): void {
 	++sessionEpoch;
 	++refreshSeq;
 	++wlanFilterSeq;
+	++portForwardingSeq;
 	++wifiAdvancedSeq;
 	++telemetrySeq;
 	++nearbyScanSeq;
@@ -904,6 +898,93 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				() => get().refreshWlanMacFilter(),
 			),
 
+		refreshPortForwardingRules: async () => {
+			if (get().connection.status !== "connected") {
+				return null;
+			}
+			const epoch = sessionEpoch;
+			const seq = ++portForwardingSeq;
+			const keepReady = get().portForwardingStatus === "ready";
+
+			set({
+				portForwardingStatus: keepReady ? "ready" : "loading",
+				isRefreshingPortForwarding: true,
+				portForwardingError: null,
+			});
+
+			try {
+				const portForwardingRules = await getPortForwardingRules();
+				if (epoch === sessionEpoch && seq === portForwardingSeq) {
+					set({
+						portForwardingRules,
+						portForwardingStatus: "ready",
+						isRefreshingPortForwarding: false,
+						portForwardingError: null,
+					});
+				}
+				return null;
+			} catch (err: unknown) {
+				const apiErr = parseRouterError(err);
+				const error = apiErr.toPayload();
+				if (epoch !== sessionEpoch || seq !== portForwardingSeq) {
+					return error;
+				}
+				if (apiErr.code === "sessionExpired") {
+					expireSession(error);
+					return error;
+				}
+				if (apiErr.code === "unsupportedPrivilege") {
+					set({
+						portForwardingRules: [],
+						portForwardingStatus: "unsupported",
+						isRefreshingPortForwarding: false,
+						portForwardingError: null,
+					});
+					return null;
+				}
+				set({
+					portForwardingStatus: "error",
+					isRefreshingPortForwarding: false,
+					portForwardingError: error,
+				});
+				return error;
+			}
+		},
+
+		savePortForwardingRule: async (payload) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => savePortForwardingRuleApi(payload),
+				() => get().refreshPortForwardingRules(),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					portForwardingRules: [],
+					portForwardingStatus: "unsupported",
+					isRefreshingPortForwarding: false,
+					portForwardingError: null,
+				});
+			}
+			return error;
+		},
+
+		deletePortForwardingRule: async (id) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => deletePortForwardingRuleApi(id),
+				() => get().refreshPortForwardingRules(),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					portForwardingRules: [],
+					portForwardingStatus: "unsupported",
+					isRefreshingPortForwarding: false,
+					portForwardingError: null,
+				});
+			}
+			return error;
+		},
+
 		updateWifiNetwork: (payload) =>
 			runSessionMutation(
 				() => updateWifiNetworkApi(payload),
@@ -1316,6 +1397,34 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		clearDeviceActivityEvents: () => {
 			clearDeviceEvents();
 			set({ deviceEvents: [] });
+		},
+
+		rehydrateScopedState: () => {
+			bumpAllSessionCounters();
+			++profileSeq;
+			++updateCheckSeq;
+			refreshDeviceLabels();
+			set({
+				deviceEvents: readDeviceEvents(),
+				pollingIntervalMs: readPollingIntervalPref(),
+				minimizeToTray: readBooleanPref(PREF_MINIMIZE_TO_TRAY_KEY, false),
+				unknownDeviceAlerts: readBooleanPref(PREF_UNKNOWN_DEVICE_ALERTS_KEY, false),
+				wanAlertsEnabled: readBooleanPref(PREF_WAN_ALERTS_KEY, false),
+				autoCheckUpdates: readBooleanPref(PREF_AUTO_CHECK_UPDATES_KEY, false),
+				telemetryHistory: createTelemetryHistory(),
+				isRefreshing: false,
+				isRefreshingPortForwarding: false,
+				wifiAdvancedLoading: false,
+				isScanningNearby: false,
+				isRunningDiagnostic: false,
+				isCheckingUpdates: false,
+				wanAlert: null,
+				recentUnknownDevices: [],
+				savedProfile: null,
+				savedProfileLoaded: false,
+				savedProfiles: { activeProfileId: null, profiles: [] },
+				savedProfilesLoaded: false,
+			});
 		},
 
 		clearError: () => {

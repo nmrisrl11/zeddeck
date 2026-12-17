@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
 	DashboardState,
 	NetworkTelemetry,
+	PortForwardingRule,
 	RouterInfo,
 	SavedProfile,
 	WifiAdvancedSettings,
@@ -24,6 +25,9 @@ const mockApi = vi.hoisted(() => ({
 	setWlanMacFilterPolicy: vi.fn(),
 	saveWlanMacFilterRule: vi.fn(),
 	deleteWlanMacFilterRule: vi.fn(),
+	getPortForwardingRules: vi.fn(),
+	savePortForwardingRule: vi.fn(),
+	deletePortForwardingRule: vi.fn(),
 	updateWifiNetwork: vi.fn(),
 	getWifiAdvancedSettings: vi.fn(),
 	setWifiRadioEnabled: vi.fn(),
@@ -58,6 +62,10 @@ vi.mock("@/lib/tauri-api", async (importOriginal) => {
 	};
 });
 
+import { readKnownMacs, writeKnownMacs } from "@/hooks/use-unknown-device-alerts";
+import { writeDeviceEvents } from "@/lib/device-events";
+import { setDeviceLabel } from "@/lib/device-labels";
+import { clearDemoStorage, setStorageScope } from "@/lib/storage-scope";
 import { RouterApiError } from "@/lib/tauri-api";
 import {
 	PREF_AUTO_CHECK_UPDATES_KEY,
@@ -215,6 +223,8 @@ function setupHealthyConnectMocks(): void {
 }
 
 beforeEach(async () => {
+	clearDemoStorage();
+	setStorageScope("live");
 	mockApi.disconnectRouter.mockResolvedValue(undefined);
 	await useRouterStore.getState().disconnect();
 	vi.clearAllMocks();
@@ -629,5 +639,211 @@ describe("useRouterStore", () => {
 		mockApi.installAppUpdate.mockResolvedValueOnce(undefined);
 		expect(await useRouterStore.getState().installAppUpdate()).toBeNull();
 		expect(mockApi.installAppUpdate).toHaveBeenCalledTimes(1);
+	});
+
+	it("loads, mutates, handles unsupportedPrivilege cleanly, and guards stale port forwarding requests", async () => {
+		setupHealthyConnectMocks();
+		await useRouterStore.getState().connect({
+			gateway: "https://192.168.1.1",
+			username: "adminpldt",
+			password: "SuperSecretPassword123!",
+			save: false,
+		});
+
+		const sampleRule: PortForwardingRule = {
+			id: "IGD.FWPM1",
+			name: "Home Server",
+			enabled: true,
+			protocol: "both",
+			internalClient: "192.168.1.50",
+			externalPortStart: 8443,
+			externalPortEnd: 8443,
+			internalPortStart: 443,
+			internalPortEnd: 443,
+			remoteHostStart: "0.0.0.0",
+			remoteHostEnd: "0.0.0.0",
+			allInterface: true,
+			interfaceId: null,
+		};
+
+		// Initial load transitions idle -> loading -> ready
+		const deferredRules = createDeferred<PortForwardingRule[]>();
+		mockApi.getPortForwardingRules.mockReturnValueOnce(deferredRules.promise);
+		const loadPromise = useRouterStore.getState().refreshPortForwardingRules();
+		expect(useRouterStore.getState().portForwardingStatus).toBe("loading");
+		expect(useRouterStore.getState().isRefreshingPortForwarding).toBe(true);
+
+		deferredRules.resolve([sampleRule]);
+		expect(await loadPromise).toBeNull();
+		expect(useRouterStore.getState().portForwardingStatus).toBe("ready");
+		expect(useRouterStore.getState().isRefreshingPortForwarding).toBe(false);
+		expect(useRouterStore.getState().portForwardingRules).toEqual([sampleRule]);
+
+		// Save + delete trigger refresh cleanly
+		mockApi.savePortForwardingRule.mockResolvedValueOnce(undefined);
+		mockApi.getPortForwardingRules.mockResolvedValueOnce([{ ...sampleRule, enabled: false }]);
+		const saveErr = await useRouterStore.getState().savePortForwardingRule({
+			id: sampleRule.id,
+			name: sampleRule.name,
+			enabled: false,
+			protocol: sampleRule.protocol,
+			internalClient: sampleRule.internalClient,
+			externalPortStart: sampleRule.externalPortStart,
+			externalPortEnd: sampleRule.externalPortEnd,
+			internalPortStart: sampleRule.internalPortStart,
+			internalPortEnd: sampleRule.internalPortEnd,
+			remoteHostStart: "0.0.0.0",
+			remoteHostEnd: "0.0.0.0",
+		});
+		expect(saveErr).toBeNull();
+		expect(useRouterStore.getState().portForwardingRules[0]?.enabled).toBe(false);
+
+		mockApi.deletePortForwardingRule.mockResolvedValueOnce(undefined);
+		mockApi.getPortForwardingRules.mockResolvedValueOnce([]);
+		expect(await useRouterStore.getState().deletePortForwardingRule(sampleRule.id)).toBeNull();
+		expect(useRouterStore.getState().portForwardingRules).toEqual([]);
+
+		// Standard `admin` unsupportedPrivilege transitions cleanly to "unsupported" with no error crash
+		mockApi.getPortForwardingRules.mockRejectedValueOnce(
+			new RouterApiError("unsupportedPrivilege", "Requires adminpldt superadmin session."),
+		);
+		expect(await useRouterStore.getState().refreshPortForwardingRules()).toBeNull();
+		expect(useRouterStore.getState().portForwardingStatus).toBe("unsupported");
+		expect(useRouterStore.getState().portForwardingError).toBeNull();
+		expect(useRouterStore.getState().portForwardingRules).toEqual([]);
+
+		// Stale async response after disconnect is ignored and session resets to idle
+		const staleRequest = createDeferred<PortForwardingRule[]>();
+		mockApi.getPortForwardingRules.mockReturnValueOnce(staleRequest.promise);
+		const stalePromise = useRouterStore.getState().refreshPortForwardingRules();
+
+		await useRouterStore.getState().disconnect();
+		expect(useRouterStore.getState().portForwardingStatus).toBe("idle");
+		expect(useRouterStore.getState().portForwardingRules).toEqual([]);
+		expect(useRouterStore.getState().portForwardingError).toBeNull();
+
+		staleRequest.resolve([sampleRule]);
+		await stalePromise;
+		expect(useRouterStore.getState().portForwardingStatus).toBe("idle");
+		expect(useRouterStore.getState().portForwardingRules).toEqual([]);
+	});
+
+	it("preserves live activity, nicknames, known MACs, and preferences untouched across a demo session lifecycle", async () => {
+		setupHealthyConnectMocks();
+
+		// 1. Live session writes real activity, preferences, nickname, and known MAC
+		const liveEvent = {
+			id: "live-evt-1",
+			type: "joined" as const,
+			timestamp: 1_700_000_001_000,
+			macAddress: "AA:BB:CC:DD:EE:01",
+			hostname: "work-laptop",
+			ipAddress: "192.168.1.10",
+			interface: "wifi_5g" as const,
+		};
+		writeDeviceEvents([liveEvent]);
+		setDeviceLabel("AA:BB:CC:DD:EE:01", "Real Work Laptop");
+		writeKnownMacs(["AA:BB:CC:DD:EE:01"]);
+		useRouterStore.getState().setPollingIntervalMs(30_000);
+		await useRouterStore.getState().setUnknownDeviceAlerts(true);
+		useRouterStore.getState().rehydrateScopedState();
+
+		await useRouterStore.getState().connect({
+			gateway: "https://192.168.1.1",
+			username: "admin",
+			password: "LivePassword123!",
+			save: false,
+		});
+		expect(useRouterStore.getState().deviceEvents).toEqual([liveEvent]);
+		await useRouterStore.getState().disconnect();
+
+		// 2. Enter Demo Session: switch to demo scope and mutate all stores/persisted domains
+		clearDemoStorage();
+		setStorageScope("demo");
+		useRouterStore.getState().rehydrateScopedState();
+		expect(useRouterStore.getState().deviceEvents).toEqual([]);
+		expect(useRouterStore.getState().pollingIntervalMs).toBe(15_000);
+		expect(useRouterStore.getState().unknownDeviceAlerts).toBe(false);
+
+		const demoEvents = [
+			{
+				id: "demo-evt-1",
+				type: "joined" as const,
+				timestamp: 1_700_000_010_000,
+				macAddress: "02:DE:00:00:00:01",
+				hostname: "demo-phone",
+				ipAddress: "192.168.1.201",
+				interface: "wifi_5g" as const,
+			},
+			{
+				id: "demo-evt-2",
+				type: "left" as const,
+				timestamp: 1_700_000_020_000,
+				macAddress: "02:DE:00:00:00:02",
+				hostname: "demo-tv",
+				ipAddress: "192.168.1.202",
+				interface: "wifi_24g" as const,
+			},
+			{
+				id: "demo-evt-3",
+				type: "ip_changed" as const,
+				timestamp: 1_700_000_030_000,
+				macAddress: "02:DE:00:00:00:03",
+				hostname: "demo-nas",
+				ipAddress: "192.168.1.205",
+				previousIp: "192.168.1.203",
+				interface: "lan" as const,
+			},
+		];
+		writeDeviceEvents(demoEvents);
+		useRouterStore.getState().rehydrateScopedState();
+		expect(useRouterStore.getState().deviceEvents).toHaveLength(3);
+
+		useRouterStore.getState().setPollingIntervalMs(60_000);
+		setDeviceLabel("02:DE:00:00:00:01", "Demo Phone");
+		writeKnownMacs(["02:DE:00:00:00:01"]);
+		useRouterStore.getState().recordUnknownDevices(sampleDashboard.devices);
+
+		// Simulate an in-flight slow demo refresh when exiting Demo Session
+		useRouterStore.setState({ connection: { status: "connected", info: sampleInfo } });
+		const delayedDemoRefresh = createDeferred<DashboardState>();
+		mockApi.fetchDashboardState.mockReturnValueOnce(delayedDemoRefresh.promise);
+		const inFlightDemoRefresh = useRouterStore.getState().refreshDashboard({ force: true });
+
+		// 3. Exit Demo Session back to Live while delayed refresh is still in flight
+		clearDemoStorage();
+		setStorageScope("live");
+		useRouterStore.setState({ connection: { status: "idle" }, dashboard: null });
+		useRouterStore.getState().rehydrateScopedState();
+
+		// Late demo refresh resolving after scope switch must NOT resurrect demo session or pollute live storage
+		delayedDemoRefresh.resolve({
+			...sampleDashboard,
+			devices: [
+				{
+					...sampleDashboard.devices[0],
+					id: "demo-ghost",
+					hostname: "ghost-demo-device",
+					macAddress: "02:DE:00:00:00:99",
+				},
+			],
+		});
+		await inFlightDemoRefresh;
+
+		// 4. Verify live session sees ONLY original live data and ZERO demo leakage
+		const restored = useRouterStore.getState();
+		expect(restored.connection.status).toBe("idle");
+		expect(restored.dashboard).toBeNull();
+		expect(restored.isRefreshing).toBe(false);
+		expect(restored.deviceEvents).toEqual([liveEvent]);
+		expect(restored.pollingIntervalMs).toBe(30_000);
+		expect(restored.unknownDeviceAlerts).toBe(true);
+		expect(restored.recentUnknownDevices).toEqual([]);
+		expect(restored.wanAlert).toBeNull();
+		expect(restored.telemetryHistory.cpuHistory).toEqual([]);
+		expect(restored.savedProfilesLoaded).toBe(false);
+		expect(Array.from(readKnownMacs())).toEqual(["AA:BB:CC:DD:EE:01"]);
+		expect(window.localStorage.getItem("zeddeck.deviceEvents.v1")).not.toContain("demo-evt");
+		expect(window.localStorage.getItem("zeddeck.deviceLabels.v1")).not.toContain("Demo Phone");
 	});
 });

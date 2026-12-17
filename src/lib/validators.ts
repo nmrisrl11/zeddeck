@@ -4,6 +4,8 @@ import type {
 	BandSteeringConfig,
 	DiagnosticKind,
 	ParentalControlPayload,
+	PortForwardingPayload,
+	PortForwardingProtocol,
 	WifiRadioSchedule,
 	WifiUpdatePayload,
 	WlanMacFilterRulePayload,
@@ -31,11 +33,14 @@ export const MAX_USERNAME_LENGTH = 64;
 export const MAX_LOGIN_PASSWORD_LENGTH = 128;
 export const MAX_SSID_BYTES = 32;
 export const MAX_RULE_NAME_BYTES = 32;
+export const MAX_PORT_FORWARDING_NAME_BYTES = 64;
+export const MIN_PORT_NUMBER = 1;
+export const MAX_PORT_NUMBER = 65_535;
 export const MIN_WPA_PASSPHRASE_LENGTH = 8;
 export const MAX_WPA_PASSPHRASE_LENGTH = 63;
-export const MIN_ADMIN_PASSWORD_LENGTH = 8;
+const MIN_ADMIN_PASSWORD_LENGTH = 8;
 export const MAX_ADMIN_PASSWORD_LENGTH = 63;
-export const ADMIN_PASSWORD_LONG_THRESHOLD = 15;
+const ADMIN_PASSWORD_LONG_THRESHOLD = 15;
 export const MAX_MAC_HEX_LENGTH = 12;
 export const MAX_MAC_FORMATTED_LENGTH = 17;
 export const MAX_DEVICE_NICKNAME_LENGTH = 32;
@@ -45,9 +50,9 @@ export const MAX_WIFI_MAX_CLIENTS = 64;
 export const MIN_BAND_STEERING_RSSI = -95;
 export const MAX_BAND_STEERING_RSSI = -30;
 export const MAX_DIAGNOSTIC_TARGET_LENGTH = 253;
-export const MAX_PING_COUNT = 4;
-export const MAX_TRACEROUTE_HOPS = 15;
-export const MAX_GATEWAY_PROBES = 4;
+const MAX_PING_COUNT = 4;
+const MAX_TRACEROUTE_HOPS = 15;
+const MAX_GATEWAY_PROBES = 4;
 
 const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const BARE_IPV4_PORT_PATTERN = /^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?::(\d{1,5}))?$/;
@@ -80,13 +85,16 @@ function parseIpv4Octets(hostname: string): readonly [number, number, number, nu
 	return [a, b, c, d];
 }
 
+function isRfc1918Ipv4(a: number, b: number): boolean {
+	return (a === 192 && b === 168) || a === 10 || (a === 172 && b >= 16 && b <= 31);
+}
+
 function isAllowedLanIpv4(a: number, b: number, c: number, d: number): boolean {
-	return (
-		(a === 192 && b === 168) ||
-		a === 10 ||
-		(a === 172 && b >= 16 && b <= 31) ||
-		(a === 127 && b === 0 && c === 0 && d === 1)
-	);
+	return isRfc1918Ipv4(a, b) || (a === 127 && b === 0 && c === 0 && d === 1);
+}
+
+function ipv4ToUint32(octets: readonly [number, number, number, number]): number {
+	return ((octets[0] << 24) >>> 0) + (octets[1] << 16) + (octets[2] << 8) + octets[3];
 }
 
 function isAsciiDigit(byte: number): boolean {
@@ -761,6 +769,279 @@ export function validateWlanMacFilterRule(
 			name: nameResult.value,
 			ssidId,
 			macAddress: macResult.value,
+		},
+	};
+}
+
+const VALID_PORT_FORWARDING_PROTOCOLS: ReadonlySet<PortForwardingProtocol> = new Set([
+	"tcp",
+	"udp",
+	"both",
+]);
+
+/**
+ * Validates a port forwarding rule name (`1–64` UTF-8 bytes after trimming, no control characters).
+ */
+export function validatePortForwardingName(input: string): ValidationResult<string> {
+	const trimmed = input.trim();
+	if (trimmed.length === 0) {
+		return { valid: false, error: "Rule name cannot be empty." };
+	}
+
+	if (CONTROL_CHAR_PATTERN.test(trimmed)) {
+		return {
+			valid: false,
+			error: "Rule name cannot contain control characters.",
+		};
+	}
+
+	if (getUtf8ByteLength(trimmed) > MAX_PORT_FORWARDING_NAME_BYTES) {
+		return {
+			valid: false,
+			error: `Rule name must be ${MAX_PORT_FORWARDING_NAME_BYTES} bytes or fewer.`,
+		};
+	}
+
+	return { valid: true, value: trimmed };
+}
+
+/**
+ * Validates a port forwarding LAN client IPv4 address.
+ *
+ * Strictly requires an RFC1918 private LAN host address (`192.168.x.x`, `10.x.x.x`,
+ * `172.16–31.x.x`) and rejects loopback (`127.x.x.x`), unspecified (`0.0.0.0`),
+ * public IPs, and network/broadcast addresses.
+ */
+export function validatePortForwardingLanIp(input: string): ValidationResult<string> {
+	const trimmed = input.trim();
+	if (trimmed.length === 0) {
+		return { valid: false, error: "LAN client IP address is required." };
+	}
+
+	const octets = parseIpv4Octets(trimmed);
+	if (!octets) {
+		return {
+			valid: false,
+			error: "Enter a valid private LAN IPv4 address (e.g. 192.168.1.50).",
+		};
+	}
+
+	const [a, b, c, d] = octets;
+	if (a === 0 && b === 0 && c === 0 && d === 0) {
+		return {
+			valid: false,
+			error: "LAN client IP cannot be 0.0.0.0.",
+		};
+	}
+
+	if (a === 127) {
+		return {
+			valid: false,
+			error: "Loopback addresses (127.x.x.x) cannot be used as a LAN client IP.",
+		};
+	}
+
+	if (a === 255 && b === 255 && c === 255 && d === 255) {
+		return {
+			valid: false,
+			error: "Broadcast IP addresses cannot be used as a LAN client IP.",
+		};
+	}
+
+	if (!isRfc1918Ipv4(a, b)) {
+		return {
+			valid: false,
+			error:
+				"LAN client IP must be a private RFC1918 IPv4 address (192.168.x.x, 10.x.x.x, or 172.16–31.x.x).",
+		};
+	}
+
+	if (d === 0 || d === 255) {
+		return {
+			valid: false,
+			error: "Network and broadcast IP addresses (.0 or .255) cannot be used as a LAN client IP.",
+		};
+	}
+
+	return { valid: true, value: `${a}.${b}.${c}.${d}` };
+}
+
+/**
+ * Validates a TCP/UDP port number (`1–65535`).
+ */
+function validatePortNumber(port: number, label = "Port"): ValidationResult<number> {
+	if (!Number.isInteger(port) || port < MIN_PORT_NUMBER || port > MAX_PORT_NUMBER) {
+		return {
+			valid: false,
+			error: `${label} must be a whole number between ${MIN_PORT_NUMBER} and ${MAX_PORT_NUMBER}.`,
+		};
+	}
+	return { valid: true, value: port };
+}
+
+/**
+ * Validates a start/end TCP/UDP port range (`1–65535` with `start <= end`).
+ */
+export function validatePortRange(
+	start: number,
+	end: number,
+	label = "Port",
+): ValidationResult<{ start: number; end: number }> {
+	const startCheck = validatePortNumber(start, `${label} start`);
+	if (!startCheck.valid) {
+		return startCheck;
+	}
+
+	const endCheck = validatePortNumber(end, `${label} end`);
+	if (!endCheck.valid) {
+		return endCheck;
+	}
+
+	if (startCheck.value > endCheck.value) {
+		return {
+			valid: false,
+			error: `${label} end port must be greater than or equal to start port.`,
+		};
+	}
+
+	return { valid: true, value: { start: startCheck.value, end: endCheck.value } };
+}
+
+/**
+ * Validates optional remote host IPv4 bounds. Empty/omitted values normalize to `"0.0.0.0"` (any).
+ */
+export function validateRemoteHostBounds(
+	start?: string | null,
+	end?: string | null,
+): ValidationResult<{ start: string; end: string }> {
+	const startTrimmed = (start ?? "").trim();
+	const endTrimmed = (end ?? "").trim();
+
+	if (startTrimmed.length === 0 && endTrimmed.length === 0) {
+		return { valid: true, value: { start: "0.0.0.0", end: "0.0.0.0" } };
+	}
+
+	const resolvedStart = startTrimmed.length > 0 ? startTrimmed : "0.0.0.0";
+	const resolvedEnd = endTrimmed.length > 0 ? endTrimmed : resolvedStart;
+
+	const startOctets = parseIpv4Octets(resolvedStart);
+	if (!startOctets) {
+		return {
+			valid: false,
+			error: "Remote host start must be a valid IPv4 address (or 0.0.0.0 for any).",
+		};
+	}
+
+	const endOctets = parseIpv4Octets(resolvedEnd);
+	if (!endOctets) {
+		return {
+			valid: false,
+			error: "Remote host end must be a valid IPv4 address (or 0.0.0.0 for any).",
+		};
+	}
+
+	const canonicalStart = `${startOctets[0]}.${startOctets[1]}.${startOctets[2]}.${startOctets[3]}`;
+	const canonicalEnd = `${endOctets[0]}.${endOctets[1]}.${endOctets[2]}.${endOctets[3]}`;
+
+	const startIsAny = canonicalStart === "0.0.0.0";
+	const endIsAny = canonicalEnd === "0.0.0.0";
+	if (startIsAny !== endIsAny) {
+		return {
+			valid: false,
+			error: "Specify both remote host start and end IPs, or use 0.0.0.0 for both to allow any.",
+		};
+	}
+
+	if (ipv4ToUint32(startOctets) > ipv4ToUint32(endOctets)) {
+		return {
+			valid: false,
+			error: "Remote host end IP must be greater than or equal to start IP.",
+		};
+	}
+
+	return {
+		valid: true,
+		value: {
+			start: canonicalStart,
+			end: canonicalEnd,
+		},
+	};
+}
+
+/**
+ * Validates and normalizes a `PortForwardingPayload` before sending to the router.
+ *
+ * Mirrors `src-tauri/src/security.rs::validate_port_forwarding_payload`.
+ */
+export function validatePortForwardingPayload(
+	payload: PortForwardingPayload,
+): ValidationResult<PortForwardingPayload> {
+	let id: string | null = null;
+	if (payload.id !== null) {
+		const trimmedId = payload.id.trim();
+		if (trimmedId.length === 0 || trimmedId === "-1" || CONTROL_CHAR_PATTERN.test(trimmedId)) {
+			return {
+				valid: false,
+				error: "Port forwarding rule identifier is invalid.",
+			};
+		}
+		id = trimmedId;
+	}
+
+	const nameResult = validatePortForwardingName(payload.name);
+	if (!nameResult.valid) {
+		return nameResult;
+	}
+
+	if (!VALID_PORT_FORWARDING_PROTOCOLS.has(payload.protocol)) {
+		return {
+			valid: false,
+			error: "Select a valid protocol (TCP, UDP, or TCP & UDP).",
+		};
+	}
+
+	const lanIpResult = validatePortForwardingLanIp(payload.internalClient);
+	if (!lanIpResult.valid) {
+		return lanIpResult;
+	}
+
+	const externalPorts = validatePortRange(
+		payload.externalPortStart,
+		payload.externalPortEnd,
+		"External",
+	);
+	if (!externalPorts.valid) {
+		return externalPorts;
+	}
+
+	const internalPorts = validatePortRange(
+		payload.internalPortStart,
+		payload.internalPortEnd,
+		"Internal",
+	);
+	if (!internalPorts.valid) {
+		return internalPorts;
+	}
+
+	const remoteBounds = validateRemoteHostBounds(payload.remoteHostStart, payload.remoteHostEnd);
+	if (!remoteBounds.valid) {
+		return remoteBounds;
+	}
+
+	return {
+		valid: true,
+		value: {
+			id,
+			name: nameResult.value,
+			enabled: payload.enabled,
+			protocol: payload.protocol,
+			internalClient: lanIpResult.value,
+			externalPortStart: externalPorts.value.start,
+			externalPortEnd: externalPorts.value.end,
+			internalPortStart: internalPorts.value.start,
+			internalPortEnd: internalPorts.value.end,
+			remoteHostStart: remoteBounds.value.start,
+			remoteHostEnd: remoteBounds.value.end,
 		},
 	};
 }

@@ -22,7 +22,12 @@ import {
 	validateMaxClients,
 	validateParentalControlPayload,
 	validateParentalSchedule,
+	validatePortForwardingLanIp,
+	validatePortForwardingName,
+	validatePortForwardingPayload,
+	validatePortRange,
 	validateProfileName,
+	validateRemoteHostBounds,
 	validateRssiLimit,
 	validateRuleName,
 	validateSsid,
@@ -782,5 +787,155 @@ describe("Group 1 validators (profile name, Wi-Fi schedule, maxClients, RSSI, di
 		expect(validateDiagnosticCount("traceroute", 16).valid).toBe(false);
 		expect(validateDiagnosticCount("gatewayLatency", 4)).toEqual({ valid: true, value: 4 });
 		expect(validateDiagnosticCount("gatewayLatency", 0).valid).toBe(false);
+	});
+});
+
+describe("validatePortForwardingPayload & port forwarding validators", () => {
+	it("validates rule names up to 64 UTF-8 bytes without control characters", () => {
+		expect(validatePortForwardingName("  Minecraft Server  ")).toEqual({
+			valid: true,
+			value: "Minecraft Server",
+		});
+		expect(validatePortForwardingName("a".repeat(64)).valid).toBe(true);
+		expect(validatePortForwardingName("a".repeat(65)).valid).toBe(false);
+		expect(validatePortForwardingName("🔥".repeat(16)).valid).toBe(true);
+		expect(validatePortForwardingName("🔥".repeat(17)).valid).toBe(false);
+		expect(validatePortForwardingName("   ").valid).toBe(false);
+		expect(validatePortForwardingName("Bad\nName").valid).toBe(false);
+	});
+
+	it("accepts RFC1918 LAN host IPs and rejects loopback, 0.0.0.0, broadcast, and public IPs", () => {
+		expect(validatePortForwardingLanIp(" 192.168.1.50 ")).toEqual({
+			valid: true,
+			value: "192.168.1.50",
+		});
+		expect(validatePortForwardingLanIp("10.0.0.12")).toEqual({
+			valid: true,
+			value: "10.0.0.12",
+		});
+		expect(validatePortForwardingLanIp("172.16.4.20")).toEqual({
+			valid: true,
+			value: "172.16.4.20",
+		});
+		expect(validatePortForwardingLanIp("172.31.10.254")).toEqual({
+			valid: true,
+			value: "172.31.10.254",
+		});
+
+		const rejectedIps = [
+			"",
+			"   ",
+			"0.0.0.0",
+			"127.0.0.1",
+			"127.0.1.1",
+			"255.255.255.255",
+			"192.168.1.0",
+			"192.168.1.255",
+			"10.0.0.0",
+			"10.255.255.255",
+			"172.16.0.0",
+			"172.31.255.255",
+			"172.15.0.1",
+			"172.32.0.1",
+			"100.64.0.10",
+			"8.8.8.8",
+			"192.168.1.256",
+			"server.local",
+			"::1",
+		];
+		for (const ip of rejectedIps) {
+			expect(validatePortForwardingLanIp(ip).valid, `expected ${ip} to fail`).toBe(false);
+		}
+	});
+
+	it("validates port ranges (1–65535 with start <= end) and remote host IPv4 bounds", () => {
+		expect(validatePortRange(1, 65535)).toEqual({ valid: true, value: { start: 1, end: 65535 } });
+		expect(validatePortRange(55555, 55555)).toEqual({
+			valid: true,
+			value: { start: 55555, end: 55555 },
+		});
+		expect(validatePortRange(0, 80).valid).toBe(false);
+		expect(validatePortRange(80, 65536).valid).toBe(false);
+		expect(validatePortRange(8080, 8000).valid).toBe(false);
+		expect(validatePortRange(80.5, 80).valid).toBe(false);
+
+		expect(validateRemoteHostBounds(undefined, undefined)).toEqual({
+			valid: true,
+			value: { start: "0.0.0.0", end: "0.0.0.0" },
+		});
+		expect(validateRemoteHostBounds("", null)).toEqual({
+			valid: true,
+			value: { start: "0.0.0.0", end: "0.0.0.0" },
+		});
+		expect(validateRemoteHostBounds("203.0.113.10", "")).toEqual({
+			valid: true,
+			value: { start: "203.0.113.10", end: "203.0.113.10" },
+		});
+		expect(validateRemoteHostBounds("203.0.113.10", "203.0.113.20")).toEqual({
+			valid: true,
+			value: { start: "203.0.113.10", end: "203.0.113.20" },
+		});
+		expect(validateRemoteHostBounds("203.0.113.20", "203.0.113.10").valid).toBe(false);
+		expect(validateRemoteHostBounds("0.0.0.0", "203.0.113.10").valid).toBe(false);
+		expect(validateRemoteHostBounds("203.0.113.10", "0.0.0.0").valid).toBe(false);
+		expect(validateRemoteHostBounds("not-an-ip", "203.0.113.10").valid).toBe(false);
+	});
+
+	it("validates and normalizes full PortForwardingPayload objects", () => {
+		const validRes = validatePortForwardingPayload({
+			id: "  IGD.FWPM1  ",
+			name: "  WireGuard VPN  ",
+			enabled: true,
+			protocol: "udp",
+			internalClient: " 192.168.1.50 ",
+			externalPortStart: 51820,
+			externalPortEnd: 51820,
+			internalPortStart: 51820,
+			internalPortEnd: 51820,
+		});
+		expect(validRes).toEqual({
+			valid: true,
+			value: {
+				id: "IGD.FWPM1",
+				name: "WireGuard VPN",
+				enabled: true,
+				protocol: "udp",
+				internalClient: "192.168.1.50",
+				externalPortStart: 51820,
+				externalPortEnd: 51820,
+				internalPortStart: 51820,
+				internalPortEnd: 51820,
+				remoteHostStart: "0.0.0.0",
+				remoteHostEnd: "0.0.0.0",
+			},
+		});
+
+		expect(
+			validatePortForwardingPayload({
+				id: "-1",
+				name: "Invalid ID",
+				enabled: true,
+				protocol: "tcp",
+				internalClient: "192.168.1.50",
+				externalPortStart: 80,
+				externalPortEnd: 80,
+				internalPortStart: 80,
+				internalPortEnd: 80,
+			}).valid,
+		).toBe(false);
+
+		expect(
+			validatePortForwardingPayload({
+				id: null,
+				name: "Bad Ports",
+				enabled: true,
+				protocol: "both",
+				internalClient: "192.168.1.50",
+				externalPortStart: 9000,
+				externalPortEnd: 8000,
+				internalPortStart: 80,
+				internalPortEnd: 80,
+			}).valid,
+		).toBe(false);
 	});
 });

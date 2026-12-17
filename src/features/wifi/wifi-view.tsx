@@ -1,9 +1,9 @@
 import { RadarIcon, SlidersHorizontalIcon, WifiIcon } from "lucide-react";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { WifiAdvancedControls } from "@/features/wifi/wifi-advanced-controls";
-import { WifiNetworksTab } from "@/features/wifi/wifi-networks-tab";
-import { WifiScannerPanel } from "@/features/wifi/wifi-scanner-panel";
+import { WifiAdvancedControls } from "@/features/wifi/advanced/wifi-advanced-controls";
+import { WifiNetworksTab } from "@/features/wifi/networks/wifi-networks-tab";
+import { WifiScannerPanel } from "@/features/wifi/scanner/wifi-scanner-panel";
 
 export function WifiView() {
 	return (

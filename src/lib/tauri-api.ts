@@ -14,6 +14,8 @@ import {
 	type NotificationStatus,
 	type ParentalControlPayload,
 	type ParentalControlRule,
+	type PortForwardingPayload,
+	type PortForwardingRule,
 	type ProjectLinkTarget,
 	type RouterErrorCode,
 	type RouterErrorPayload,
@@ -189,6 +191,18 @@ export function saveWlanMacFilterRule(payload: WlanMacFilterRulePayload): Promis
 
 export function deleteWlanMacFilterRule(id: string): Promise<void> {
 	return invokeRouter<void>("delete_wlan_mac_filter_rule", { id });
+}
+
+export function getPortForwardingRules(): Promise<PortForwardingRule[]> {
+	return invokeRouter<PortForwardingRule[]>("get_port_forwarding_rules");
+}
+
+export function savePortForwardingRule(payload: PortForwardingPayload): Promise<void> {
+	return invokeRouter<void>("save_port_forwarding_rule", { payload });
+}
+
+export function deletePortForwardingRule(id: string): Promise<void> {
+	return invokeRouter<void>("delete_port_forwarding_rule", { id });
 }
 
 export function updateWifiNetwork(payload: WifiUpdatePayload): Promise<void> {

@@ -1,14 +1,14 @@
 import { ActivityIcon, ArchiveIcon, SlidersHorizontalIcon } from "lucide-react";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AdminPasswordCard } from "@/features/system/admin-password-card";
-import { AppUpdatesCard } from "@/features/system/app-updates-card";
-import { DesktopPreferencesCard } from "@/features/system/desktop-preferences-card";
-import { DiagnosticsCard } from "@/features/system/diagnostics-card";
-import { LocalBackupCard } from "@/features/system/local-backup-card";
-import { PowerActionsCard } from "@/features/system/power-actions-card";
-import { RouterHardwareCard } from "@/features/system/router-hardware-card";
-import { SessionCredentialsCard } from "@/features/system/session-credentials-card";
+import { AdminPasswordCard } from "@/features/system/general/admin-password-card";
+import { AppUpdatesCard } from "@/features/system/updates-backup/app-updates-card";
+import { DesktopPreferencesCard } from "@/features/system/general/desktop-preferences-card";
+import { DiagnosticsCard } from "@/features/system/diagnostics/diagnostics-card";
+import { LocalBackupCard } from "@/features/system/updates-backup/local-backup-card";
+import { PowerActionsCard } from "@/features/system/general/power-actions-card";
+import { RouterHardwareCard } from "@/features/system/general/router-hardware-card";
+import { SessionCredentialsCard } from "@/features/system/general/session-credentials-card";
 import { formatGatewayHost } from "@/lib/formatters";
 import { useRouterStore } from "@/stores/router-store";
 

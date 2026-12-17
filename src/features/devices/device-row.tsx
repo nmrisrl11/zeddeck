@@ -14,12 +14,12 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CopyableAddress } from "@/features/devices/copyable-address";
 import { DeviceNicknameEditor } from "@/features/devices/device-nickname-editor";
-import { areParentalRulesEqual } from "@/features/parental/parental-schedule";
 import {
+	areParentalRulesEqual,
 	areWlanRulesEqual,
 	formatDeviceBlockTooltip,
 	isDeviceBlockedByAny,
-} from "@/features/parental/wlan-mac-helpers";
+} from "@/features/parental";
 import { formatSignalStrength, getDeviceInterfaceMeta } from "@/lib/device-display";
 import { cn } from "@/lib/utils";
 import type { ConnectedDevice, ParentalControlRule, WlanMacFilterRule } from "@/types/router";

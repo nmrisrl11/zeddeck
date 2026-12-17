@@ -4,13 +4,16 @@ import { AlertCircleIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DeviceActivityPanel } from "@/features/devices/device-activity-panel";
-import { DeviceDetailsDialog } from "@/features/devices/device-details-dialog";
-import { downloadLocalTextFile, formatLocalDateStamp } from "@/features/devices/device-metrics";
+import { DeviceActivityPanel } from "@/features/devices/activity/device-activity-panel";
+import { DeviceDetailsDialog } from "@/features/devices/details/device-details-dialog";
+import {
+	downloadLocalTextFile,
+	formatLocalDateStamp,
+} from "@/features/devices/details/device-metrics";
 import { DeviceRow } from "@/features/devices/device-row";
 import { DevicesEmptyState } from "@/features/devices/devices-empty-state";
 import { type DeviceBandCounts, DevicesToolbar } from "@/features/devices/devices-toolbar";
-import { useQuickWakeOnLan } from "@/features/devices/use-quick-wake-on-lan";
+import { useQuickWakeOnLan } from "@/features/devices/details/use-quick-wake-on-lan";
 import {
 	buildActiveWlanBanRulesByMac,
 	buildAllWlanRulesByMac,

@@ -8,7 +8,7 @@ import {
 	formatDevicePackets,
 	formatLinkRateMbps,
 	formatLocalDateStamp,
-} from "@/features/devices/device-metrics";
+} from "@/features/devices/details/device-metrics";
 import type { ConnectedDevice } from "@/types/router";
 
 const SAMPLE_WIFI_DEVICE: ConnectedDevice = {

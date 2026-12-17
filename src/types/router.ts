@@ -157,6 +157,47 @@ export interface WlanMacFilterRulePayload {
 }
 
 /**
+ * Transport protocol matched by a router NAT port forwarding rule.
+ */
+export type PortForwardingProtocol = "tcp" | "udp" | "both";
+
+/**
+ * Normalized router NAT port forwarding rule.
+ */
+export interface PortForwardingRule {
+	id: string;
+	name: string;
+	enabled: boolean;
+	protocol: PortForwardingProtocol;
+	internalClient: string;
+	externalPortStart: number;
+	externalPortEnd: number;
+	internalPortStart: number;
+	internalPortEnd: number;
+	remoteHostStart: string;
+	remoteHostEnd: string;
+	allInterface: boolean;
+	interfaceId: string | null;
+}
+
+/**
+ * Payload to create (`id: null`) or update (`id: "<instId>"`) a port forwarding rule.
+ */
+export interface PortForwardingPayload {
+	id: string | null;
+	name: string;
+	enabled: boolean;
+	protocol: PortForwardingProtocol;
+	internalClient: string;
+	externalPortStart: number;
+	externalPortEnd: number;
+	internalPortStart: number;
+	internalPortEnd: number;
+	remoteHostStart?: string | null;
+	remoteHostEnd?: string | null;
+}
+
+/**
  * Physical Wi-Fi radio power state (`2.4G` / `5G`).
  */
 export interface WifiRadioState {

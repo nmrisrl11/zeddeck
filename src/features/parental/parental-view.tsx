@@ -1,9 +1,11 @@
-import { ClockIcon, WifiIcon } from "lucide-react";
+import { useEffect } from "react";
+import { ArrowLeftRightIcon, ClockIcon, WifiIcon } from "lucide-react";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ParentalLoadingCard } from "@/features/parental/parental-dialog-parts";
-import { ScheduledBlockingPanel } from "@/features/parental/scheduled-blocking-panel";
-import { WlanMacFilterPanel } from "@/features/parental/wlan-mac-filter-panel";
+import { ParentalLoadingCard } from "@/features/parental/scheduled-blocking/parental-dialog-parts";
+import { PortForwardingPanel } from "@/features/parental/port-forwarding/port-forwarding-panel";
+import { ScheduledBlockingPanel } from "@/features/parental/scheduled-blocking/scheduled-blocking-panel";
+import { WlanMacFilterPanel } from "@/features/parental/mac-filter/wlan-mac-filter-panel";
 import { formatCount } from "@/lib/formatters";
 import { useRouterStore } from "@/stores/router-store";
 
@@ -13,6 +15,15 @@ export function ParentalView() {
 	const scheduledRuleCount = useRouterStore(
 		(state) => state.dashboard?.parentalControls.length ?? 0,
 	);
+	const portForwardingCount = useRouterStore((state) => state.portForwardingRules.length);
+	const portForwardingStatus = useRouterStore((state) => state.portForwardingStatus);
+	const refreshPortForwardingRules = useRouterStore((state) => state.refreshPortForwardingRules);
+
+	useEffect(() => {
+		if (dashboard !== null && portForwardingStatus === "idle") {
+			void refreshPortForwardingRules();
+		}
+	}, [dashboard, portForwardingStatus, refreshPortForwardingRules]);
 
 	if (dashboard === null) {
 		return <ParentalLoadingCard />;
@@ -36,6 +47,15 @@ export function ParentalView() {
 							{formatCount(scheduledRuleCount)}
 						</span>
 					</TabsTrigger>
+					<TabsTrigger value="port-forwarding" className="rounded-lg px-3 py-1.5 text-xs">
+						<ArrowLeftRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
+						<span>Port Forwarding</span>
+						{portForwardingStatus === "ready" ? (
+							<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+								{formatCount(portForwardingCount)}
+							</span>
+						) : null}
+					</TabsTrigger>
 				</TabsList>
 
 				<TabsContent value="wlan-mac" className="mt-0">
@@ -44,6 +64,10 @@ export function ParentalView() {
 
 				<TabsContent value="scheduled" className="mt-0">
 					<ScheduledBlockingPanel />
+				</TabsContent>
+
+				<TabsContent value="port-forwarding" className="mt-0">
+					<PortForwardingPanel />
 				</TabsContent>
 			</Tabs>
 		</section>

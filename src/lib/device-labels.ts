@@ -1,5 +1,13 @@
 import { useSyncExternalStore } from "react";
 
+import {
+	getScopedStorageItem,
+	getStorageScope,
+	removeScopedStorageItem,
+	setScopedStorageItem,
+	subscribeStorageScope,
+	type StorageScope,
+} from "@/lib/storage-scope";
 import { MAX_DEVICE_NICKNAME_LENGTH, stripControlChars } from "@/lib/validators";
 
 const STORAGE_KEY = "zeddeck.deviceLabels.v1";
@@ -10,11 +18,12 @@ const EMPTY_LABELS: Record<string, string> = Object.freeze({});
 
 const listeners = new Set<() => void>();
 
+let cachedScope: StorageScope | undefined;
 let cachedRaw: string | null | undefined;
 let cachedSnapshot: Record<string, string> = EMPTY_LABELS;
 
 /**
- * Normalizes a MAC address for consistent localStorage key lookup.
+ * Normalizes a MAC address for consistent scoped storage key lookup.
  */
 export function normalizeMac(mac: string): string {
 	return mac.trim().toUpperCase();
@@ -30,10 +39,26 @@ function notifyListeners(): void {
 	}
 }
 
+/**
+ * Invalidates the in-memory label snapshot cache and notifies subscribed React trees
+ * so labels re-read cleanly from the currently active storage scope.
+ */
+export function refreshDeviceLabels(): void {
+	cachedScope = undefined;
+	cachedRaw = undefined;
+	notifyListeners();
+}
+
+subscribeStorageScope(refreshDeviceLabels);
+
 function handleStorageEvent(event: StorageEvent): void {
+	if (getStorageScope() !== "live") {
+		return;
+	}
 	if (event.key !== null && event.key !== STORAGE_KEY) {
 		return;
 	}
+	cachedScope = undefined;
 	cachedRaw = undefined;
 	notifyListeners();
 }
@@ -84,21 +109,14 @@ function parseStoredLabels(raw: string | null): Record<string, string> {
 }
 
 function getSnapshot(): Record<string, string> {
-	if (typeof window === "undefined") {
-		return EMPTY_LABELS;
-	}
+	const scope = getStorageScope();
+	const raw = getScopedStorageItem(STORAGE_KEY);
 
-	let raw: string | null;
-	try {
-		raw = window.localStorage.getItem(STORAGE_KEY);
-	} catch {
+	if (scope === cachedScope && raw === cachedRaw) {
 		return cachedSnapshot;
 	}
 
-	if (raw === cachedRaw) {
-		return cachedSnapshot;
-	}
-
+	cachedScope = scope;
 	cachedRaw = raw;
 	cachedSnapshot = parseStoredLabels(raw);
 	return cachedSnapshot;
@@ -111,23 +129,18 @@ function getServerSnapshot(): Record<string, string> {
 function writeSnapshot(next: Record<string, string>): void {
 	const entries = Object.keys(next);
 	const frozen = entries.length === 0 ? EMPTY_LABELS : Object.freeze(next);
+	const scope = getStorageScope();
 
-	if (typeof window !== "undefined") {
-		try {
-			if (entries.length === 0) {
-				window.localStorage.removeItem(STORAGE_KEY);
-				cachedRaw = null;
-			} else {
-				const serialized = JSON.stringify(frozen);
-				window.localStorage.setItem(STORAGE_KEY, serialized);
-				cachedRaw = serialized;
-			}
-		} catch {
-			// Ignore storage quota or access errors; keep in-memory cache consistent.
-			cachedRaw = entries.length === 0 ? null : JSON.stringify(frozen);
-		}
+	if (entries.length === 0) {
+		removeScopedStorageItem(STORAGE_KEY);
+		cachedRaw = null;
+	} else {
+		const serialized = JSON.stringify(frozen);
+		setScopedStorageItem(STORAGE_KEY, serialized);
+		cachedRaw = serialized;
 	}
 
+	cachedScope = scope;
 	cachedSnapshot = frozen;
 	notifyListeners();
 }
