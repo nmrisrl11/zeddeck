@@ -17,7 +17,7 @@ export interface AppProjectLink {
 export const APP_CONFIG = {
 	name: "ZedDeck",
 	slug: "zeddeck",
-	identifier: "com.zeddeck.app",
+	identifier: "com.zeddeck.desktop",
 	tagline: "Your router, without the 2008 web panel.",
 	subtitle: "Local Router Control Deck",
 	description:

@@ -11,7 +11,7 @@ use crate::models::{
 };
 
 /// OS credential service identifier for the native OS keychain (`keyring`).
-const KEYRING_SERVICE: &str = "com.zeddeck.app";
+const KEYRING_SERVICE: &str = "com.zeddeck.desktop";
 
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);

@@ -7,7 +7,7 @@ import { validateGatewayUrl, validateUsername } from "@/lib/validators";
 describe("APP_CONFIG", () => {
 	it("preserves trademark-safe brand identity and compatibility disclaimer", () => {
 		expect(APP_CONFIG.name).toBe("ZedDeck");
-		expect(APP_CONFIG.identifier).toBe("com.zeddeck.app");
+		expect(APP_CONFIG.identifier).toBe("com.zeddeck.desktop");
 		expect(APP_CONFIG.name).not.toMatch(/zte|pldt/i);
 		expect(APP_CONFIG.slug).not.toMatch(/zte|pldt/i);
 		expect(APP_CONFIG.identifier).not.toMatch(/zte|pldt/i);
