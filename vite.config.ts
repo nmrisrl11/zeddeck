@@ -14,6 +14,36 @@ export default defineConfig(() => ({
 			"@": path.resolve(import.meta.dirname, "./src"),
 		},
 	},
+	build: {
+		rolldownOptions: {
+			output: {
+				codeSplitting: {
+					groups: [
+						{
+							name: "vendor-react",
+							test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+							priority: 30,
+						},
+						{
+							name: "vendor-radix",
+							test: /[\\/]node_modules[\\/](?:radix-ui|@radix-ui|@floating-ui|aria-hidden|react-remove-scroll)[\\/]/,
+							priority: 20,
+						},
+						{
+							name: "vendor-icons",
+							test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+							priority: 20,
+						},
+						{
+							name: "vendor-qrcode",
+							test: /[\\/]node_modules[\\/]qrcode[\\/]/,
+							priority: 20,
+						},
+					],
+				},
+			},
+		},
+	},
 
 	// Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
 	//
