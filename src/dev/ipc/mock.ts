@@ -10,9 +10,11 @@ import {
 	type TauriInternalsLike,
 	type TauriInternalsWithRuntime,
 	type TauriInvokeFn,
-} from "@/dev/dev-ipc-fetch-bridge";
-import { dispatchDevIpcCommand, MUTATING_IPC_COMMANDS } from "@/dev/dev-ipc-handlers";
+} from "@/dev/ipc/fetch-bridge";
+import { dispatchDevIpcCommand, MUTATING_IPC_COMMANDS } from "@/dev/ipc/handlers";
+import type { DevPrivilegeMode } from "@/dev/ipc/network-handlers";
 
+export type { DevPrivilegeMode };
 export type MockLatencyMs = 0 | 400 | 1500;
 export type DevIpcInterceptMode = "none" | "internals" | "fetch";
 
@@ -20,6 +22,7 @@ export interface DevIpcMockSnapshot {
 	readonly active: boolean;
 	readonly mode: DevIpcInterceptMode;
 	readonly latencyMs: MockLatencyMs;
+	readonly privilegeMode: DevPrivilegeMode;
 	readonly forceNextMutationError: boolean;
 	readonly passthroughNativeNotification: boolean;
 	readonly hasRealTauri: boolean;
@@ -39,6 +42,7 @@ interface SavedOriginals {
 const listeners = new Set<() => void>();
 let savedOriginals: SavedOriginals | null = null;
 let mockCallbackSeq = 1;
+let mockSessionEpoch = 0;
 let nativeNotificationBypassCount = 0;
 const mockCallbacks = new Map<number, (response: unknown) => void>();
 
@@ -59,6 +63,7 @@ let snapshot: DevIpcMockSnapshot = {
 	active: false,
 	mode: "none",
 	latencyMs: 0,
+	privilegeMode: "adminpldt",
 	forceNextMutationError: false,
 	passthroughNativeNotification: false,
 	hasRealTauri: detectInitialRealTauri(),
@@ -90,8 +95,17 @@ async function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Prom
 		return savedOriginals.realInvoke(cmd, args);
 	}
 
+	const invokeEpoch = mockSessionEpoch;
+
 	if (snapshot.latencyMs > 0) {
 		await sleep(snapshot.latencyMs);
+	}
+
+	if (!snapshot.active || invokeEpoch !== mockSessionEpoch) {
+		throw {
+			code: "sessionExpired",
+			message: `Simulated IPC command "${cmd}" aborted because the Demo session ended.`,
+		};
 	}
 
 	if (snapshot.forceNextMutationError && MUTATING_IPC_COMMANDS.has(cmd)) {
@@ -102,7 +116,7 @@ async function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Prom
 		};
 	}
 
-	return dispatchDevIpcCommand(cmd, args);
+	return dispatchDevIpcCommand(cmd, args, snapshot.privilegeMode);
 }
 
 export function getDevIpcMockSnapshot(): DevIpcMockSnapshot {
@@ -112,6 +126,7 @@ export function getDevIpcMockSnapshot(): DevIpcMockSnapshot {
 export function installDevIpcMock(): void {
 	if (typeof window === "undefined" || snapshot.active) return;
 
+	mockSessionEpoch += 1;
 	const hadIsTauri = "isTauri" in window;
 	const hadInternals = "__TAURI_INTERNALS__" in window && window.__TAURI_INTERNALS__ !== undefined;
 	const existingInternals = window.__TAURI_INTERNALS__ as TauriInternalsWithRuntime | undefined;
@@ -167,6 +182,7 @@ export function installDevIpcMock(): void {
 export function uninstallDevIpcMock(): void {
 	if (typeof window === "undefined" || !snapshot.active) return;
 
+	mockSessionEpoch += 1;
 	if (savedOriginals) {
 		if (savedOriginals.mode === "fetch" && savedOriginals.fetchBridge) {
 			uninstallTauriFetchBridge(savedOriginals.fetchBridge);
@@ -192,6 +208,7 @@ export function uninstallDevIpcMock(): void {
 	updateSnapshot({
 		active: false,
 		mode: "none",
+		privilegeMode: "adminpldt",
 		forceNextMutationError: false,
 		passthroughNativeNotification: false,
 		hasRealTauri: detectInitialRealTauri(),
@@ -200,6 +217,10 @@ export function uninstallDevIpcMock(): void {
 
 export function setDevMockLatency(latencyMs: MockLatencyMs): void {
 	updateSnapshot({ latencyMs });
+}
+
+export function setDevPrivilegeMode(privilegeMode: DevPrivilegeMode): void {
+	updateSnapshot({ privilegeMode });
 }
 
 export function setDevForceNextMutationError(enabled: boolean): void {

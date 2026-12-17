@@ -1,29 +1,45 @@
-import { installDevIpcMock, uninstallDevIpcMock } from "@/dev/dev-ipc-mock";
+import {
+	focusAffectedView,
+	setDevAutoNavigate,
+	useDevAutoNavigate,
+} from "@/dev/actions/navigation";
+import { registerDemoDisconnectHook } from "@/dev/ipc/handlers";
+import { getDevIpcMockSnapshot, installDevIpcMock, uninstallDevIpcMock } from "@/dev/ipc/mock";
+import { createDiagnosticPreset, type DiagnosticPresetId } from "@/dev/scenarios/diagnostics";
+import { createSyntheticDeviceEvent, UNKNOWN_SAMPLE_DEVICES } from "@/dev/scenarios/events";
 import {
 	buildDemoSessionSlice,
 	CONNECT_ERROR_PRESETS,
-	createDiagnosticPreset,
 	DEV_MULTI_PROFILES,
 	DEV_SINGLE_PROFILES,
 	NOTIFICATION_STATUS_PRESETS,
 	toLegacyProfile,
 	UPDATER_STATUS_PRESETS,
 	type ConnectErrorPresetId,
-	type DiagnosticPresetId,
 	type NotificationPresetId,
 	type UpdaterPresetId,
-} from "@/dev/scenarios";
-import { WORST_CASE_DEVICE_LABELS } from "@/dev/scenarios-devices";
-import { createSyntheticDeviceEvent, UNKNOWN_SAMPLE_DEVICES } from "@/dev/scenarios-events";
-import { focusAffectedView, setDevAutoNavigate, useDevAutoNavigate } from "@/dev/sim-navigation";
+} from "@/dev/scenarios/session";
 import { appendDeviceEvents, type DeviceEventType, writeDeviceEvents } from "@/lib/device-events";
-import { removeDeviceLabel } from "@/lib/device-labels";
+import { clearDemoStorage, setStorageScope } from "@/lib/storage-scope";
 import { useRouterStore } from "@/stores/router-store";
 
 export { focusAffectedView, setDevAutoNavigate, useDevAutoNavigate };
 
 let eventSeq = 1;
 let savedAutoRefreshBeforeSim: boolean | null = null;
+
+/**
+ * Returns `true` when the user is authenticated (or authenticating) against a
+ * real live router without Demo mock IPC active. Demo actions must never mutate
+ * or hijack a live router session.
+ */
+function isRealLiveSessionActive(): boolean {
+	if (getDevIpcMockSnapshot().active) {
+		return false;
+	}
+	const status = useRouterStore.getState().connection.status;
+	return status === "connected" || status === "connecting";
+}
 
 function pauseAutoRefreshForSimulation(): void {
 	const state = useRouterStore.getState();
@@ -41,35 +57,70 @@ function restoreAutoRefreshAfterSimulation(): boolean {
 	return restored;
 }
 
-export function ensureDemoConnected(): void {
-	installDevIpcMock();
-	pauseAutoRefreshForSimulation();
-	const state = useRouterStore.getState();
-	if (state.connection.status !== "connected" || state.dashboard === null) {
-		useRouterStore.setState({ ...buildDemoSessionSlice(), autoRefresh: false });
+function activateDemoSandbox(): boolean {
+	if (isRealLiveSessionActive()) {
+		return false;
 	}
+	if (!getDevIpcMockSnapshot().active) {
+		clearDemoStorage();
+		setStorageScope("demo");
+		installDevIpcMock();
+		registerDemoDisconnectHook(() => {
+			exitDemoSession();
+		});
+		useRouterStore.getState().rehydrateScopedState();
+	}
+	return true;
 }
 
-export function enterDemoSession(): void {
+export function enterDemoSession(): boolean {
+	if (isRealLiveSessionActive()) {
+		return false;
+	}
+	clearDemoStorage();
+	setStorageScope("demo");
 	installDevIpcMock();
+	registerDemoDisconnectHook(() => {
+		exitDemoSession();
+	});
 	pauseAutoRefreshForSimulation();
+	useRouterStore.getState().rehydrateScopedState();
+
 	const slice = buildDemoSessionSlice();
 	if (slice.deviceEvents) {
 		writeDeviceEvents(slice.deviceEvents);
 	}
 	useRouterStore.setState({ ...slice, autoRefresh: false });
+	return true;
 }
 
-export function exitSimulationAndRestoreReal(): void {
-	for (const mac of Object.keys(WORST_CASE_DEVICE_LABELS)) {
-		removeDeviceLabel(mac);
+export function ensureDemoConnected(): boolean {
+	if (isRealLiveSessionActive()) {
+		return false;
 	}
+	const mock = getDevIpcMockSnapshot();
+	const state = useRouterStore.getState();
+	if (!mock.active || state.connection.status !== "connected" || state.dashboard === null) {
+		return enterDemoSession();
+	}
+	pauseAutoRefreshForSimulation();
+	return true;
+}
+
+export function exitDemoSession(): void {
+	registerDemoDisconnectHook(null);
 	uninstallDevIpcMock();
+	clearDemoStorage();
+	setStorageScope("live");
+
 	const restoredAutoRefresh = restoreAutoRefreshAfterSimulation();
 	useRouterStore.setState({
 		connection: { status: "idle" },
 		dashboard: null,
 		wlanMacFilter: null,
+		portForwardingRules: [],
+		portForwardingStatus: "idle",
+		portForwardingError: null,
 		wifiAdvanced: null,
 		wifiAdvancedLoading: false,
 		networkTelemetry: null,
@@ -92,14 +143,16 @@ export function exitSimulationAndRestoreReal(): void {
 		deviceBandFilter: "all",
 		autoRefresh: restoredAutoRefresh,
 	});
+	useRouterStore.getState().rehydrateScopedState();
 	void useRouterStore.getState().loadSavedProfiles();
 }
 
 export function applyConnectPreset(
 	preset: "idle" | "singleProfile" | "multiProfile" | "connecting" | ConnectErrorPresetId,
 ): void {
-	installDevIpcMock();
+	if (!activateDemoSandbox()) return;
 	pauseAutoRefreshForSimulation();
+
 	if (preset === "idle") {
 		useRouterStore.setState({
 			connection: { status: "idle" },
@@ -137,7 +190,7 @@ export function applyConnectPreset(
 }
 
 export function applyUnknownDeviceBanner(count: 0 | 1 | 3): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	useRouterStore.setState({
 		recentUnknownDevices:
 			count === 0 ? [] : UNKNOWN_SAMPLE_DEVICES.slice(0, count).map((d) => ({ ...d })),
@@ -145,7 +198,7 @@ export function applyUnknownDeviceBanner(count: 0 | 1 | 3): void {
 }
 
 export function applyWanBanner(status: "offline" | "restored" | "clear"): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	useRouterStore.setState({
 		wanAlert:
 			status === "clear"
@@ -155,7 +208,7 @@ export function applyWanBanner(status: "offline" | "restored" | "clear"): void {
 }
 
 export function applyRefreshErrorBanner(kind: "sessionExpired" | "unreachable" | "clear"): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	if (kind === "clear") {
 		useRouterStore.setState({ refreshError: null });
 		return;
@@ -175,7 +228,7 @@ export function applyRefreshErrorBanner(kind: "sessionExpired" | "unreachable" |
 }
 
 export function applyNotificationStatusPreset(preset: NotificationPresetId): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	const current = useRouterStore.getState();
 	const ensureAlertVisible =
 		(preset === "denied" || preset === "unsupported") &&
@@ -189,7 +242,7 @@ export function applyNotificationStatusPreset(preset: NotificationPresetId): voi
 }
 
 export function injectSyntheticDeviceEvent(type: DeviceEventType): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	const evt = createSyntheticDeviceEvent(type, Date.now(), eventSeq++);
 	const merged = appendDeviceEvents(useRouterStore.getState().deviceEvents, [evt]);
 	writeDeviceEvents(merged);
@@ -198,7 +251,7 @@ export function injectSyntheticDeviceEvent(type: DeviceEventType): void {
 }
 
 export function applyUpdaterPreset(preset: UpdaterPresetId): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	if (preset === "checking") {
 		useRouterStore.setState({ isCheckingUpdates: true, updateError: null });
 	} else if (preset === "error") {
@@ -220,7 +273,7 @@ export function applyUpdaterPreset(preset: UpdaterPresetId): void {
 }
 
 export function applyDiagnosticPreset(preset: DiagnosticPresetId): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	if (preset === "clear") {
 		useRouterStore.setState({
 			diagnosticResult: null,

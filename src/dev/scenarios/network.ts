@@ -1,6 +1,8 @@
+import type { PortForwardingStatus } from "@/stores/router-store";
 import type {
 	NearbyWifiNetwork,
 	ParentalControlRule,
+	PortForwardingRule,
 	WifiAdvancedSettings,
 	WifiNetwork,
 	WlanMacFilterState,
@@ -13,7 +15,11 @@ export type WifiPresetId =
 	| "guestIsolation"
 	| "apIsolationUnsupported"
 	| "wpsEnabled";
-export type AccessControlPresetId = "default" | "whitelistLockout" | "mixedParental";
+export type AccessControlPresetId =
+	| "default"
+	| "whitelistLockout"
+	| "mixedParental"
+	| "portForwardingUnsupported";
 
 const DEFAULT_SIM_WIFI: readonly WifiNetwork[] = [
 	{
@@ -91,6 +97,54 @@ const DEFAULT_SIM_MAC_FILTER: WlanMacFilterState = {
 		},
 	],
 };
+
+export const DEFAULT_SIM_PORT_FORWARDING: readonly PortForwardingRule[] = [
+	{
+		id: "IGD.FWPM1",
+		name: "Home-Media",
+		enabled: true,
+		protocol: "tcp",
+		internalClient: "192.168.1.40",
+		externalPortStart: 8096,
+		externalPortEnd: 8096,
+		internalPortStart: 8096,
+		internalPortEnd: 8096,
+		remoteHostStart: "0.0.0.0",
+		remoteHostEnd: "0.0.0.0",
+		allInterface: true,
+		interfaceId: null,
+	},
+	{
+		id: "IGD.FWPM2",
+		name: "Game-Server",
+		enabled: true,
+		protocol: "both",
+		internalClient: "192.168.1.50",
+		externalPortStart: 25565,
+		externalPortEnd: 25575,
+		internalPortStart: 25565,
+		internalPortEnd: 25575,
+		remoteHostStart: "0.0.0.0",
+		remoteHostEnd: "0.0.0.0",
+		allInterface: true,
+		interfaceId: null,
+	},
+	{
+		id: "IGD.FWPM3",
+		name: "WireGuard-VPN",
+		enabled: false,
+		protocol: "udp",
+		internalClient: "192.168.1.20",
+		externalPortStart: 51820,
+		externalPortEnd: 51820,
+		internalPortStart: 51820,
+		internalPortEnd: 51820,
+		remoteHostStart: "0.0.0.0",
+		remoteHostEnd: "0.0.0.0",
+		allInterface: true,
+		interfaceId: null,
+	},
+];
 
 export const SIM_NEARBY_24G: readonly NearbyWifiNetwork[] = [
 	{
@@ -184,6 +238,8 @@ export function buildWifiPreset(preset: WifiPresetId): {
 export function buildAccessControlPreset(preset: AccessControlPresetId): {
 	wlanMacFilter: WlanMacFilterState;
 	parentalControls: ParentalControlRule[];
+	portForwardingRules: PortForwardingRule[];
+	portForwardingStatus: PortForwardingStatus;
 } {
 	if (preset === "whitelistLockout") {
 		return {
@@ -195,6 +251,8 @@ export function buildAccessControlPreset(preset: AccessControlPresetId): {
 				rules: [],
 			},
 			parentalControls: DEFAULT_SIM_PARENTAL.map((r) => ({ ...r })),
+			portForwardingRules: DEFAULT_SIM_PORT_FORWARDING.map((r) => ({ ...r })),
+			portForwardingStatus: "ready",
 		};
 	}
 
@@ -227,6 +285,20 @@ export function buildAccessControlPreset(preset: AccessControlPresetId): {
 					action: "url_blacklist",
 				},
 			],
+			portForwardingRules: DEFAULT_SIM_PORT_FORWARDING.map((r) => ({ ...r })),
+			portForwardingStatus: "ready",
+		};
+	}
+
+	if (preset === "portForwardingUnsupported") {
+		return {
+			wlanMacFilter: {
+				policies: DEFAULT_SIM_MAC_FILTER.policies.map((p) => ({ ...p })),
+				rules: DEFAULT_SIM_MAC_FILTER.rules.map((r) => ({ ...r })),
+			},
+			parentalControls: DEFAULT_SIM_PARENTAL.map((r) => ({ ...r })),
+			portForwardingRules: [],
+			portForwardingStatus: "unsupported",
 		};
 	}
 
@@ -236,5 +308,7 @@ export function buildAccessControlPreset(preset: AccessControlPresetId): {
 			rules: DEFAULT_SIM_MAC_FILTER.rules.map((r) => ({ ...r })),
 		},
 		parentalControls: DEFAULT_SIM_PARENTAL.map((r) => ({ ...r })),
+		portForwardingRules: DEFAULT_SIM_PORT_FORWARDING.map((r) => ({ ...r })),
+		portForwardingStatus: "ready",
 	};
 }

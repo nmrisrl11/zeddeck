@@ -18,7 +18,7 @@ export interface FetchBridgeHandle {
 	readonly realIpcPostMessage: ((message: string) => void) | null;
 }
 
-export interface FetchBridgeCallbacks {
+interface FetchBridgeCallbacks {
 	readonly shouldPassthrough: (cmd: string) => boolean;
 	readonly mockInvoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
 }

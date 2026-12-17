@@ -6,22 +6,24 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
-	setDevForceNextMutationError,
-	setDevMockLatency,
-	setDevPassthroughNativeNotification,
-	useDevIpcMock,
-	type MockLatencyMs,
-} from "@/dev/dev-ipc-mock";
-import type { ConnectErrorPresetId } from "@/dev/scenarios";
-import {
 	applyConnectPreset,
 	ensureDemoConnected,
 	enterDemoSession,
-	exitSimulationAndRestoreReal,
+	exitDemoSession,
 	setDevAutoNavigate,
 	useDevAutoNavigate,
-} from "@/dev/sim-actions";
-import { SimSection } from "@/dev/sim-section";
+} from "@/dev/actions/session-actions";
+import {
+	setDevForceNextMutationError,
+	setDevMockLatency,
+	setDevPassthroughNativeNotification,
+	setDevPrivilegeMode,
+	useDevIpcMock,
+	type DevPrivilegeMode,
+	type MockLatencyMs,
+} from "@/dev/ipc/mock";
+import type { ConnectErrorPresetId } from "@/dev/scenarios/session";
+import { SimSection } from "@/dev/ui/sim-section";
 import { useRouterStore, type NavView } from "@/stores/router-store";
 
 export interface SimSessionTabProps {
@@ -37,6 +39,10 @@ const VIEWS: readonly { id: NavView; label: string }[] = [
 ];
 
 const LATENCIES: readonly MockLatencyMs[] = [0, 400, 1500];
+const PRIVILEGE_MODES: readonly { id: DevPrivilegeMode; label: string }[] = [
+	{ id: "adminpldt", label: "adminpldt" },
+	{ id: "admin", label: "admin" },
+];
 
 const CONNECT_ERRORS: readonly { id: ConnectErrorPresetId; label: string }[] = [
 	{ id: "invalidCredentials", label: "InvalidCredentials" },
@@ -58,7 +64,7 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 
 	function handleExit(): void {
 		onStopTicker();
-		exitSimulationAndRestoreReal();
+		exitDemoSession();
 	}
 
 	function handleConnectPreset(
@@ -68,11 +74,23 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 		applyConnectPreset(preset);
 	}
 
+	function handlePrivilegeMode(mode: DevPrivilegeMode): void {
+		setDevPrivilegeMode(mode);
+		if (mock.active && isConnected) {
+			void useRouterStore.getState().refreshPortForwardingRules();
+		}
+	}
+
 	return (
 		<div className="space-y-3">
-			<SimSection title="Simulation Session" hint={mock.active ? "Mock IPC ON" : "Real IPC"}>
+			<SimSection title="Demo Sandbox Session" hint={mock.active ? "Demo Sandbox ON" : "Standby"}>
 				<div className="grid grid-cols-2 gap-1.5">
-					<Button type="button" size="xs" onClick={enterDemoSession} className="justify-center">
+					<Button
+						type="button"
+						size="xs"
+						onClick={() => enterDemoSession()}
+						className="justify-center"
+					>
 						<PlayIcon className="size-3" aria-hidden="true" />
 						<span>Enter Demo Session</span>
 					</Button>
@@ -80,11 +98,12 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 						type="button"
 						size="xs"
 						variant="destructive-outline"
+						disabled={!mock.active}
 						onClick={handleExit}
 						className="justify-center"
 					>
 						<RotateCcwIcon className="size-3" aria-hidden="true" />
-						<span>Exit / Restore IPC</span>
+						<span>Exit Demo Session</span>
 					</Button>
 				</div>
 				<div className="flex items-center justify-between gap-2 pt-1">
@@ -158,10 +177,11 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 							key={view.id}
 							type="button"
 							size="xs"
-							variant={isConnected && activeView === view.id ? "default" : "outline"}
+							variant={mock.active && isConnected && activeView === view.id ? "default" : "outline"}
 							onClick={() => {
-								ensureDemoConnected();
-								setActiveView(view.id);
+								if (ensureDemoConnected()) {
+									setActiveView(view.id);
+								}
 							}}
 						>
 							{view.label}
@@ -188,6 +208,24 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 								className="font-mono text-[11px] tabular-nums"
 							>
 								{ms}ms
+							</Button>
+						))}
+					</div>
+				</div>
+
+				<div className="flex items-center justify-between gap-2 pt-1">
+					<span className="text-xs text-muted-foreground">Account Privilege</span>
+					<div className="flex items-center gap-1">
+						{PRIVILEGE_MODES.map((item) => (
+							<Button
+								key={item.id}
+								type="button"
+								size="xs"
+								variant={mock.privilegeMode === item.id ? "default" : "outline"}
+								onClick={() => handlePrivilegeMode(item.id)}
+								className="font-mono text-[11px]"
+							>
+								{item.label}
 							</Button>
 						))}
 					</div>

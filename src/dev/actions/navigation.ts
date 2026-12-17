@@ -2,7 +2,9 @@ import { useSyncExternalStore } from "react";
 
 import { type NavView, useRouterStore } from "@/stores/router-store";
 
-export type SystemSubTabLabel = "General" | "Diagnostics" | "Updates & Backup";
+type SystemSubTabLabel = "General" | "Diagnostics" | "Updates & Backup";
+type ParentalSubTabLabel = "Wi-Fi MAC Filter" | "Scheduled Blocking" | "Port Forwarding";
+type ViewSubTabLabel = SystemSubTabLabel | ParentalSubTabLabel;
 
 let autoNavigateEnabled = true;
 const prefListeners = new Set<() => void>();
@@ -34,14 +36,14 @@ export function useDevAutoNavigate(): boolean {
 	return useSyncExternalStore(subscribePrefs, getAutoNavigateSnapshot, getAutoNavigateSnapshot);
 }
 
-function activateSystemSubTab(tabLabel: SystemSubTabLabel): void {
+function activateSubTab(tabLabel: ViewSubTabLabel): void {
 	if (typeof document === "undefined" || typeof window === "undefined") return;
 	const tryActivate = () => {
 		const main = document.querySelector("main");
 		if (!main) return;
 		const tabs = main.querySelectorAll<HTMLElement>('[role="tab"]');
 		for (const tab of tabs) {
-			if (tab.textContent?.trim() === tabLabel) {
+			if (tab.textContent?.trim().startsWith(tabLabel)) {
 				if (tab.getAttribute("data-state") !== "active") {
 					tab.dispatchEvent(
 						new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }),
@@ -58,12 +60,12 @@ function activateSystemSubTab(tabLabel: SystemSubTabLabel): void {
 	});
 }
 
-export function focusAffectedView(view: NavView, systemSubTab?: SystemSubTabLabel): void {
+export function focusAffectedView(view: NavView, subTab?: ViewSubTabLabel): void {
 	if (!autoNavigateEnabled) return;
 	if (useRouterStore.getState().activeView !== view) {
 		useRouterStore.setState({ activeView: view });
 	}
-	if (view === "system" && systemSubTab) {
-		activateSystemSubTab(systemSubTab);
+	if ((view === "system" || view === "parental") && subTab) {
+		activateSubTab(subTab);
 	}
 }

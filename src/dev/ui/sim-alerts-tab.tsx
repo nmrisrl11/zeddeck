@@ -3,16 +3,16 @@ import { BellRingIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { invokeRealNativeNotification, useDevIpcMock } from "@/dev/dev-ipc-mock";
-import type { NotificationPresetId } from "@/dev/scenarios";
 import {
 	applyNotificationStatusPreset,
 	applyRefreshErrorBanner,
 	applyUnknownDeviceBanner,
 	applyWanBanner,
 	injectSyntheticDeviceEvent,
-} from "@/dev/sim-actions";
-import { SimSection } from "@/dev/sim-section";
+} from "@/dev/actions/session-actions";
+import { invokeRealNativeNotification, useDevIpcMock } from "@/dev/ipc/mock";
+import type { NotificationPresetId } from "@/dev/scenarios/session";
+import { SimSection } from "@/dev/ui/sim-section";
 import { sendDesktopNotification } from "@/hooks/use-unknown-device-alerts";
 import { useRouterStore } from "@/stores/router-store";
 

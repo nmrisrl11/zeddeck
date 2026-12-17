@@ -1,33 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	buildDemoSessionSlice,
-	CONNECT_ERROR_PRESETS,
-	createDiagnosticPreset,
-	DEV_MULTI_PROFILES,
-	DEV_SINGLE_PROFILES,
-	NOTIFICATION_STATUS_PRESETS,
-	UPDATER_STATUS_PRESETS,
-} from "@/dev/scenarios";
-import {
-	buildRouterStatus,
-	getDevicesForPreset,
-	TYPICAL_DEVICES,
-	WORST_CASE_DEVICE_LABELS,
-	WORST_CASE_DEVICES,
-} from "@/dev/scenarios-devices";
+import { buildRouterStatus, getDevicesForPreset, TYPICAL_DEVICES } from "@/dev/scenarios/devices";
+import { createDiagnosticPreset } from "@/dev/scenarios/diagnostics";
 import {
 	createSampleDeviceEvents,
 	createSyntheticDeviceEvent,
 	UNKNOWN_SAMPLE_DEVICES,
-} from "@/dev/scenarios-events";
+} from "@/dev/scenarios/events";
 import {
 	buildAccessControlPreset,
 	buildWifiPreset,
+	DEFAULT_SIM_PORT_FORWARDING,
 	SIM_NEARBY_24G,
 	SIM_NEARBY_5G,
-} from "@/dev/scenarios-network";
-import { buildTelemetryHistoryPreset } from "@/dev/scenarios-telemetry";
+} from "@/dev/scenarios/network";
+import {
+	buildDemoSessionSlice,
+	CONNECT_ERROR_PRESETS,
+	DEV_MULTI_PROFILES,
+	DEV_SINGLE_PROFILES,
+	NOTIFICATION_STATUS_PRESETS,
+	UPDATER_STATUS_PRESETS,
+} from "@/dev/scenarios/session";
+import { WORST_CASE_DEVICE_LABELS, WORST_CASE_DEVICES } from "@/dev/scenarios/stress";
+import { buildTelemetryHistoryPreset } from "@/dev/scenarios/telemetry";
 
 const LAA_MAC_PREFIX = /^02:00:00:[0-9A-F]{2}:[0-9A-F]{2}:[0-9A-F]{2}$/;
 
@@ -43,6 +39,8 @@ describe("dev scenarios presets", () => {
 		expect(slice.deviceEvents?.length).toBeGreaterThanOrEqual(3);
 		expect(slice.wifiAdvanced?.radios).toHaveLength(2);
 		expect(slice.wlanMacFilter?.policies.length).toBeGreaterThan(0);
+		expect(slice.portForwardingStatus).toBe("ready");
+		expect(slice.portForwardingRules?.length).toBeGreaterThanOrEqual(2);
 	});
 
 	it("validates all device presets including empty, typical, high-density (25+), and break-ui worst-case", () => {
@@ -92,6 +90,9 @@ describe("dev scenarios presets", () => {
 		expect(
 			buildAccessControlPreset("mixedParental").parentalControls.length,
 		).toBeGreaterThanOrEqual(3);
+		const pfUnsupported = buildAccessControlPreset("portForwardingUnsupported");
+		expect(pfUnsupported.portForwardingStatus).toBe("unsupported");
+		expect(pfUnsupported.portForwardingRules).toHaveLength(0);
 
 		expect(Object.keys(CONNECT_ERROR_PRESETS)).toEqual([
 			"invalidCredentials",
@@ -129,6 +130,9 @@ describe("dev scenarios presets", () => {
 		}
 		for (const profile of [...DEV_SINGLE_PROFILES.profiles, ...DEV_MULTI_PROFILES.profiles]) {
 			expect(profile.gatewayUrl).toMatch(/^https:\/\/(192\.168\.|10\.0\.)/);
+		}
+		for (const rule of DEFAULT_SIM_PORT_FORWARDING) {
+			expect(rule.internalClient).toMatch(/^192\.168\.1\.\d+$/);
 		}
 	});
 });

@@ -469,4 +469,162 @@ test.describe("Connected Devices and Access Control flows", () => {
 			},
 		});
 	});
+
+	test("manages Port Forwarding CRUD (list, add, toggle, delete) and displays CGNAT caution in Dark & Light modes", async ({
+		page,
+	}) => {
+		await installMockTauri(page, {
+			networkTelemetry: {
+				wanConnections: [
+					{
+						id: "IGD.WD1.WCD1.WCPPP1",
+						name: "1_INTERNET_R_VID_1030",
+						status: "Connected",
+						ipAddress: "100.64.12.34",
+						ipv6Address: null,
+						gateway: "100.64.0.1",
+						dnsServers: ["198.51.100.53"],
+						uptimeSeconds: 12_000,
+						connectionType: "PPPoE",
+					},
+				],
+				lanPorts: [],
+			},
+		});
+		await page.goto("/");
+
+		await connectViaManualForm(page, { username: "adminpldt" });
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /Access Control/ })
+			.click();
+
+		const pfTab = page.getByRole("tab", { name: /Port Forwarding/ });
+		await pfTab.click();
+		await expect(pfTab).toHaveAttribute("aria-selected", "true");
+
+		// CGNAT caution notice (role="note") renders cleanly in Dark mode
+		const cgnatNote = page.getByRole("note").filter({ hasText: "CGNAT detected on WAN uplink" });
+		await expect(cgnatNote).toBeVisible();
+		await expect(cgnatNote).toContainText("100.64.12.34");
+		await expect(cgnatNote).toContainText("100.64.0.0/10");
+
+		// Seeded rules are listed
+		await expect(page.getByRole("row").filter({ hasText: "Home-Media" })).toBeVisible();
+		await expect(page.getByRole("row").filter({ hasText: "Game-Server" })).toBeVisible();
+
+		// Add a new Port Forwarding rule
+		await page.getByRole("button", { name: "Add Rule" }).click();
+		const addDialog = page.getByRole("dialog");
+		await expect(addDialog).toContainText("Add Port Forwarding Rule");
+
+		await addDialog.getByLabel("Rule Name").fill("Web-ReverseProxy");
+		await addDialog.getByRole("combobox", { name: "Protocol" }).click();
+		await page.getByRole("option", { name: "TCP", exact: true }).click();
+		await addDialog.getByLabel("LAN Client IP").fill("192.168.1.40");
+		await addDialog.getByRole("textbox", { name: "External start port" }).fill("443");
+		await expect(addDialog.getByRole("textbox", { name: "Internal start port" })).toHaveValue(
+			"443",
+		);
+		await addDialog.getByRole("textbox", { name: "Internal start port" }).fill("8443");
+
+		await addDialog.getByRole("button", { name: "Add Rule" }).click();
+		await expect(addDialog).toBeHidden();
+
+		const newRow = page.getByRole("row").filter({ hasText: "Web-ReverseProxy" });
+		await expect(newRow).toBeVisible();
+		await expect(newRow).toContainText("443");
+		await expect(newRow).toContainText("8443");
+		await expect(newRow).toContainText("192.168.1.40");
+
+		// Toggle enabled state OFF
+		const toggleSwitch = newRow.getByRole("switch", { name: "Disable rule Web-ReverseProxy" });
+		await toggleSwitch.click();
+		await expect(
+			newRow.getByRole("switch", { name: "Enable rule Web-ReverseProxy" }),
+		).toBeVisible();
+
+		// Delete the rule via explicit confirmation modal
+		await newRow.getByRole("button", { name: "Delete rule Web-ReverseProxy" }).click();
+		const deleteDialog = page.getByRole("dialog");
+		await expect(deleteDialog).toContainText("Delete Port Forwarding Rule?");
+		await expect(deleteDialog).toContainText("Web-ReverseProxy");
+		await deleteDialog.getByRole("button", { name: "Delete Rule" }).click();
+		await expect(deleteDialog).toBeHidden();
+		await expect(page.getByText("Web-ReverseProxy")).toBeHidden();
+
+		// Verify exact IPC payloads recorded
+		const saveCalls = await getInvocationsByCommand(page, "save_port_forwarding_rule");
+		expect(saveCalls).toHaveLength(2);
+		expect(saveCalls[0].args).toEqual({
+			payload: {
+				id: null,
+				name: "Web-ReverseProxy",
+				enabled: true,
+				protocol: "tcp",
+				internalClient: "192.168.1.40",
+				externalPortStart: 443,
+				externalPortEnd: 443,
+				internalPortStart: 8443,
+				internalPortEnd: 8443,
+				remoteHostStart: "0.0.0.0",
+				remoteHostEnd: "0.0.0.0",
+			},
+		});
+		expect(saveCalls[1].args).toMatchObject({
+			payload: {
+				name: "Web-ReverseProxy",
+				enabled: false,
+			},
+		});
+
+		const deleteCalls = await getInvocationsByCommand(page, "delete_port_forwarding_rule");
+		expect(deleteCalls).toHaveLength(1);
+
+		// Switch to Light mode and confirm CGNAT caution & table render cleanly without overflow
+		await page.getByRole("button", { name: "Light" }).click();
+		await expect(page.locator("html")).toHaveClass(/light/);
+		await expect(cgnatNote).toBeVisible();
+		await expect(page.getByRole("row").filter({ hasText: "Home-Media" })).toBeVisible();
+		const hasHorizontalOverflow = await page.evaluate(
+			() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+		);
+		expect(hasHorizontalOverflow).toBe(false);
+	});
+
+	test("renders calm superadmin-required notice when standard admin lacks Port Forwarding privilege in Dark & Light modes", async ({
+		page,
+	}) => {
+		await installMockTauri(page, {
+			portForwardingUnsupported: true,
+		});
+		await page.goto("/");
+
+		await connectViaManualForm(page, { username: "admin" });
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /Access Control/ })
+			.click();
+
+		await page.getByRole("tab", { name: /Port Forwarding/ }).click();
+
+		// Calm unsupported state (no red error alert)
+		await expect(page.getByRole("heading", { name: "Superadmin account required" })).toBeVisible();
+		await expect(page.getByText(/adminpldt/).first()).toBeVisible();
+		await expect(page.getByRole("button", { name: "Add Rule" })).toBeDisabled();
+		await expect(page.getByRole("alert")).toHaveCount(0);
+
+		// Verify clean rendering in Light mode as well
+		await page.getByRole("button", { name: "Light" }).click();
+		await expect(page.locator("html")).toHaveClass(/light/);
+		await expect(page.getByRole("heading", { name: "Superadmin account required" })).toBeVisible();
+		const hasHorizontalOverflow = await page.evaluate(
+			() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+		);
+		expect(hasHorizontalOverflow).toBe(false);
+	});
 });

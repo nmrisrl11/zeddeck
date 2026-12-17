@@ -1,7 +1,5 @@
-import { WORST_CASE_DEVICE_LABELS, WORST_CASE_DEVICES } from "@/dev/scenarios-stress";
+import { WORST_CASE_DEVICES } from "@/dev/scenarios/stress";
 import type { ConnectedDevice, DeviceInterface, RouterStatus } from "@/types/router";
-
-export { WORST_CASE_DEVICE_LABELS, WORST_CASE_DEVICES };
 
 export type DevicePresetId = "empty" | "typical" | "highDensity" | "worstCase";
 

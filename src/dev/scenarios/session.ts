@@ -1,8 +1,7 @@
-import { createDiagnosticPreset, type DiagnosticPresetId } from "@/dev/scenarios-diagnostics";
-import { buildRouterStatus, getDevicesForPreset } from "@/dev/scenarios-devices";
-import { createSampleDeviceEvents } from "@/dev/scenarios-events";
-import { buildAccessControlPreset, buildWifiPreset, SIM_NEARBY_5G } from "@/dev/scenarios-network";
-import { buildTelemetryHistoryPreset } from "@/dev/scenarios-telemetry";
+import { buildRouterStatus, getDevicesForPreset } from "@/dev/scenarios/devices";
+import { createSampleDeviceEvents } from "@/dev/scenarios/events";
+import { buildAccessControlPreset, buildWifiPreset, SIM_NEARBY_5G } from "@/dev/scenarios/network";
+import { buildTelemetryHistoryPreset } from "@/dev/scenarios/telemetry";
 import type { RouterStoreState } from "@/stores/router-store";
 import type {
 	AppUpdateStatus,
@@ -12,8 +11,6 @@ import type {
 	SavedProfile,
 	SavedProfilesStore,
 } from "@/types/router";
-
-export { createDiagnosticPreset, type DiagnosticPresetId };
 
 export type ConnectErrorPresetId =
 	| "invalidCredentials"
@@ -40,7 +37,7 @@ export const DEV_SINGLE_PROFILES: SavedProfilesStore = {
 			id: "sim-profile-1",
 			name: "Main Fiber Gateway",
 			gatewayUrl: "https://192.168.1.1",
-			username: "admin",
+			username: "adminpldt",
 			hasSavedPassword: true,
 			lastConnectedAt: 1_740_000_000,
 		},
@@ -54,7 +51,7 @@ export const DEV_MULTI_PROFILES: SavedProfilesStore = {
 			id: "sim-profile-1",
 			name: "Main Fiber Gateway",
 			gatewayUrl: "https://192.168.1.1",
-			username: "admin",
+			username: "adminpldt",
 			hasSavedPassword: true,
 			lastConnectedAt: 1_740_000_000,
 		},
@@ -161,7 +158,8 @@ export const UPDATER_STATUS_PRESETS: Readonly<
 export function buildDemoSessionSlice(now: number = Date.now()): Partial<RouterStoreState> {
 	const devices = getDevicesForPreset("typical");
 	const { wifi, wifiAdvanced } = buildWifiPreset("default");
-	const { wlanMacFilter, parentalControls } = buildAccessControlPreset("default");
+	const { wlanMacFilter, parentalControls, portForwardingRules, portForwardingStatus } =
+		buildAccessControlPreset("default");
 	const { history, cpu, mem, telemetry } = buildTelemetryHistoryPreset("healthy", now);
 
 	return {
@@ -174,6 +172,9 @@ export function buildDemoSessionSlice(now: number = Date.now()): Partial<RouterS
 			parentalControls,
 		},
 		wlanMacFilter,
+		portForwardingRules,
+		portForwardingStatus,
+		portForwardingError: null,
 		wifiAdvanced,
 		wifiAdvancedLoading: false,
 		networkTelemetry: telemetry,

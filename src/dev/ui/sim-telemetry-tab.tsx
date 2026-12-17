@@ -3,16 +3,16 @@ import { useId } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import type { DevicePresetId } from "@/dev/scenarios-devices";
-import type { AccessControlPresetId, WifiPresetId } from "@/dev/scenarios-network";
-import type { TelemetryPresetId } from "@/dev/scenarios-telemetry";
 import {
 	applyAccessControlPreset,
 	applyDevicePreset,
 	applyTelemetryPreset,
 	applyWifiPreset,
-} from "@/dev/sim-telemetry-actions";
-import { SimSection } from "@/dev/sim-section";
+} from "@/dev/actions/telemetry-actions";
+import type { DevicePresetId } from "@/dev/scenarios/devices";
+import type { AccessControlPresetId, WifiPresetId } from "@/dev/scenarios/network";
+import type { TelemetryPresetId } from "@/dev/scenarios/telemetry";
+import { SimSection } from "@/dev/ui/sim-section";
 import { useRouterStore } from "@/stores/router-store";
 
 export interface SimTelemetryTabProps {
@@ -48,6 +48,7 @@ const WIFI_ITEMS: readonly { id: WifiPresetId; label: string }[] = [
 const ACCESS_ITEMS: readonly { id: AccessControlPresetId; label: string }[] = [
 	{ id: "whitelistLockout", label: "MAC Whitelist Lockout" },
 	{ id: "mixedParental", label: "Mixed Parental Rules" },
+	{ id: "portForwardingUnsupported", label: "Port Forwarding (admin)" },
 	{ id: "default", label: "Access Default" },
 ];
 

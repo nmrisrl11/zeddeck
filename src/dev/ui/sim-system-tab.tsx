@@ -2,9 +2,14 @@ import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import type { DiagnosticPresetId, UpdaterPresetId } from "@/dev/scenarios";
-import { applyDiagnosticPreset, applyUpdaterPreset } from "@/dev/sim-actions";
-import { SimSection } from "@/dev/sim-section";
+import {
+	applyDiagnosticPreset,
+	applyUpdaterPreset,
+	ensureDemoConnected,
+} from "@/dev/actions/session-actions";
+import type { DiagnosticPresetId } from "@/dev/scenarios/diagnostics";
+import type { UpdaterPresetId } from "@/dev/scenarios/session";
+import { SimSection } from "@/dev/ui/sim-section";
 import { ALLOWED_POLLING_INTERVALS_MS } from "@/lib/device-events";
 import { useRouterStore } from "@/stores/router-store";
 
@@ -36,6 +41,7 @@ export function SimSystemTab() {
 	const baseId = useId();
 
 	function handleCyclePolling(): void {
+		if (!ensureDemoConnected()) return;
 		const idx = ALLOWED_POLLING_INTERVALS_MS.indexOf(pollingIntervalMs);
 		const next = ALLOWED_POLLING_INTERVALS_MS[(idx + 1) % ALLOWED_POLLING_INTERVALS_MS.length];
 		useRouterStore.getState().setPollingIntervalMs(next);
@@ -85,7 +91,10 @@ export function SimSystemTab() {
 							id={`${baseId}-autostart`}
 							size="sm"
 							checked={autostartEnabled}
-							onCheckedChange={(checked) => useRouterStore.setState({ autostartEnabled: checked })}
+							onCheckedChange={(checked) => {
+								if (!ensureDemoConnected()) return;
+								useRouterStore.setState({ autostartEnabled: checked });
+							}}
 						/>
 					</div>
 
@@ -98,6 +107,7 @@ export function SimSystemTab() {
 							size="sm"
 							checked={wanAlertsEnabled}
 							onCheckedChange={(checked) => {
+								if (!ensureDemoConnected()) return;
 								void useRouterStore.getState().setWanAlertsEnabled(checked);
 							}}
 						/>
@@ -112,6 +122,7 @@ export function SimSystemTab() {
 							size="sm"
 							checked={unknownDeviceAlerts}
 							onCheckedChange={(checked) => {
+								if (!ensureDemoConnected()) return;
 								void useRouterStore.getState().setUnknownDeviceAlerts(checked);
 							}}
 						/>
@@ -125,7 +136,10 @@ export function SimSystemTab() {
 							id={`${baseId}-updates`}
 							size="sm"
 							checked={autoCheckUpdates}
-							onCheckedChange={(checked) => useRouterStore.getState().setAutoCheckUpdates(checked)}
+							onCheckedChange={(checked) => {
+								if (!ensureDemoConnected()) return;
+								useRouterStore.getState().setAutoCheckUpdates(checked);
+							}}
 						/>
 					</div>
 
@@ -138,7 +152,10 @@ export function SimSystemTab() {
 									type="button"
 									size="xs"
 									variant={pollingIntervalMs === ms ? "default" : "outline"}
-									onClick={() => useRouterStore.getState().setPollingIntervalMs(ms)}
+									onClick={() => {
+										if (!ensureDemoConnected()) return;
+										useRouterStore.getState().setPollingIntervalMs(ms);
+									}}
 									className="font-mono text-[11px] tabular-nums"
 								>
 									{Math.round(ms / 1000)}s

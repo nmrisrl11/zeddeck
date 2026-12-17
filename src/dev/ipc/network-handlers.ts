@@ -1,14 +1,18 @@
-import { buildAccessControlPreset, buildWifiPreset } from "@/dev/scenarios-network";
+import { buildAccessControlPreset, buildWifiPreset } from "@/dev/scenarios/network";
 import { useRouterStore } from "@/stores/router-store";
 import type {
 	BandSteeringConfig,
 	DashboardState,
 	ParentalControlPayload,
+	PortForwardingPayload,
+	PortForwardingRule,
 	WifiRadioSchedule,
 	WifiUpdatePayload,
 	WlanMacFilterMode,
 	WlanMacFilterRulePayload,
 } from "@/types/router";
+
+export type DevPrivilegeMode = "adminpldt" | "admin";
 
 let nextNetId = 700;
 
@@ -16,10 +20,32 @@ function clone<T>(value: T): T {
 	return structuredClone(value);
 }
 
+function throwPortForwardingUnsupported(): never {
+	throw {
+		code: "unsupportedPrivilege",
+		message: "Port Forwarding requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+	};
+}
+
+function getCurrentPortForwardingRules(): PortForwardingRule[] {
+	const store = useRouterStore.getState();
+	if (store.portForwardingStatus === "ready") {
+		return clone(store.portForwardingRules);
+	}
+	const seeded = buildAccessControlPreset("default").portForwardingRules;
+	useRouterStore.setState({
+		portForwardingRules: seeded,
+		portForwardingStatus: "ready",
+		portForwardingError: null,
+	});
+	return clone(seeded);
+}
+
 export function dispatchDevNetworkCommand(
 	cmd: string,
 	args: Record<string, unknown>,
 	getCurrentDashboard: () => DashboardState,
+	privilegeMode: DevPrivilegeMode = "adminpldt",
 ): { handled: boolean; result?: unknown } {
 	const store = useRouterStore.getState();
 
@@ -130,6 +156,77 @@ export function dispatchDevNetworkCommand(
 			const current = store.wlanMacFilter ?? buildAccessControlPreset("default").wlanMacFilter;
 			useRouterStore.setState({
 				wlanMacFilter: { ...current, rules: current.rules.filter((r) => r.id !== id) },
+			});
+			return { handled: true };
+		}
+		case "get_port_forwarding_rules": {
+			if (privilegeMode === "admin") {
+				throwPortForwardingUnsupported();
+			}
+			return { handled: true, result: getCurrentPortForwardingRules() };
+		}
+		case "save_port_forwarding_rule": {
+			if (privilegeMode === "admin") {
+				throwPortForwardingUnsupported();
+			}
+			const p = args.payload as PortForwardingPayload;
+			const current = getCurrentPortForwardingRules();
+			const remoteHostStart = p.remoteHostStart?.trim() || "0.0.0.0";
+			const remoteHostEnd = p.remoteHostEnd?.trim() || "0.0.0.0";
+			const next: PortForwardingRule[] =
+				p.id === null
+					? [
+							...current,
+							{
+								id: `IGD.FWPM.SIM${nextNetId++}`,
+								name: p.name.trim(),
+								enabled: p.enabled,
+								protocol: p.protocol,
+								internalClient: p.internalClient.trim(),
+								externalPortStart: p.externalPortStart,
+								externalPortEnd: p.externalPortEnd,
+								internalPortStart: p.internalPortStart,
+								internalPortEnd: p.internalPortEnd,
+								remoteHostStart,
+								remoteHostEnd,
+								allInterface: true,
+								interfaceId: null,
+							},
+						]
+					: current.map((r) =>
+							r.id === p.id
+								? {
+										...r,
+										name: p.name.trim(),
+										enabled: p.enabled,
+										protocol: p.protocol,
+										internalClient: p.internalClient.trim(),
+										externalPortStart: p.externalPortStart,
+										externalPortEnd: p.externalPortEnd,
+										internalPortStart: p.internalPortStart,
+										internalPortEnd: p.internalPortEnd,
+										remoteHostStart,
+										remoteHostEnd,
+									}
+								: r,
+						);
+			useRouterStore.setState({
+				portForwardingRules: next,
+				portForwardingStatus: "ready",
+				portForwardingError: null,
+			});
+			return { handled: true };
+		}
+		case "delete_port_forwarding_rule": {
+			if (privilegeMode === "admin") {
+				throwPortForwardingUnsupported();
+			}
+			const id = String(args.id ?? "");
+			const current = getCurrentPortForwardingRules();
+			useRouterStore.setState({
+				portForwardingRules: current.filter((r) => r.id !== id),
+				portForwardingStatus: "ready",
+				portForwardingError: null,
 			});
 			return { handled: true };
 		}

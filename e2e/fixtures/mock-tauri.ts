@@ -13,6 +13,8 @@ import type {
 	NotificationStatus,
 	ParentalControlPayload,
 	ParentalControlRule,
+	PortForwardingPayload,
+	PortForwardingRule,
 	RouterErrorCode,
 	RouterInfo,
 	SavedProfile,
@@ -44,11 +46,13 @@ export interface MockTauriOptions {
 		"invalidCredentials" | "sessionLocked" | "unreachable"
 	>;
 	rebootUnsupported?: boolean;
+	portForwardingUnsupported?: boolean;
 	info?: RouterInfo;
 	devices?: ConnectedDevice[];
 	wifi?: WifiNetwork[];
 	parentalControls?: ParentalControlRule[];
 	wlanMacFilter?: WlanMacFilterState;
+	portForwardingRules?: PortForwardingRule[];
 	wifiAdvanced?: WifiAdvancedSettings;
 	nearby24g?: NearbyWifiNetwork[];
 	nearby5g?: NearbyWifiNetwork[];
@@ -63,11 +67,13 @@ interface MockRuntimeState {
 	savedProfiles: SavedProfilesStore;
 	failConnectWith: MockTauriOptions["failConnectWith"] | null;
 	rebootUnsupported: boolean;
+	portForwardingUnsupported: boolean;
 	info: RouterInfo;
 	devices: ConnectedDevice[];
 	wifi: WifiNetwork[];
 	parentalControls: ParentalControlRule[];
 	wlanMacFilter: WlanMacFilterState;
+	portForwardingRules: PortForwardingRule[];
 	wifiAdvanced: WifiAdvancedSettings;
 	nearby24g: NearbyWifiNetwork[];
 	nearby5g: NearbyWifiNetwork[];
@@ -258,6 +264,39 @@ const DEFAULT_WLAN_MAC_FILTER: WlanMacFilterState = {
 		},
 	],
 };
+
+const DEFAULT_PORT_FORWARDING_RULES: PortForwardingRule[] = [
+	{
+		id: "IGD.FWPM1",
+		name: "Home-Media",
+		enabled: true,
+		protocol: "tcp",
+		internalClient: "192.168.1.40",
+		externalPortStart: 8096,
+		externalPortEnd: 8096,
+		internalPortStart: 8096,
+		internalPortEnd: 8096,
+		remoteHostStart: "0.0.0.0",
+		remoteHostEnd: "0.0.0.0",
+		allInterface: true,
+		interfaceId: null,
+	},
+	{
+		id: "IGD.FWPM2",
+		name: "Game-Server",
+		enabled: true,
+		protocol: "both",
+		internalClient: "192.168.1.20",
+		externalPortStart: 25565,
+		externalPortEnd: 25575,
+		internalPortStart: 25565,
+		internalPortEnd: 25575,
+		remoteHostStart: "0.0.0.0",
+		remoteHostEnd: "0.0.0.0",
+		allInterface: true,
+		interfaceId: null,
+	},
+];
 
 const DEFAULT_WIFI_ADVANCED: WifiAdvancedSettings = {
 	radios: [
@@ -451,6 +490,7 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 		savedProfiles,
 		failConnectWith: options.failConnectWith ?? null,
 		rebootUnsupported: options.rebootUnsupported ?? false,
+		portForwardingUnsupported: options.portForwardingUnsupported ?? false,
 		info: options.info ? { ...options.info } : { ...DEFAULT_ROUTER_INFO },
 		devices: (options.devices ?? DEFAULT_DEVICES).map((d) => ({ ...d })),
 		wifi: (options.wifi ?? DEFAULT_WIFI_NETWORKS).map((w) => ({ ...w })),
@@ -465,6 +505,9 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 				...r,
 			})),
 		},
+		portForwardingRules: (options.portForwardingRules ?? DEFAULT_PORT_FORWARDING_RULES).map(
+			(r) => ({ ...r }),
+		),
 		wifiAdvanced: {
 			radios: (options.wifiAdvanced?.radios ?? DEFAULT_WIFI_ADVANCED.radios).map((r) => ({
 				...r,
@@ -521,8 +564,8 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 }
 
 /**
- * Injects a stateful mock `window.__TAURI_INTERNALS__` bridge supporting all
- * ZedDeck IPC commands (including Group 1 multi-profile, radio schedule,
+ * Injects a stateful mock `window.__TAURI_INTERNALS__` bridge supporting all 44
+ * ZedDeck IPC commands (including Port Forwarding, multi-profile, radio schedule,
  * Band Steering config, WoL, diagnostics, notifications, autostart, and updater)
  * and records every command invocation for assertions.
  */
@@ -537,6 +580,7 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 		let nextCallbackId = 1;
 		let nextParentalId = 100;
 		let nextWlanRuleId = 100;
+		let nextPortForwardingId = 100;
 		let nextProfileId = 100;
 
 		function clone<T>(value: T): T {
@@ -871,6 +915,77 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 						...state.wlanMacFilter,
 						rules: state.wlanMacFilter.rules.filter((rule) => rule.id !== id),
 					};
+					return undefined;
+				}
+
+				case "get_port_forwarding_rules": {
+					if (state.portForwardingUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message: "Port Forwarding requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					return clone(state.portForwardingRules);
+				}
+
+				case "save_port_forwarding_rule": {
+					if (state.portForwardingUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message: "Port Forwarding requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const payload = args.payload as PortForwardingPayload;
+					const remoteHostStart = payload.remoteHostStart?.trim() || "0.0.0.0";
+					const remoteHostEnd = payload.remoteHostEnd?.trim() || "0.0.0.0";
+					if (payload.id === null) {
+						const created: PortForwardingRule = {
+							id: `IGD.FWPM${nextPortForwardingId++}`,
+							name: payload.name.trim(),
+							enabled: payload.enabled,
+							protocol: payload.protocol,
+							internalClient: payload.internalClient.trim(),
+							externalPortStart: payload.externalPortStart,
+							externalPortEnd: payload.externalPortEnd,
+							internalPortStart: payload.internalPortStart,
+							internalPortEnd: payload.internalPortEnd,
+							remoteHostStart,
+							remoteHostEnd,
+							allInterface: true,
+							interfaceId: null,
+						};
+						state.portForwardingRules = [...state.portForwardingRules, created];
+					} else {
+						state.portForwardingRules = state.portForwardingRules.map((rule) =>
+							rule.id === payload.id
+								? {
+										...rule,
+										name: payload.name.trim(),
+										enabled: payload.enabled,
+										protocol: payload.protocol,
+										internalClient: payload.internalClient.trim(),
+										externalPortStart: payload.externalPortStart,
+										externalPortEnd: payload.externalPortEnd,
+										internalPortStart: payload.internalPortStart,
+										internalPortEnd: payload.internalPortEnd,
+										remoteHostStart,
+										remoteHostEnd,
+									}
+								: rule,
+						);
+					}
+					return undefined;
+				}
+
+				case "delete_port_forwarding_rule": {
+					if (state.portForwardingUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message: "Port Forwarding requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const id = String(args.id ?? "");
+					state.portForwardingRules = state.portForwardingRules.filter((rule) => rule.id !== id);
 					return undefined;
 				}
 

@@ -405,4 +405,78 @@ test.describe("Group 1 features — telemetry, devices, Wi-Fi, profiles, diagnos
 		await expect(page.locator("html")).toHaveClass(/light/);
 		await expect(sidebar).toContainText("60s");
 	});
+
+	test("isolates Live localStorage from Demo Session activity events and disables Dev Simulator during live sessions", async ({
+		page,
+	}) => {
+		await page.addInitScript(() => {
+			window.localStorage.setItem(
+				"zeddeck.deviceEvents.v1",
+				JSON.stringify([
+					{
+						id: "live-only-event",
+						type: "joined",
+						timestamp: Date.now() - 30_000,
+						macAddress: "02:00:00:00:00:31",
+						hostname: "live-nas-only",
+						ipAddress: "192.168.1.40",
+						interface: "lan",
+					},
+				]),
+			);
+			window.localStorage.setItem(
+				"zeddeck.deviceLabels.v1",
+				JSON.stringify({ "02:00:00:00:00:31": "Live NAS Label" }),
+			);
+		});
+
+		await installMockTauri(page);
+		await page.goto("/");
+
+		// 1. Live login -> Dev Simulator shortcut Ctrl+Shift+D is completely ignored
+		await connectViaManualForm(page);
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+		await page.keyboard.press("Control+Shift+D");
+		await expect(page.getByRole("complementary", { name: "ZedDeck Dev Simulator" })).toBeHidden();
+
+		// 2. Disconnect -> back on Connect screen -> open Dev Simulator and enter Demo Session
+		await page.getByRole("button", { name: "Disconnect" }).click();
+		await expect(page.getByRole("button", { name: /^Sign in to Router$/ })).toBeVisible();
+
+		await page.keyboard.press("Control+Shift+D");
+		const devDrawer = page.getByRole("complementary", { name: "ZedDeck Dev Simulator" });
+		await expect(devDrawer).toBeVisible();
+		await devDrawer.getByRole("button", { name: "Enter Demo Session" }).click();
+		await expect(devDrawer).toContainText("Demo Session — Sandbox");
+
+		// 3. Inside Demo Session, Devices Recent Activity shows ONLY synthetic demo events
+		await devDrawer.getByRole("button", { name: "Devices" }).click();
+		await devDrawer.getByRole("button", { name: "Close Dev Simulator" }).click();
+		await expect(devDrawer).toBeHidden();
+
+		const demoActivityToggle = page.getByRole("button", { name: /Recent Activity/ });
+		await demoActivityToggle.click();
+		const demoEventList = page.getByRole("list", { name: "Device activity events" });
+		await expect(demoEventList).toContainText("pixel-handset");
+		await expect(demoEventList).not.toContainText("live-nas-only");
+
+		// 4. Exit Demo Session -> reconnect to Live -> ONLY original live event & label remain
+		await page.keyboard.press("Control+Shift+D");
+		await expect(devDrawer).toBeVisible();
+		await devDrawer.getByRole("button", { name: /^Exit Demo$/ }).click();
+		await expect(devDrawer).not.toContainText("Demo Session — Sandbox");
+		await devDrawer.getByRole("button", { name: "Close Dev Simulator" }).click();
+
+		await connectViaManualForm(page);
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+		await page.keyboard.press("2");
+		await expect(page.getByText("Live NAS Label")).toBeVisible();
+
+		await page.getByRole("button", { name: /Recent Activity/ }).click();
+		const liveEventList = page.getByRole("list", { name: "Device activity events" });
+		await expect(liveEventList).toContainText("Live NAS Label");
+		await expect(liveEventList).toContainText("192.168.1.40");
+		await expect(liveEventList).not.toContainText("pixel-handset");
+		await expect(liveEventList).not.toContainText("guest-ereader");
+	});
 });

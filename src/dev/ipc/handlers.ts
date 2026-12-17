@@ -1,19 +1,19 @@
-import { dispatchDevNetworkCommand } from "@/dev/dev-ipc-network-handlers";
-import {
-	createDiagnosticPreset,
-	DEV_ROUTER_INFO,
-	NOTIFICATION_STATUS_PRESETS,
-	toLegacyProfile,
-	UPDATER_STATUS_PRESETS,
-} from "@/dev/scenarios";
-import { buildRouterStatus, getDevicesForPreset } from "@/dev/scenarios-devices";
+import { dispatchDevNetworkCommand, type DevPrivilegeMode } from "@/dev/ipc/network-handlers";
+import { buildRouterStatus, getDevicesForPreset } from "@/dev/scenarios/devices";
+import { createDiagnosticPreset } from "@/dev/scenarios/diagnostics";
 import {
 	buildAccessControlPreset,
 	buildWifiPreset,
 	SIM_NEARBY_24G,
 	SIM_NEARBY_5G,
-} from "@/dev/scenarios-network";
-import { createNetworkTelemetry } from "@/dev/scenarios-telemetry";
+} from "@/dev/scenarios/network";
+import {
+	DEV_ROUTER_INFO,
+	NOTIFICATION_STATUS_PRESETS,
+	toLegacyProfile,
+	UPDATER_STATUS_PRESETS,
+} from "@/dev/scenarios/session";
+import { createNetworkTelemetry } from "@/dev/scenarios/telemetry";
 import { useRouterStore } from "@/stores/router-store";
 import type {
 	AdminPasswordPayload,
@@ -27,6 +27,11 @@ import type {
 } from "@/types/router";
 
 let nextProfileId = 500;
+let demoDisconnectHook: (() => void) | null = null;
+
+export function registerDemoDisconnectHook(hook: (() => void) | null): void {
+	demoDisconnectHook = hook;
+}
 
 export const MUTATING_IPC_COMMANDS: ReadonlySet<string> = new Set([
 	"update_wifi_network",
@@ -35,6 +40,8 @@ export const MUTATING_IPC_COMMANDS: ReadonlySet<string> = new Set([
 	"set_wlan_mac_filter_policy",
 	"save_wlan_mac_filter_rule",
 	"delete_wlan_mac_filter_rule",
+	"save_port_forwarding_rule",
+	"delete_port_forwarding_rule",
 	"set_wifi_radio_enabled",
 	"set_wifi_radio_schedule",
 	"set_band_steering_enabled",
@@ -77,8 +84,12 @@ function getCurrentDashboard(): DashboardState {
 	};
 }
 
-export function dispatchDevIpcCommand(cmd: string, args: Record<string, unknown>): unknown {
-	const networkMatch = dispatchDevNetworkCommand(cmd, args, getCurrentDashboard);
+export function dispatchDevIpcCommand(
+	cmd: string,
+	args: Record<string, unknown>,
+	privilegeMode: DevPrivilegeMode = "adminpldt",
+): unknown {
+	const networkMatch = dispatchDevNetworkCommand(cmd, args, getCurrentDashboard, privilegeMode);
 	if (networkMatch.handled) {
 		return networkMatch.result;
 	}
@@ -140,14 +151,28 @@ export function dispatchDevIpcCommand(cmd: string, args: Record<string, unknown>
 				...DEV_ROUTER_INFO,
 				gatewayUrl: store.savedProfile?.gatewayUrl ?? DEV_ROUTER_INFO.gatewayUrl,
 			};
-		case "disconnect_router":
-		case "reboot_router":
+		case "disconnect_router": {
+			if (demoDisconnectHook) {
+				const hook = demoDisconnectHook;
+				queueMicrotask(hook);
+			}
+			return undefined;
+		}
 		case "trigger_channel_refresh":
 		case "set_minimize_to_tray":
 		case "update_tray_status":
 		case "install_app_update":
 		case "open_project_link":
 			return undefined;
+		case "reboot_router": {
+			if (privilegeMode === "admin") {
+				throw {
+					code: "unsupportedPrivilege",
+					message: "Standard router account does not permit remote reboot. Sign in with adminpldt.",
+				};
+			}
+			return undefined;
+		}
 		case "fetch_dashboard_state":
 			return getCurrentDashboard();
 		case "scan_surrounding_wifi":

@@ -3,6 +3,8 @@ import {
 	ActivityIcon,
 	BellIcon,
 	CpuIcon,
+	FlaskConicalIcon,
+	RotateCcwIcon,
 	SlidersHorizontalIcon,
 	WrenchIcon,
 	XIcon,
@@ -12,11 +14,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useDevIpcMock } from "@/dev/dev-ipc-mock";
-import { SimAlertsTab } from "@/dev/sim-alerts-tab";
-import { SimSessionTab } from "@/dev/sim-session-tab";
-import { SimSystemTab } from "@/dev/sim-system-tab";
-import { SimTelemetryTab } from "@/dev/sim-telemetry-tab";
+import { exitDemoSession } from "@/dev/actions/session-actions";
+import { useDevIpcMock } from "@/dev/ipc/mock";
+import { SimAlertsTab } from "@/dev/ui/sim-alerts-tab";
+import { SimSessionTab } from "@/dev/ui/sim-session-tab";
+import { SimSystemTab } from "@/dev/ui/sim-system-tab";
+import { SimTelemetryTab } from "@/dev/ui/sim-telemetry-tab";
 
 export interface DevSimulatorDrawerProps {
 	tickerEnabled: boolean;
@@ -51,6 +54,11 @@ export function DevSimulatorDrawer({
 		return () => window.removeEventListener("resize", handleResize);
 	}, []);
 
+	function handleQuickExitDemo(): void {
+		onStopTicker();
+		exitDemoSession();
+	}
+
 	return (
 		<aside
 			aria-label="ZedDeck Dev Simulator"
@@ -58,12 +66,19 @@ export function DevSimulatorDrawer({
 		>
 			<header className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3.5 py-2.5">
 				<div className="flex min-w-0 items-center gap-2">
-					<WrenchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+					{mock.active ? (
+						<FlaskConicalIcon
+							className="size-3.5 shrink-0 text-status-warning"
+							aria-hidden="true"
+						/>
+					) : (
+						<WrenchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+					)}
 					<span className="truncate text-xs font-semibold tracking-tight text-foreground">
 						Dev Simulator
 					</span>
-					<Badge variant={mock.active ? "status" : "outline"} className="font-mono text-[10px]">
-						{mock.active ? "SIM" : "LIVE"}
+					<Badge variant={mock.active ? "warning" : "outline"} className="font-mono text-[10px]">
+						{mock.active ? "DEMO" : "STANDBY"}
 					</Badge>
 				</div>
 				<div className="flex shrink-0 items-center gap-1.5">
@@ -86,6 +101,30 @@ export function DevSimulatorDrawer({
 					</Button>
 				</div>
 			</header>
+
+			{mock.active ? (
+				<div
+					role="status"
+					className="flex shrink-0 items-center justify-between gap-2 border-b border-status-warning/25 bg-status-warning/10 px-3.5 py-2"
+				>
+					<div className="min-w-0">
+						<p className="text-xs font-semibold text-foreground">Demo Session — Sandbox</p>
+						<p className="text-[11px] text-muted-foreground">
+							Mock IPC active · isolated from live local data
+						</p>
+					</div>
+					<Button
+						type="button"
+						size="xs"
+						variant="destructive-outline"
+						onClick={handleQuickExitDemo}
+						className="shrink-0"
+					>
+						<RotateCcwIcon className="size-3" aria-hidden="true" />
+						<span>Exit Demo</span>
+					</Button>
+				</div>
+			) : null}
 
 			<Tabs defaultValue="session" className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden">
 				<div className="shrink-0 border-b border-border bg-card/60 px-3 py-2">

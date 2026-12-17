@@ -1,18 +1,19 @@
-import { ensureDemoConnected, focusAffectedView } from "@/dev/sim-actions";
+import { ensureDemoConnected, focusAffectedView } from "@/dev/actions/session-actions";
+import { getDevIpcMockSnapshot, setDevPrivilegeMode } from "@/dev/ipc/mock";
 import {
 	buildRouterStatus,
 	getDevicesForPreset,
-	WORST_CASE_DEVICE_LABELS,
 	type DevicePresetId,
-} from "@/dev/scenarios-devices";
-import { createSyntheticDeviceEvent } from "@/dev/scenarios-events";
+} from "@/dev/scenarios/devices";
+import { createSyntheticDeviceEvent } from "@/dev/scenarios/events";
 import {
 	buildAccessControlPreset,
 	buildWifiPreset,
 	type AccessControlPresetId,
 	type WifiPresetId,
-} from "@/dev/scenarios-network";
-import { buildTelemetryHistoryPreset, type TelemetryPresetId } from "@/dev/scenarios-telemetry";
+} from "@/dev/scenarios/network";
+import { WORST_CASE_DEVICE_LABELS } from "@/dev/scenarios/stress";
+import { buildTelemetryHistoryPreset, type TelemetryPresetId } from "@/dev/scenarios/telemetry";
 import { appendDeviceEvents, type DeviceEventType, writeDeviceEvents } from "@/lib/device-events";
 import { setDeviceLabel } from "@/lib/device-labels";
 import { pushTelemetrySample } from "@/lib/telemetry-history";
@@ -22,7 +23,7 @@ let tickerStep = 0;
 let tickerEventSeq = 100;
 
 export function applyTelemetryPreset(preset: TelemetryPresetId): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	const { history, cpu, mem, telemetry } = buildTelemetryHistoryPreset(preset);
 	const dash = useRouterStore.getState().dashboard;
 	if (!dash) return;
@@ -43,7 +44,7 @@ export function applyTelemetryPreset(preset: TelemetryPresetId): void {
 }
 
 export function applyDevicePreset(preset: DevicePresetId): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	const devices = getDevicesForPreset(preset);
 	if (preset === "worstCase") {
 		for (const [mac, label] of Object.entries(WORST_CASE_DEVICE_LABELS)) {
@@ -67,7 +68,7 @@ export function applyDevicePreset(preset: DevicePresetId): void {
 }
 
 export function applyWifiPreset(preset: WifiPresetId): void {
-	ensureDemoConnected();
+	if (!ensureDemoConnected()) return;
 	const { wifi, wifiAdvanced } = buildWifiPreset(preset);
 	const dash = useRouterStore.getState().dashboard;
 	if (!dash) return;
@@ -76,15 +77,27 @@ export function applyWifiPreset(preset: WifiPresetId): void {
 }
 
 export function applyAccessControlPreset(preset: AccessControlPresetId): void {
-	ensureDemoConnected();
-	const { wlanMacFilter, parentalControls } = buildAccessControlPreset(preset);
+	if (!ensureDemoConnected()) return;
+	const { wlanMacFilter, parentalControls, portForwardingRules, portForwardingStatus } =
+		buildAccessControlPreset(preset);
+	setDevPrivilegeMode(preset === "portForwardingUnsupported" ? "admin" : "adminpldt");
 	const dash = useRouterStore.getState().dashboard;
 	if (!dash) return;
-	useRouterStore.setState({ wlanMacFilter, dashboard: { ...dash, parentalControls } });
-	focusAffectedView("parental");
+	useRouterStore.setState({
+		wlanMacFilter,
+		portForwardingRules,
+		portForwardingStatus,
+		portForwardingError: null,
+		dashboard: { ...dash, parentalControls },
+	});
+	focusAffectedView(
+		"parental",
+		preset === "portForwardingUnsupported" ? "Port Forwarding" : undefined,
+	);
 }
 
 export function tickSyntheticTelemetry(includeRandomEvents: boolean): void {
+	if (!getDevIpcMockSnapshot().active) return;
 	const state = useRouterStore.getState();
 	if (state.connection.status !== "connected" || !state.dashboard) return;
 
