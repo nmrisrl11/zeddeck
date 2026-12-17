@@ -503,19 +503,12 @@ pub fn parse_wlan_clients(xml: &str) -> Result<Vec<ConnectedDevice>, RouterError
 }
 
 /// Parses Wi-Fi SSID slots from `wlan_wlansssidconf_lua.lua`
-/// (`OBJ_WLANAP_ID` + `OBJ_WLANSETTING_ID` + `OBJ_WLANPSK_ID`).
+/// (`OBJ_WLANAP_ID` + `OBJ_WLANSETTING_ID` + `OBJ_WLANPSK_ID`), using the active
+/// `_sessionTmpToken` to decode `<encode>KeyPassphrase</encode>` fields via ZTE's exact
+/// `getDecodeValue` algorithm (AES-256-CBC ZeroPadding with `SHA256(token)` and
+/// `SHA256(reverse(token))[..16]`).
 ///
 /// Maps `DEV.WIFI.RD1` -> `WifiBand::Band24g` and `DEV.WIFI.RD2` -> `WifiBand::Band5g`.
-/// When `<encode>KeyPassphrase</encode>` is present without a session token, falls back
-/// cleanly to Base64 ASCII decoding or raw plaintext.
-pub fn parse_wifi_networks(xml: &str) -> Result<Vec<WifiNetwork>, RouterError> {
-    parse_wifi_networks_with_token(xml, None)
-}
-
-/// Parses Wi-Fi SSID slots from `wlan_wlansssidconf_lua.lua` using the active `_sessionTmpToken`
-/// to decode `<encode>KeyPassphrase</encode>` fields via ZTE's exact `getDecodeValue` algorithm
-/// (AES-256-CBC ZeroPadding with `SHA256(token)` and `SHA256(reverse(token))[..16]`).
-///
 /// Gracefully falls back to standard Base64 UTF-8 ASCII decoding (for older firmware variants)
 /// and finally to raw plaintext if the passphrase is already unencoded.
 pub fn parse_wifi_networks_with_token(
@@ -526,24 +519,7 @@ pub fn parse_wifi_networks_with_token(
     check_doc_error(&doc)?;
 
     let passphrase_encoded = doc.encoded_fields.contains("KeyPassphrase");
-
-    let radio_bands: HashMap<&str, WifiBand> = doc
-        .instances("OBJ_WLANSETTING_ID")
-        .iter()
-        .filter_map(|inst| {
-            let radio_id = inst.get("_InstID")?.trim();
-            let band_raw = inst.get("Band")?.trim();
-            if radio_id.is_empty() {
-                return None;
-            }
-            let band = if band_raw.contains("5G") || radio_id == "DEV.WIFI.RD2" {
-                WifiBand::Band5g
-            } else {
-                WifiBand::Band24g
-            };
-            Some((radio_id, band))
-        })
-        .collect();
+    let radio_bands = radio_band_map(&doc);
 
     let psk_by_ap: HashMap<&str, (&str, Option<String>)> = doc
         .instances("OBJ_WLANPSK_ID")
@@ -1608,8 +1584,8 @@ mod tests {
 
     #[test]
     fn parses_wifi_networks_fixture() {
-        let networks =
-            parse_wifi_networks(FIXTURE_WLAN_SSID_CONF).expect("should parse Wi-Fi networks");
+        let networks = parse_wifi_networks_with_token(FIXTURE_WLAN_SSID_CONF, None)
+            .expect("should parse Wi-Fi networks");
         assert_eq!(networks.len(), 3);
 
         // AP1 -> 2.4G enabled, visible
@@ -1752,7 +1728,7 @@ mod tests {
             Err(RouterError::SessionExpired)
         );
         assert_eq!(
-            parse_wifi_networks(FIXTURE_SESSION_TIMEOUT),
+            parse_wifi_networks_with_token(FIXTURE_SESSION_TIMEOUT, None),
             Err(RouterError::SessionExpired)
         );
         assert_eq!(
@@ -1984,7 +1960,7 @@ mod tests {
     #[test]
     fn handles_malformed_xml_without_leaking_payload() {
         let bad = "<ajax_response_xml_root><OBJ_WLANPSK_ID><ParaValue>SuperSecret</OBJ_WLANPSK_ID>";
-        let err = parse_wifi_networks(bad).expect_err("malformed XML should fail");
+        let err = parse_wifi_networks_with_token(bad, None).expect_err("malformed XML should fail");
         let msg = err.to_string();
         assert!(!msg.contains("SuperSecret"));
     }
@@ -2055,7 +2031,7 @@ mod tests {
         let guest_xml = "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>\
             <OBJ_WLANAP_ID><Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP2</ParaValue><ParaName>WLANViewName</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue><ParaName>Enable</ParaName><ParaValue>1</ParaValue><ParaName>ESSID</ParaName><ParaValue>GuestNet</ParaValue><ParaName>VapIsolationEnable</ParaName><ParaValue>1</ParaValue><ParaName>MaxUserNum</ParaName><ParaValue>12</ParaValue></Instance></OBJ_WLANAP_ID>\
             </ajax_response_xml_root>";
-        let guest_nets = parse_wifi_networks(guest_xml).expect("guest wifi");
+        let guest_nets = parse_wifi_networks_with_token(guest_xml, None).expect("guest wifi");
         assert_eq!(guest_nets[0].vap_isolation_enabled, Some(true));
         assert_eq!(guest_nets[0].max_clients, Some(12));
 

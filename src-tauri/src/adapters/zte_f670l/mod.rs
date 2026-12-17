@@ -483,20 +483,6 @@ impl ZteF670lAdapter {
     }
 }
 
-const WIFI_MAX_CLIENTS_MIN: u16 = 1;
-const WIFI_MAX_CLIENTS_MAX: u16 = 64;
-
-fn validate_wifi_max_clients(max_clients: Option<u16>) -> Result<(), RouterError> {
-    if let Some(limit) = max_clients
-        && !(WIFI_MAX_CLIENTS_MIN..=WIFI_MAX_CLIENTS_MAX).contains(&limit)
-    {
-        return Err(RouterError::ValidationError(format!(
-            "Maximum Wi-Fi clients must be between {WIFI_MAX_CLIENTS_MIN} and {WIFI_MAX_CLIENTS_MAX}."
-        )));
-    }
-    Ok(())
-}
-
 /// Builds the exact form fields for `wlan_wlansssidconf_lua.lua` (`IF_ACTION=Apply`),
 /// encrypting `KeyPassphrase` with AES-256-CBC + RSA-wrapped `encode` parameter when
 /// `encode_passphrase` is `true` (matching ZTE's `commConf.setEncode` + `<encode>KeyPassphrase</encode>`).
@@ -512,7 +498,9 @@ fn build_wifi_update_fields(
     encode_passphrase: bool,
     rsa_pubkey_pem: Option<&str>,
 ) -> Result<Vec<(String, String)>, RouterError> {
-    validate_wifi_max_clients(payload.max_clients)?;
+    if let Some(limit) = payload.max_clients {
+        security::validate_max_clients(limit)?;
+    }
 
     let (beacon_type, wpa_enc, i11_enc) = encryption_params_from_security_mode(security_mode);
     let enable_str = if payload.enabled { "1" } else { "0" };
@@ -765,7 +753,6 @@ impl RouterAdapter for ZteF670lAdapter {
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async move {
             let validated = security::validate_wifi_update(&payload)?;
-            validate_wifi_max_clients(validated.max_clients)?;
 
             // Prime wlanBasic and read current config to get a fresh _sessionTOKEN, PSK ID, and <encode> flags.
             let current_xml = self

@@ -105,9 +105,6 @@ pub(super) fn build_wlan_mac_filter_rule_delete_fields(id: &str) -> Vec<(String,
     ]
 }
 
-const BAND_STEERING_RSSI_MIN: i32 = -95;
-const BAND_STEERING_RSSI_MAX: i32 = -30;
-
 fn validate_wifi_radio_schedule(
     schedule: &WifiRadioSchedule,
 ) -> Result<(u8, u8, u8, u8), RouterError> {
@@ -122,16 +119,8 @@ fn validate_wifi_radio_schedule(
 }
 
 fn validate_band_steering_config(config: &BandSteeringConfig) -> Result<(), RouterError> {
-    if !(BAND_STEERING_RSSI_MIN..=BAND_STEERING_RSSI_MAX).contains(&config.rssi_limit_24g) {
-        return Err(RouterError::ValidationError(format!(
-            "2.4 GHz RSSI threshold must be between {BAND_STEERING_RSSI_MIN} and {BAND_STEERING_RSSI_MAX} dBm."
-        )));
-    }
-    if !(BAND_STEERING_RSSI_MIN..=BAND_STEERING_RSSI_MAX).contains(&config.rssi_limit_5g) {
-        return Err(RouterError::ValidationError(format!(
-            "5 GHz RSSI threshold must be between {BAND_STEERING_RSSI_MIN} and {BAND_STEERING_RSSI_MAX} dBm."
-        )));
-    }
+    security::validate_rssi_limit(config.rssi_limit_24g)?;
+    security::validate_rssi_limit(config.rssi_limit_5g)?;
     Ok(())
 }
 

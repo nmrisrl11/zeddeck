@@ -196,12 +196,6 @@ impl AppState {
         guard.info.clone()
     }
 
-    /// Updates the cached `RouterInfo` for the active session.
-    pub async fn update_cached_info(&self, info: RouterInfo) {
-        let mut guard = self.session.lock().await;
-        guard.info = Some(info);
-    }
-
     /// Returns the active gateway URL and username metadata, if connected.
     pub async fn active_metadata(&self) -> Option<SessionMetadata> {
         let guard = self.session.lock().await;
@@ -318,27 +312,6 @@ pub fn read_profile_from(path: &Path) -> Result<Option<ProfileMetadata>, RouterE
     let profile: ProfileMetadata = serde_json::from_str(&contents)
         .map_err(|_| RouterError::ParseError("Saved connection profile is malformed.".into()))?;
     Ok(Some(profile))
-}
-
-/// Writes non-sensitive profile metadata to `path`, creating parent directories as needed.
-///
-/// Security invariant: `SavedProfile` only contains `gateway_url`, `username`, and
-/// `has_saved_password`; passwords are never written to disk.
-pub fn write_profile_to(path: &Path, profile: &SavedProfile) -> Result<(), RouterError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|_| {
-            RouterError::KeychainError("Failed to prepare local profile directory.".into())
-        })?;
-    }
-
-    let json = serde_json::to_string_pretty(profile).map_err(|_| {
-        RouterError::ParseError("Failed to serialize saved connection profile.".into())
-    })?;
-
-    fs::write(path, json)
-        .map_err(|_| RouterError::KeychainError("Failed to write saved connection profile.".into()))
 }
 
 /// Deletes the profile metadata file at `path`. Succeeds cleanly if the file does not exist.
@@ -531,30 +504,6 @@ pub fn delete_saved_profile_by_id_in_dir(
     Ok(Some(removed))
 }
 
-/// Sets the active profile in `config_dir/profiles.json` and returns it.
-pub fn set_active_profile_in_dir(
-    config_dir: &Path,
-    profile_id: &str,
-) -> Result<SavedRouterProfile, RouterError> {
-    let trimmed_id = profile_id.trim();
-    if trimmed_id.is_empty() || trimmed_id.chars().any(char::is_control) {
-        return Err(RouterError::ValidationError(
-            "Profile identifier cannot be empty.".into(),
-        ));
-    }
-
-    let mut store = load_saved_profiles_from_dir(config_dir)?;
-    let found = store
-        .find_by_id(trimmed_id)
-        .cloned()
-        .ok_or_else(|| RouterError::KeychainError("Saved router profile not found.".into()))?;
-
-    store.active_profile_id = Some(found.id.clone());
-    let profiles_path = config_dir.join(PROFILES_FILE_NAME);
-    write_profiles_store_to(&profiles_path, &store)?;
-    Ok(found)
-}
-
 /// Updates `last_connected_at` (Unix epoch milliseconds) and marks `profile_id` active.
 pub fn touch_profile_last_connected_in_dir(
     config_dir: &Path,
@@ -588,35 +537,6 @@ pub fn load_active_saved_profile_in_dir(
     Ok(store
         .active_profile()
         .map(SavedRouterProfile::to_saved_profile))
-}
-
-/// Upserts a legacy `SavedProfile` into the multi-router store in `config_dir`, preserving
-/// any custom profile name if an entry for the same `(gateway_url, username)` already exists.
-pub fn save_active_saved_profile_in_dir(
-    config_dir: &Path,
-    profile: &SavedProfile,
-) -> Result<SavedRouterProfile, RouterError> {
-    let normalized_gateway =
-        security::normalize_gateway_str(&security::validate_gateway_url(&profile.gateway_url)?);
-    let username = validate_profile_username(&profile.username)?;
-    let existing = load_saved_profiles_from_dir(config_dir)?;
-    let matched = existing
-        .profiles
-        .iter()
-        .find(|p| p.gateway_url == normalized_gateway && p.username == username);
-
-    let to_save = SavedRouterProfile {
-        id: matched.map(|p| p.id.clone()).unwrap_or_default(),
-        name: matched
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| default_profile_name(&normalized_gateway)),
-        gateway_url: normalized_gateway,
-        username,
-        has_saved_password: profile.has_saved_password,
-        last_connected_at: matched.and_then(|p| p.last_connected_at),
-    };
-
-    upsert_saved_profile_in_dir(config_dir, to_save)
 }
 
 /// Deletes the active profile from the multi-router store in `config_dir` and removes any
@@ -780,6 +700,24 @@ mod tests {
         }
     }
 
+    fn write_profile_to(path: &Path, profile: &SavedProfile) -> Result<(), RouterError> {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(|_| {
+                RouterError::KeychainError("Failed to prepare local profile directory.".into())
+            })?;
+        }
+
+        let json = serde_json::to_string_pretty(profile).map_err(|_| {
+            RouterError::ParseError("Failed to serialize saved connection profile.".into())
+        })?;
+
+        fs::write(path, json).map_err(|_| {
+            RouterError::KeychainError("Failed to write saved connection profile.".into())
+        })
+    }
+
     fn sample_info(firmware: &str) -> RouterInfo {
         RouterInfo {
             model: "ZTE F670L".into(),
@@ -911,10 +849,6 @@ mod tests {
         let debug_str = format!("{state:?}");
         assert!(debug_str.contains("connected: true"));
         assert!(debug_str.contains("https://192.168.1.1"));
-
-        let updated_info = sample_info("V9.0.10P1N2");
-        state.update_cached_info(updated_info.clone()).await;
-        assert_eq!(state.cached_info().await, Some(updated_info));
 
         state.clear_session().await;
         assert!(matches!(
@@ -1082,9 +1016,12 @@ mod tests {
         assert_eq!(store.profiles.len(), 2);
         assert_eq!(store.active_profile_id.as_deref(), Some(office.id.as_str()));
 
-        // Switch active profile back to home.
-        let switched = set_active_profile_in_dir(&temp.path, &home.id).unwrap();
-        assert_eq!(switched.id, home.id);
+        // Touching last_connected_at on home marks it active again.
+        let touched_home =
+            touch_profile_last_connected_in_dir(&temp.path, &home.id, 1_750_000_000_000)
+                .unwrap()
+                .expect("home profile should be updated");
+        assert_eq!(touched_home.last_connected_at, Some(1_750_000_000_000));
 
         // Legacy active helper returns home.
         let active_legacy = load_active_saved_profile_in_dir(&temp.path)
@@ -1093,25 +1030,22 @@ mod tests {
         assert_eq!(active_legacy.gateway_url, "https://192.168.1.1");
         assert_eq!(active_legacy.username, "admin");
 
-        // Touching last_connected_at updates office and sets it active.
-        let touched =
-            touch_profile_last_connected_in_dir(&temp.path, &office.id, 1_750_000_000_000)
-                .unwrap()
-                .expect("office profile should be updated");
-        assert_eq!(touched.last_connected_at, Some(1_750_000_000_000));
-
-        // Updating via legacy save_active_saved_profile_in_dir preserves custom profile name.
-        let legacy_updated = save_active_saved_profile_in_dir(
+        // Upserting by matching (gateway_url, username) preserves existing id and last_connected_at.
+        let updated_home = upsert_saved_profile_in_dir(
             &temp.path,
-            &SavedProfile {
+            SavedRouterProfile {
+                id: String::new(),
+                name: "Home Main".into(),
                 gateway_url: "https://192.168.1.1".into(),
                 username: "admin".into(),
                 has_saved_password: true,
+                last_connected_at: None,
             },
         )
         .unwrap();
-        assert_eq!(legacy_updated.id, home.id);
-        assert_eq!(legacy_updated.name, "Home Main");
+        assert_eq!(updated_home.id, home.id);
+        assert_eq!(updated_home.name, "Home Main");
+        assert_eq!(updated_home.last_connected_at, Some(1_750_000_000_000));
 
         // Deleting active profile promotes remaining profile.
         delete_active_saved_profile_in_dir(&temp.path).unwrap();
