@@ -3,6 +3,7 @@ import {
 	AlertCircleIcon,
 	CheckCircle2Icon,
 	Loader2Icon,
+	PinIcon,
 	ShieldBanIcon,
 	ShieldCheckIcon,
 	ZapIcon,
@@ -54,6 +55,7 @@ export interface DeviceDetailsDialogProps {
 		macAddress: string,
 		broadcastIp?: string | null,
 	) => Promise<{ result: WakeOnLanResult | null; error: RouterErrorPayload | null }>;
+	onReserveIp?: (device: ConnectedDevice, nickname: string | undefined) => void;
 }
 
 type WolState =
@@ -70,6 +72,7 @@ export function DeviceDetailsDialog({
 	onOpenChange,
 	onToggleBlock,
 	onSendWakeOnLan,
+	onReserveIp,
 }: DeviceDetailsDialogProps) {
 	const { copiedKey, copy } = useCopyToClipboard();
 	const [wolState, setWolState] = useState<WolState>(null);
@@ -87,6 +90,7 @@ export function DeviceDetailsDialog({
 	const trimmedHostname = device.hostname.trim();
 	const displayName = nickname || trimmedHostname || "Unnamed device";
 	const canMutateMac = device.macAddress.trim().length > 0;
+	const canReserveIp = canMutateMac && device.ipAddress.trim().length > 0 && Boolean(onReserveIp);
 	const activeWol = wolState?.deviceId === device.id ? wolState : null;
 	const isSendingWol = activeWol?.status === "sending";
 	const wolErrorGuidance =
@@ -203,6 +207,21 @@ export function DeviceDetailsDialog({
 									)}
 									<span>{isSendingWol ? "Sending…" : "Wake-on-LAN"}</span>
 								</Button>
+								{canReserveIp && onReserveIp ? (
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() => {
+											setWolState(null);
+											onOpenChange(false);
+											onReserveIp(device, nickname);
+										}}
+									>
+										<PinIcon className="size-3.5" aria-hidden="true" />
+										<span>Reserve IP</span>
+									</Button>
+								) : null}
 								<Button
 									type="button"
 									variant={isBlocked ? "outline" : "destructive-outline"}

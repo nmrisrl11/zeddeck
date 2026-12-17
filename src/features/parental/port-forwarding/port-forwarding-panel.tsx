@@ -84,13 +84,13 @@ export function PortForwardingPanel() {
 
 	const cgnatWan = useMemo(() => findActiveCgnatWan(networkTelemetry), [networkTelemetry]);
 	const isUnsupported = status === "unsupported";
-	const showInitialLoading = status === "idle" || status === "loading";
+	const showInitialLoading = (status === "idle" || status === "loading") && rules.length === 0;
 	const activeError = inlineError ?? (status === "error" ? storeError : null);
 	const errorGuidance = activeError ? getRouterErrorGuidance(activeError) : null;
 
 	const handleRefresh = useCallback(() => {
 		setInlineError(null);
-		void refreshPortForwardingRules();
+		void refreshPortForwardingRules({ force: true });
 	}, [refreshPortForwardingRules]);
 
 	const handleOpenCreate = useCallback(() => {

@@ -289,6 +289,260 @@ export interface NetworkTelemetry {
 }
 
 /**
+ * Read-only GPON / Fiber optical transceiver telemetry reported by the ONT.
+ */
+export interface PonOpticalInfo {
+	rxPowerDbm: number | null;
+	txPowerDbm: number | null;
+	temperatureC: number | null;
+	voltageMv: number | null;
+	biasCurrentMa: number | null;
+	losActive: boolean;
+	onuId: number | null;
+	regStatusCode: number | null;
+	ponUptimeSeconds: number | null;
+}
+
+/**
+ * Read-only LAN DHCP pool & DNS summary reported by the router.
+ */
+export interface DhcpPoolConfig {
+	enabled: boolean;
+	routerIp: string;
+	subnetMask: string;
+	minAddress: string;
+	maxAddress: string;
+	leaseTimeSeconds: number;
+	dnsServer1: string;
+	dnsServer2: string;
+	dnsServerSource: string;
+}
+
+/**
+ * Static DHCP MAC-to-IPv4 reservation rule.
+ */
+export interface DhcpStaticLease {
+	id: string;
+	name: string;
+	macAddress: string;
+	ipAddress: string;
+}
+
+/**
+ * Payload to create (`id: null`) or update (`id: "<instId>"`) a DHCP static lease.
+ */
+export interface DhcpStaticLeasePayload {
+	id: string | null;
+	name: string;
+	macAddress: string;
+	ipAddress: string;
+}
+
+/**
+ * Combined LAN DHCP pool config and static IPv4 reservations.
+ */
+export interface DhcpState {
+	pool: DhcpPoolConfig;
+	staticLeases: DhcpStaticLease[];
+}
+
+/**
+ * Per-band Wi-Fi RF channel, channel width, and transmit power configuration.
+ */
+export interface WifiRadioRfConfig {
+	id: string;
+	band: WifiBand;
+	autoChannel: boolean;
+	autoChannelSkipDfs: boolean;
+	channel: string;
+	availableChannels: string[];
+	bandwidth: string;
+	txPowerPercent: number;
+	standard: string;
+}
+
+/**
+ * Payload to update a Wi-Fi band's RF channel, channel width, and transmit power.
+ */
+export interface WifiRadioRfPayload {
+	id: string;
+	autoChannel: boolean;
+	autoChannelSkipDfs: boolean;
+	channel: string;
+	bandwidth: string;
+	txPowerPercent: number;
+}
+
+/**
+ * Router firewall protection level preset.
+ */
+export type FirewallLevel = "low" | "medium" | "high";
+
+/**
+ * Router DMZ host configuration.
+ */
+export interface DmzConfig {
+	enabled: boolean;
+	internalClient: string;
+	wanInterface: string;
+}
+
+/**
+ * Payload to update DMZ host forwarding settings.
+ */
+export interface DmzPayload {
+	enabled: boolean;
+	internalClient: string;
+}
+
+/**
+ * Router SPI Firewall and Anti-DoS protection configuration.
+ */
+export interface FirewallConfig {
+	enabled: boolean;
+	level: FirewallLevel;
+	dosEnabled: boolean;
+	dosThreshold: number;
+}
+
+/**
+ * Payload to update router SPI Firewall and Anti-DoS settings.
+ */
+export interface FirewallConfigPayload {
+	enabled: boolean;
+	level: FirewallLevel;
+	dosEnabled: boolean;
+	dosThreshold: number;
+}
+
+/**
+ * Router UPnP IGD configuration.
+ */
+export interface UpnpConfig {
+	enabled: boolean;
+	advertisementPeriodMinutes: number;
+	ttl: number;
+}
+
+/**
+ * Payload to update UPnP IGD settings.
+ */
+export interface UpnpConfigPayload {
+	enabled: boolean;
+	advertisementPeriodMinutes: number;
+	ttl: number;
+}
+
+/**
+ * Aggregated router security and UPnP IGD settings.
+ */
+export interface RouterSecurityState {
+	dmz: DmzConfig;
+	firewall: FirewallConfig;
+	upnp: UpnpConfig;
+}
+
+/**
+ * URL filter enforcement mode configured on the router.
+ */
+export type UrlFilterMode = "blacklist" | "whitelist";
+
+/**
+ * Individual router URL filter rule.
+ */
+export interface UrlFilterRule {
+	id: string;
+	name: string;
+	url: string;
+}
+
+/**
+ * Combined URL filter global policy and rule list.
+ */
+export interface UrlFilterState {
+	enabled: boolean;
+	mode: UrlFilterMode;
+	rules: UrlFilterRule[];
+}
+
+/**
+ * Payload to toggle URL filtering or switch blacklist/whitelist mode.
+ */
+export interface UrlFilterPolicyPayload {
+	enabled: boolean;
+	mode: UrlFilterMode;
+}
+
+/**
+ * Payload to create (`id: null`) or update (`id: "<instId>"`) a URL filter rule.
+ */
+export interface UrlFilterRulePayload {
+	id: string | null;
+	name: string;
+	url: string;
+}
+
+/**
+ * Diagnostic probe type executed directly on the router.
+ */
+export type RouterDiagnosticKind = "ping" | "traceroute";
+
+/**
+ * Request payload for router-side Ping or Traceroute diagnostics.
+ */
+export interface RouterDiagnosticRequest {
+	kind: RouterDiagnosticKind;
+	target: string;
+	interfaceId?: string | null;
+}
+
+/**
+ * Result returned from a router-side diagnostic probe.
+ */
+export interface RouterDiagnosticResult {
+	kind: RouterDiagnosticKind;
+	target: string;
+	output: string;
+	completed: boolean;
+	durationMs: number;
+}
+
+/**
+ * Bounded router syslog configuration and recent log entries.
+ */
+export interface RouterLogState {
+	enabled: boolean;
+	level: number;
+	entries: string[];
+	rawText: string;
+}
+
+/**
+ * Read-only Dynamic DNS status and settings (never exposes plaintext password).
+ */
+export interface DdnsConfig {
+	enabled: boolean;
+	provider: string;
+	supportedProviders: string[];
+	username: string;
+	domainName: string;
+	status: string;
+	interfaceId: string;
+	hasPassword: boolean;
+}
+
+/**
+ * Payload to update Dynamic DNS settings on the router.
+ */
+export interface DdnsUpdatePayload {
+	enabled: boolean;
+	provider: string;
+	username: string;
+	password?: string | null;
+	domainName: string;
+}
+
+/**
  * Payload for updating the active router admin account password.
  */
 export interface AdminPasswordPayload {

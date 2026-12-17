@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PowerIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { MetricCards } from "@/features/overview/metric-cards";
+import { PonOpticalCard } from "@/features/overview/pon-optical-card";
 import { RebootConfirmDialog } from "@/features/overview/reboot-confirm-dialog";
 import { RouterSummaryCard } from "@/features/overview/router-summary-card";
 import { WanLanTelemetryCard } from "@/features/overview/wan-lan-telemetry-card";
@@ -10,13 +11,52 @@ import { formatGatewayHost } from "@/lib/formatters";
 import { useRouterStore } from "@/stores/router-store";
 
 export function OverviewView() {
+	const isConnected = useRouterStore((state) => state.connection.status === "connected");
 	const dashboard = useRouterStore((state) => state.dashboard);
 	const networkTelemetry = useRouterStore((state) => state.networkTelemetry);
 	const telemetryHistory = useRouterStore((state) => state.telemetryHistory);
+	const ponOpticalInfo = useRouterStore((state) => state.ponOpticalInfo);
+	const ponOpticalStatus = useRouterStore((state) => state.ponOpticalStatus);
+	const isRefreshingPonOptical = useRouterStore((state) => state.isRefreshingPonOptical);
+	const ponOpticalError = useRouterStore((state) => state.ponOpticalError);
+	const refreshPonOpticalInfo = useRouterStore((state) => state.refreshPonOpticalInfo);
 	const openDevicesWithBand = useRouterStore((state) => state.openDevicesWithBand);
 	const setActiveView = useRouterStore((state) => state.setActiveView);
 
 	const [rebootDialogOpen, setRebootDialogOpen] = useState(false);
+	const lastSyncedAtRef = useRef<number | null>(null);
+	const hasDashboard = dashboard !== null;
+	const lastSyncedAt = dashboard?.status.lastSyncedAt ?? null;
+
+	useEffect(() => {
+		if (!isConnected || !hasDashboard) {
+			lastSyncedAtRef.current = null;
+			return;
+		}
+		if (ponOpticalStatus === "idle") {
+			lastSyncedAtRef.current = lastSyncedAt;
+			void refreshPonOpticalInfo();
+			return;
+		}
+		if (
+			lastSyncedAt !== null &&
+			lastSyncedAtRef.current !== null &&
+			lastSyncedAt !== lastSyncedAtRef.current
+		) {
+			lastSyncedAtRef.current = lastSyncedAt;
+			void refreshPonOpticalInfo({ silent: true });
+		} else if (lastSyncedAt !== null && lastSyncedAtRef.current === null) {
+			lastSyncedAtRef.current = lastSyncedAt;
+		}
+	}, [isConnected, hasDashboard, lastSyncedAt, ponOpticalStatus, refreshPonOpticalInfo]);
+
+	const handleManualPonRefresh = useCallback(() => {
+		void refreshPonOpticalInfo({ force: true });
+	}, [refreshPonOpticalInfo]);
+
+	const handleOpenWifi = useCallback(() => {
+		setActiveView("wifi");
+	}, [setActiveView]);
 
 	const gatewayHost = dashboard?.info ? formatGatewayHost(dashboard.info.gatewayUrl) : undefined;
 
@@ -27,10 +67,18 @@ export function OverviewView() {
 			<RouterSummaryCard
 				dashboard={dashboard}
 				telemetryHistory={telemetryHistory}
-				onOpenWifi={() => setActiveView("wifi")}
+				onOpenWifi={handleOpenWifi}
 			/>
 
 			<WanLanTelemetryCard telemetry={networkTelemetry} telemetryHistory={telemetryHistory} />
+
+			<PonOpticalCard
+				info={ponOpticalInfo}
+				status={ponOpticalStatus}
+				isRefreshing={isRefreshingPonOptical}
+				error={ponOpticalError}
+				onRefresh={handleManualPonRefresh}
+			/>
 
 			<section
 				aria-label="Router power"

@@ -2,10 +2,18 @@ import { APP_CONFIG } from "@/config/app";
 import type {
 	AdminPasswordPayload,
 	BandSteeringConfig,
+	DdnsUpdatePayload,
+	DhcpStaticLeasePayload,
 	DiagnosticKind,
+	DmzPayload,
+	FirewallConfigPayload,
+	FirewallLevel,
 	ParentalControlPayload,
 	PortForwardingPayload,
 	PortForwardingProtocol,
+	UpnpConfigPayload,
+	UrlFilterRulePayload,
+	WifiRadioRfPayload,
 	WifiRadioSchedule,
 	WifiUpdatePayload,
 	WlanMacFilterRulePayload,
@@ -36,6 +44,18 @@ export const MAX_RULE_NAME_BYTES = 32;
 export const MAX_PORT_FORWARDING_NAME_BYTES = 64;
 export const MIN_PORT_NUMBER = 1;
 export const MAX_PORT_NUMBER = 65_535;
+export const MIN_DOS_THRESHOLD = 1;
+export const MAX_DOS_THRESHOLD = 65_535;
+export const MIN_UPNP_AD_PERIOD_MINUTES = 4;
+export const MAX_UPNP_AD_PERIOD_MINUTES = 1_440;
+export const MIN_UPNP_TTL = 1;
+export const MAX_UPNP_TTL = 255;
+export const MIN_WIFI_TX_POWER_PERCENT = 1;
+export const MAX_WIFI_TX_POWER_PERCENT = 100;
+export const MAX_URL_FILTER_LENGTH = 128;
+export const MAX_DDNS_USERNAME_LENGTH = 64;
+export const MAX_DDNS_PASSWORD_LENGTH = 64;
+export const MAX_DDNS_DOMAIN_LENGTH = 128;
 export const MIN_WPA_PASSPHRASE_LENGTH = 8;
 export const MAX_WPA_PASSPHRASE_LENGTH = 63;
 const MIN_ADMIN_PASSWORD_LENGTH = 8;
@@ -1046,6 +1066,200 @@ export function validatePortForwardingPayload(
 	};
 }
 
+const VALID_FIREWALL_LEVELS: ReadonlySet<FirewallLevel> = new Set(["low", "medium", "high"]);
+
+/**
+ * Validates and normalizes a `DhcpStaticLeasePayload` before sending to the router.
+ *
+ * Reuses `validateRuleName`, `validateMacAddress`, and `validatePortForwardingLanIp`
+ * (strict RFC1918 LAN host IPv4).
+ */
+export function validateDhcpStaticLeasePayload(
+	payload: DhcpStaticLeasePayload,
+): ValidationResult<DhcpStaticLeasePayload> {
+	let id: string | null = null;
+	if (payload.id !== null) {
+		const trimmedId = payload.id.trim();
+		if (trimmedId.length === 0 || trimmedId === "-1" || CONTROL_CHAR_PATTERN.test(trimmedId)) {
+			return { valid: false, error: "DHCP static lease identifier is invalid." };
+		}
+		id = trimmedId;
+	}
+
+	const nameResult = validateRuleName(payload.name);
+	if (!nameResult.valid) {
+		return nameResult;
+	}
+
+	const macResult = validateMacAddress(payload.macAddress);
+	if (!macResult.valid) {
+		return macResult;
+	}
+
+	const ipResult = validatePortForwardingLanIp(payload.ipAddress);
+	if (!ipResult.valid) {
+		return ipResult;
+	}
+
+	return {
+		valid: true,
+		value: {
+			id,
+			name: nameResult.value,
+			macAddress: macResult.value,
+			ipAddress: ipResult.value,
+		},
+	};
+}
+
+/**
+ * Validates and normalizes a `WifiRadioRfPayload` before sending to the router.
+ */
+export function validateWifiRfPayload(
+	payload: WifiRadioRfPayload,
+): ValidationResult<WifiRadioRfPayload> {
+	const id = payload.id.trim();
+	if (id.length === 0 || CONTROL_CHAR_PATTERN.test(id)) {
+		return { valid: false, error: "Wi-Fi radio identifier is invalid." };
+	}
+
+	const channel = payload.channel.trim();
+	if (channel.length === 0 || channel.length > 32 || CONTROL_CHAR_PATTERN.test(channel)) {
+		return { valid: false, error: "Select a valid Wi-Fi channel." };
+	}
+
+	const bandwidth = payload.bandwidth.trim();
+	if (bandwidth.length === 0 || bandwidth.length > 32 || CONTROL_CHAR_PATTERN.test(bandwidth)) {
+		return { valid: false, error: "Select a valid Wi-Fi channel width." };
+	}
+
+	if (
+		!Number.isInteger(payload.txPowerPercent) ||
+		payload.txPowerPercent < MIN_WIFI_TX_POWER_PERCENT ||
+		payload.txPowerPercent > MAX_WIFI_TX_POWER_PERCENT
+	) {
+		return {
+			valid: false,
+			error: `Transmit power must be between ${MIN_WIFI_TX_POWER_PERCENT}% and ${MAX_WIFI_TX_POWER_PERCENT}%.`,
+		};
+	}
+
+	return {
+		valid: true,
+		value: {
+			id,
+			autoChannel: payload.autoChannel,
+			autoChannelSkipDfs: payload.autoChannelSkipDfs,
+			channel,
+			bandwidth,
+			txPowerPercent: payload.txPowerPercent,
+		},
+	};
+}
+
+/**
+ * Validates and normalizes a `DmzPayload` before sending to the router.
+ *
+ * When enabled, requires a strict RFC1918 private LAN host IPv4 address.
+ * When disabled, allows an empty string or a valid RFC1918 LAN host IPv4.
+ */
+export function validateDmzPayload(payload: DmzPayload): ValidationResult<DmzPayload> {
+	const trimmedIp = payload.internalClient.trim();
+	if (!payload.enabled && trimmedIp.length === 0) {
+		return {
+			valid: true,
+			value: { enabled: false, internalClient: "" },
+		};
+	}
+
+	const ipResult = validatePortForwardingLanIp(trimmedIp);
+	if (!ipResult.valid) {
+		return {
+			valid: false,
+			error: payload.enabled
+				? ipResult.error
+				: "Enter a valid private LAN IPv4 address or clear the DMZ host IP.",
+		};
+	}
+
+	return {
+		valid: true,
+		value: {
+			enabled: payload.enabled,
+			internalClient: ipResult.value,
+		},
+	};
+}
+
+/**
+ * Validates a `FirewallConfigPayload` (`level` enum + Anti-DoS `dosThreshold` `1..=65535`).
+ */
+export function validateFirewallConfigPayload(
+	payload: FirewallConfigPayload,
+): ValidationResult<FirewallConfigPayload> {
+	if (!VALID_FIREWALL_LEVELS.has(payload.level)) {
+		return {
+			valid: false,
+			error: "Select a valid firewall protection level (Low, Medium, or High).",
+		};
+	}
+
+	if (
+		!Number.isInteger(payload.dosThreshold) ||
+		payload.dosThreshold < MIN_DOS_THRESHOLD ||
+		payload.dosThreshold > MAX_DOS_THRESHOLD
+	) {
+		return {
+			valid: false,
+			error: `Anti-DoS threshold must be a whole number between ${MIN_DOS_THRESHOLD} and ${MAX_DOS_THRESHOLD}.`,
+		};
+	}
+
+	return {
+		valid: true,
+		value: {
+			enabled: payload.enabled,
+			level: payload.level,
+			dosEnabled: payload.dosEnabled,
+			dosThreshold: payload.dosThreshold,
+		},
+	};
+}
+
+/**
+ * Validates a `UpnpConfigPayload` (`advertisementPeriodMinutes` `4..=1440`, `ttl` `1..=255`).
+ */
+export function validateUpnpConfigPayload(
+	payload: UpnpConfigPayload,
+): ValidationResult<UpnpConfigPayload> {
+	if (
+		!Number.isInteger(payload.advertisementPeriodMinutes) ||
+		payload.advertisementPeriodMinutes < MIN_UPNP_AD_PERIOD_MINUTES ||
+		payload.advertisementPeriodMinutes > MAX_UPNP_AD_PERIOD_MINUTES
+	) {
+		return {
+			valid: false,
+			error: `Advertisement period must be a whole number between ${MIN_UPNP_AD_PERIOD_MINUTES} and ${MAX_UPNP_AD_PERIOD_MINUTES} minutes.`,
+		};
+	}
+
+	if (!Number.isInteger(payload.ttl) || payload.ttl < MIN_UPNP_TTL || payload.ttl > MAX_UPNP_TTL) {
+		return {
+			valid: false,
+			error: `UPnP TTL must be a whole number between ${MIN_UPNP_TTL} and ${MAX_UPNP_TTL} hops.`,
+		};
+	}
+
+	return {
+		valid: true,
+		value: {
+			enabled: payload.enabled,
+			advertisementPeriodMinutes: payload.advertisementPeriodMinutes,
+			ttl: payload.ttl,
+		},
+	};
+}
+
 /**
  * Evaluates live ZTE F670L admin password requirements for inline UI feedback
  * without echoing any password values.
@@ -1436,4 +1650,131 @@ export function validateDiagnosticCount(
 	}
 
 	return { valid: true, value: count };
+}
+
+/**
+ * Validates and normalizes a `UrlFilterRulePayload` (`name` 1–32 UTF-8 bytes,
+ * `url` 1–128 printable ASCII characters without whitespace or control chars).
+ */
+export function validateUrlFilterRulePayload(
+	payload: UrlFilterRulePayload,
+): ValidationResult<UrlFilterRulePayload> {
+	let id: string | null = null;
+	if (payload.id !== null) {
+		const trimmedId = payload.id.trim();
+		if (trimmedId.length === 0 || trimmedId === "-1" || CONTROL_CHAR_PATTERN.test(trimmedId)) {
+			return { valid: false, error: "URL filter rule identifier is invalid." };
+		}
+		id = trimmedId;
+	}
+
+	const nameResult = validateRuleName(payload.name);
+	if (!nameResult.valid) {
+		return nameResult;
+	}
+
+	const trimmedUrl = payload.url.trim();
+	if (trimmedUrl.length === 0) {
+		return { valid: false, error: "URL or domain cannot be empty." };
+	}
+	if (trimmedUrl.length > MAX_URL_FILTER_LENGTH) {
+		return {
+			valid: false,
+			error: `URL or domain must be ${MAX_URL_FILTER_LENGTH} characters or fewer.`,
+		};
+	}
+	if (ASCII_WHITESPACE_PATTERN.test(trimmedUrl) || hasNonPrintableAscii(trimmedUrl)) {
+		return {
+			valid: false,
+			error: "URL or domain must use printable ASCII characters without spaces.",
+		};
+	}
+
+	return {
+		valid: true,
+		value: {
+			id,
+			name: nameResult.value,
+			url: trimmedUrl,
+		},
+	};
+}
+
+/**
+ * Validates and normalizes a `DdnsUpdatePayload`.
+ *
+ * Security invariant: Never echoes the password in validation error messages.
+ */
+export function validateDdnsUpdatePayload(
+	payload: DdnsUpdatePayload,
+): ValidationResult<DdnsUpdatePayload> {
+	const provider = payload.provider.trim();
+	const username = payload.username.trim();
+	const domainName = payload.domainName.trim().toLowerCase();
+	const password = payload.password ?? null;
+
+	if (payload.enabled) {
+		if (provider.length === 0 || provider.length > 64 || hasNonPrintableAscii(provider)) {
+			return { valid: false, error: "Select a valid Dynamic DNS provider." };
+		}
+		if (
+			username.length === 0 ||
+			username.length > MAX_DDNS_USERNAME_LENGTH ||
+			hasNonPrintableAscii(username)
+		) {
+			return {
+				valid: false,
+				error: `DDNS username must be 1 to ${MAX_DDNS_USERNAME_LENGTH} printable ASCII characters.`,
+			};
+		}
+		if (
+			domainName.length === 0 ||
+			domainName.length > MAX_DDNS_DOMAIN_LENGTH ||
+			!isValidRfcHostname(domainName)
+		) {
+			return {
+				valid: false,
+				error: "Enter a valid DDNS domain hostname (e.g. myhome.ddns.net).",
+			};
+		}
+	} else {
+		if (provider.length > 64 || hasNonPrintableAscii(provider)) {
+			return { valid: false, error: "Dynamic DNS provider value is invalid." };
+		}
+		if (username.length > MAX_DDNS_USERNAME_LENGTH || hasNonPrintableAscii(username)) {
+			return {
+				valid: false,
+				error: `DDNS username must be ${MAX_DDNS_USERNAME_LENGTH} printable ASCII characters or fewer.`,
+			};
+		}
+		if (
+			domainName.length > 0 &&
+			(domainName.length > MAX_DDNS_DOMAIN_LENGTH || !isValidRfcHostname(domainName))
+		) {
+			return {
+				valid: false,
+				error: "Enter a valid DDNS domain hostname or clear the field.",
+			};
+		}
+	}
+
+	if (password !== null && password.length > 0) {
+		if (password.length > MAX_DDNS_PASSWORD_LENGTH || hasNonPrintableAscii(password)) {
+			return {
+				valid: false,
+				error: `DDNS password must be ${MAX_DDNS_PASSWORD_LENGTH} printable ASCII characters or fewer.`,
+			};
+		}
+	}
+
+	return {
+		valid: true,
+		value: {
+			enabled: payload.enabled,
+			provider,
+			username,
+			password: password !== null && password.length > 0 ? password : null,
+			domainName,
+		},
+	};
 }

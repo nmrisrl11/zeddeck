@@ -9,17 +9,17 @@ export function WifiView() {
 	return (
 		<section aria-label="Wi-Fi management" className="space-y-4">
 			<Tabs defaultValue="networks" className="gap-4">
-				<TabsList className="h-auto flex-wrap gap-1 rounded-xl p-1">
+				<TabsList className="w-fit max-w-full flex-wrap justify-start gap-1 rounded-xl p-1">
 					<TabsTrigger value="networks" className="rounded-lg px-3 py-1.5 text-xs">
-						<WifiIcon className="size-3.5" aria-hidden="true" />
+						<WifiIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>Networks</span>
 					</TabsTrigger>
 					<TabsTrigger value="advanced" className="rounded-lg px-3 py-1.5 text-xs">
-						<SlidersHorizontalIcon className="size-3.5" aria-hidden="true" />
+						<SlidersHorizontalIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>Radio &amp; Advanced</span>
 					</TabsTrigger>
 					<TabsTrigger value="scanner" className="rounded-lg px-3 py-1.5 text-xs">
-						<RadarIcon className="size-3.5" aria-hidden="true" />
+						<RadarIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>Nearby Scan</span>
 					</TabsTrigger>
 				</TabsList>

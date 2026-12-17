@@ -63,8 +63,8 @@ export function PortForwardingDevicePicker({
 									className="size-3.5 shrink-0 text-muted-foreground"
 									aria-hidden="true"
 								/>
-								<span className="truncate font-medium">{label}</span>
-								<span className="ml-auto font-mono text-[11px] text-muted-foreground tabular-nums">
+								<span className="max-w-52 truncate font-medium">{label}</span>
+								<span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
 									{ip}
 								</span>
 							</SelectItem>

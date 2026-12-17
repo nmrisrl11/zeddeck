@@ -14,9 +14,13 @@ import {
 	validateAdminPassword,
 	validateAdminPasswordChange,
 	validateBandSteeringConfig,
+	validateDdnsUpdatePayload,
 	validateDeviceNickname,
+	validateDhcpStaticLeasePayload,
 	validateDiagnosticCount,
 	validateDiagnosticTarget,
+	validateDmzPayload,
+	validateFirewallConfigPayload,
 	validateGatewayUrl,
 	validateMacAddress,
 	validateMaxClients,
@@ -32,9 +36,12 @@ import {
 	validateRuleName,
 	validateSsid,
 	validateTimeHhmm,
+	validateUpnpConfigPayload,
+	validateUrlFilterRulePayload,
 	validateUsername,
 	validateWifiPassword,
 	validateWifiRadioSchedule,
+	validateWifiRfPayload,
 	validateWifiUpdate,
 	validateWlanMacFilterRule,
 	validateWpaPassphrase,
@@ -937,5 +944,273 @@ describe("validatePortForwardingPayload & port forwarding validators", () => {
 				internalPortEnd: 80,
 			}).valid,
 		).toBe(false);
+	});
+});
+
+describe("Group 2 Wave 1 validators (DHCP, Wi-Fi RF, DMZ, Firewall, UPnP)", () => {
+	it("validates and normalizes DHCP static lease payloads", () => {
+		expect(
+			validateDhcpStaticLeasePayload({
+				id: "  IGD.DHCPB1  ",
+				name: "  Homelab NAS  ",
+				macAddress: "aa-bb-cc-dd-ee-10",
+				ipAddress: " 192.168.1.50 ",
+			}),
+		).toEqual({
+			valid: true,
+			value: {
+				id: "IGD.DHCPB1",
+				name: "Homelab NAS",
+				macAddress: "AA:BB:CC:DD:EE:10",
+				ipAddress: "192.168.1.50",
+			},
+		});
+
+		expect(
+			validateDhcpStaticLeasePayload({
+				id: "-1",
+				name: "NAS",
+				macAddress: "AA:BB:CC:DD:EE:10",
+				ipAddress: "192.168.1.50",
+			}).valid,
+		).toBe(false);
+		expect(
+			validateDhcpStaticLeasePayload({
+				id: null,
+				name: "NAS",
+				macAddress: "00:00:00:00:00:00",
+				ipAddress: "192.168.1.50",
+			}).valid,
+		).toBe(false);
+		expect(
+			validateDhcpStaticLeasePayload({
+				id: null,
+				name: "NAS",
+				macAddress: "AA:BB:CC:DD:EE:10",
+				ipAddress: "8.8.8.8",
+			}).valid,
+		).toBe(false);
+	});
+
+	it("validates Wi-Fi RF channel, bandwidth, and TX power payloads", () => {
+		expect(
+			validateWifiRfPayload({
+				id: " DEV.WIFI.RD2 ",
+				autoChannel: false,
+				autoChannelSkipDfs: true,
+				channel: " 36 ",
+				bandwidth: " 80MHz ",
+				txPowerPercent: 80,
+			}),
+		).toEqual({
+			valid: true,
+			value: {
+				id: "DEV.WIFI.RD2",
+				autoChannel: false,
+				autoChannelSkipDfs: true,
+				channel: "36",
+				bandwidth: "80MHz",
+				txPowerPercent: 80,
+			},
+		});
+
+		expect(
+			validateWifiRfPayload({
+				id: "",
+				autoChannel: true,
+				autoChannelSkipDfs: false,
+				channel: "Auto",
+				bandwidth: "20MHz",
+				txPowerPercent: 100,
+			}).valid,
+		).toBe(false);
+		expect(
+			validateWifiRfPayload({
+				id: "DEV.WIFI.RD1",
+				autoChannel: true,
+				autoChannelSkipDfs: false,
+				channel: "Auto",
+				bandwidth: "20MHz",
+				txPowerPercent: 0,
+			}).valid,
+		).toBe(false);
+		expect(
+			validateWifiRfPayload({
+				id: "DEV.WIFI.RD1",
+				autoChannel: true,
+				autoChannelSkipDfs: false,
+				channel: "Auto",
+				bandwidth: "20MHz",
+				txPowerPercent: 101,
+			}).valid,
+		).toBe(false);
+	});
+
+	it("validates DMZ, Firewall/Anti-DoS, and UPnP payloads against firmware bounds", () => {
+		expect(validateDmzPayload({ enabled: false, internalClient: "  " })).toEqual({
+			valid: true,
+			value: { enabled: false, internalClient: "" },
+		});
+		expect(validateDmzPayload({ enabled: true, internalClient: "192.168.1.90" })).toEqual({
+			valid: true,
+			value: { enabled: true, internalClient: "192.168.1.90" },
+		});
+		expect(validateDmzPayload({ enabled: true, internalClient: "" }).valid).toBe(false);
+		expect(validateDmzPayload({ enabled: true, internalClient: "127.0.0.1" }).valid).toBe(false);
+		expect(validateDmzPayload({ enabled: false, internalClient: "8.8.8.8" }).valid).toBe(false);
+
+		expect(
+			validateFirewallConfigPayload({
+				enabled: true,
+				level: "medium",
+				dosEnabled: true,
+				dosThreshold: 100,
+			}),
+		).toEqual({
+			valid: true,
+			value: { enabled: true, level: "medium", dosEnabled: true, dosThreshold: 100 },
+		});
+		expect(
+			validateFirewallConfigPayload({
+				enabled: true,
+				level: "high",
+				dosEnabled: true,
+				dosThreshold: 0,
+			}).valid,
+		).toBe(false);
+		expect(
+			validateFirewallConfigPayload({
+				enabled: true,
+				level: "high",
+				dosEnabled: true,
+				dosThreshold: 65_536,
+			}).valid,
+		).toBe(false);
+
+		expect(
+			validateUpnpConfigPayload({
+				enabled: true,
+				advertisementPeriodMinutes: 30,
+				ttl: 4,
+			}),
+		).toEqual({
+			valid: true,
+			value: { enabled: true, advertisementPeriodMinutes: 30, ttl: 4 },
+		});
+		expect(
+			validateUpnpConfigPayload({ enabled: true, advertisementPeriodMinutes: 3, ttl: 4 }).valid,
+		).toBe(false);
+		expect(
+			validateUpnpConfigPayload({ enabled: true, advertisementPeriodMinutes: 1441, ttl: 4 }).valid,
+		).toBe(false);
+		expect(
+			validateUpnpConfigPayload({ enabled: true, advertisementPeriodMinutes: 30, ttl: 0 }).valid,
+		).toBe(false);
+		expect(
+			validateUpnpConfigPayload({ enabled: true, advertisementPeriodMinutes: 30, ttl: 256 }).valid,
+		).toBe(false);
+	});
+});
+
+describe("Group 2 Wave 2 validators (URL Filter & DDNS)", () => {
+	it("validates URL filter rule payloads (1–32B name, 1–128 printable ASCII URL without spaces)", () => {
+		expect(
+			validateUrlFilterRulePayload({
+				id: "  IGD.FWURL1  ",
+				name: "  Social Media  ",
+				url: "  example.com/feed  ",
+			}),
+		).toEqual({
+			valid: true,
+			value: {
+				id: "IGD.FWURL1",
+				name: "Social Media",
+				url: "example.com/feed",
+			},
+		});
+
+		expect(validateUrlFilterRulePayload({ id: "-1", name: "Test", url: "example.com" }).valid).toBe(
+			false,
+		);
+		expect(validateUrlFilterRulePayload({ id: null, name: "", url: "example.com" }).valid).toBe(
+			false,
+		);
+		expect(validateUrlFilterRulePayload({ id: null, name: "Test", url: "   " }).valid).toBe(false);
+		expect(
+			validateUrlFilterRulePayload({ id: null, name: "Test", url: "bad host.com" }).valid,
+		).toBe(false);
+		expect(
+			validateUrlFilterRulePayload({ id: null, name: "Test", url: `${"a".repeat(125)}.com` }).valid,
+		).toBe(false);
+	});
+
+	it("validates DDNS update payloads without echoing passwords in errors", () => {
+		expect(
+			validateDdnsUpdatePayload({
+				enabled: true,
+				provider: " No-IP ",
+				username: " homelab ",
+				password: "SecretDdnsPassword!",
+				domainName: " MyHome.DDNS.NET ",
+			}),
+		).toEqual({
+			valid: true,
+			value: {
+				enabled: true,
+				provider: "No-IP",
+				username: "homelab",
+				password: "SecretDdnsPassword!",
+				domainName: "myhome.ddns.net",
+			},
+		});
+
+		expect(
+			validateDdnsUpdatePayload({
+				enabled: false,
+				provider: "",
+				username: "",
+				password: "",
+				domainName: "",
+			}),
+		).toEqual({
+			valid: true,
+			value: {
+				enabled: false,
+				provider: "",
+				username: "",
+				password: null,
+				domainName: "",
+			},
+		});
+
+		expect(
+			validateDdnsUpdatePayload({
+				enabled: true,
+				provider: "",
+				username: "user",
+				domainName: "myhome.ddns.net",
+			}).valid,
+		).toBe(false);
+		expect(
+			validateDdnsUpdatePayload({
+				enabled: true,
+				provider: "No-IP",
+				username: "user",
+				domainName: "not a domain!",
+			}).valid,
+		).toBe(false);
+
+		const badPass = "SecretNonAscii\u00e9Pass";
+		const passRes = validateDdnsUpdatePayload({
+			enabled: true,
+			provider: "No-IP",
+			username: "user",
+			password: badPass,
+			domainName: "myhome.ddns.net",
+		});
+		expect(passRes.valid).toBe(false);
+		if (!passRes.valid) {
+			expect(passRes.error).not.toContain(badPass);
+		}
 	});
 });

@@ -5,7 +5,7 @@ import {
 	requestNotificationPermission,
 	sendDesktopNotification,
 	writeKnownMacs,
-} from "@/hooks/use-unknown-device-alerts";
+} from "@/lib/unknown-device-alerts";
 import {
 	appendDeviceEvents,
 	clearDeviceEvents,
@@ -26,27 +26,39 @@ import {
 	connectRouter,
 	connectSavedProfile as connectSavedProfileApi,
 	connectSavedRouter,
+	deleteDhcpStaticLease as deleteDhcpStaticLeaseApi,
 	deleteParentalControl as deleteParentalControlApi,
 	deletePortForwardingRule as deletePortForwardingRuleApi,
 	deleteRouterProfile as deleteRouterProfileApi,
+	deleteUrlFilterRule as deleteUrlFilterRuleApi,
 	deleteWlanMacFilterRule as deleteWlanMacFilterRuleApi,
 	disconnectRouter,
 	fetchDashboardState,
 	getAutostartEnabled as getAutostartEnabledApi,
+	getDdnsConfig,
+	getDhcpState,
 	getNativeNotificationStatus as getNativeNotificationStatusApi,
 	getNetworkTelemetry,
+	getPonOpticalInfo,
 	getPortForwardingRules,
+	getRouterLogs,
+	getRouterSecurityState,
 	getSavedProfile,
 	getSavedProfiles,
+	getUrlFilterState,
 	getWifiAdvancedSettings,
+	getWifiRfConfigs,
 	getWlanMacFilterState,
 	installAppUpdate as installAppUpdateApi,
 	parseRouterError,
 	rebootRouter as rebootRouterApi,
 	runLocalDiagnostic as runLocalDiagnosticApi,
+	runRouterDiagnostic as runRouterDiagnosticApi,
+	saveDhcpStaticLease as saveDhcpStaticLeaseApi,
 	saveParentalControl as saveParentalControlApi,
 	savePortForwardingRule as savePortForwardingRuleApi,
 	saveRouterProfile as saveRouterProfileApi,
+	saveUrlFilterRule as saveUrlFilterRuleApi,
 	saveWlanMacFilterRule as saveWlanMacFilterRuleApi,
 	scanSurroundingWifi as scanSurroundingWifiApi,
 	sendWakeOnLan as sendWakeOnLanApi,
@@ -54,13 +66,19 @@ import {
 	setBandSteeringEnabled as setBandSteeringEnabledApi,
 	setIsolateAllSsid as setIsolateAllSsidApi,
 	setMinimizeToTray as setMinimizeToTrayApi,
+	setUrlFilterPolicy as setUrlFilterPolicyApi,
 	setWifiRadioEnabled as setWifiRadioEnabledApi,
 	setWifiRadioSchedule as setWifiRadioScheduleApi,
 	setWlanMacFilterPolicy as setWlanMacFilterPolicyApi,
 	setWpsEnabled as setWpsEnabledApi,
 	triggerChannelRefresh as triggerChannelRefreshApi,
 	updateBandSteeringConfig as updateBandSteeringConfigApi,
+	updateDdnsConfig as updateDdnsConfigApi,
+	updateDmzConfig as updateDmzConfigApi,
+	updateFirewallConfig as updateFirewallConfigApi,
+	updateUpnpConfig as updateUpnpConfigApi,
 	updateWifiNetwork as updateWifiNetworkApi,
+	updateWifiRfConfig as updateWifiRfConfigApi,
 } from "@/lib/tauri-api";
 import {
 	createTelemetryHistory,
@@ -75,23 +93,40 @@ import type {
 	ConnectionState,
 	ConnectRouterPayload,
 	DashboardState,
+	DdnsConfig,
+	DdnsUpdatePayload,
 	DeviceInterface,
+	DhcpState,
+	DhcpStaticLeasePayload,
 	DiagnosticRequest,
 	DiagnosticResult,
+	DmzPayload,
+	FirewallConfigPayload,
 	NearbyWifiNetwork,
 	NetworkTelemetry,
 	NotificationStatus,
 	ParentalControlPayload,
+	PonOpticalInfo,
 	PortForwardingPayload,
 	PortForwardingRule,
+	RouterDiagnosticRequest,
+	RouterDiagnosticResult,
 	RouterErrorPayload,
 	RouterInfo,
+	RouterLogState,
+	RouterSecurityState,
 	SavedProfile,
 	SavedProfilesStore,
 	SaveRouterProfilePayload,
+	UpnpConfigPayload,
+	UrlFilterPolicyPayload,
+	UrlFilterRulePayload,
+	UrlFilterState,
 	WakeOnLanResult,
 	WifiAdvancedSettings,
 	WifiBand,
+	WifiRadioRfConfig,
+	WifiRadioRfPayload,
 	WifiRadioSchedule,
 	WifiUpdatePayload,
 	WlanMacFilterMode,
@@ -101,7 +136,16 @@ import type {
 
 export type NavView = "overview" | "devices" | "wifi" | "parental" | "system";
 export type DeviceBandFilter = "all" | DeviceInterface;
-export type PortForwardingStatus = "idle" | "loading" | "ready" | "unsupported" | "error";
+export type FeatureLoadStatus = "idle" | "loading" | "ready" | "unsupported" | "error";
+export type PortForwardingStatus = FeatureLoadStatus;
+export type PonOpticalStatus = FeatureLoadStatus;
+
+export interface RefreshFeatureOptions {
+	readonly force?: boolean;
+	readonly silent?: boolean;
+}
+
+export type RefreshPonOpticalOptions = RefreshFeatureOptions;
 
 export interface WanAlertBanner {
 	readonly status: "offline" | "restored";
@@ -113,8 +157,9 @@ export interface RefreshDashboardOptions {
 	readonly force?: boolean;
 }
 
-export const DEFAULT_POLLING_INTERVAL_MS: PollingIntervalMs = 15_000;
+const DEFAULT_POLLING_INTERVAL_MS: PollingIntervalMs = 15_000;
 export const REFRESH_THROTTLE_MS = 1_500;
+const MAX_RECENT_UNKNOWN_DEVICES = 50;
 
 /**
  * Non-sensitive desktop preference storage keys (scoped via `storage-scope.ts`:
@@ -196,6 +241,23 @@ function extractWifiDevices(devices: readonly ConnectedDevice[]): readonly Conne
 	return devices.filter((device) => device.interface !== "lan");
 }
 
+function isSamePonOpticalInfo(prev: PonOpticalInfo | null, next: PonOpticalInfo): boolean {
+	if (prev === null) {
+		return false;
+	}
+	return (
+		prev.rxPowerDbm === next.rxPowerDbm &&
+		prev.txPowerDbm === next.txPowerDbm &&
+		prev.temperatureC === next.temperatureC &&
+		prev.voltageMv === next.voltageMv &&
+		prev.biasCurrentMa === next.biasCurrentMa &&
+		prev.losActive === next.losActive &&
+		prev.onuId === next.onuId &&
+		prev.regStatusCode === next.regStatusCode &&
+		prev.ponUptimeSeconds === next.ponUptimeSeconds
+	);
+}
+
 function evaluateWanOnlineState(telemetry: NetworkTelemetry): {
 	online: boolean | null;
 	wanName: string;
@@ -218,9 +280,41 @@ export interface RouterStoreState {
 	portForwardingStatus: PortForwardingStatus;
 	isRefreshingPortForwarding: boolean;
 	portForwardingError: RouterErrorPayload | null;
+	dhcpState: DhcpState | null;
+	dhcpStatus: FeatureLoadStatus;
+	isRefreshingDhcp: boolean;
+	dhcpError: RouterErrorPayload | null;
+	wifiRfConfigs: WifiRadioRfConfig[];
+	wifiRfStatus: FeatureLoadStatus;
+	isRefreshingWifiRf: boolean;
+	wifiRfError: RouterErrorPayload | null;
+	securityState: RouterSecurityState | null;
+	securityStatus: FeatureLoadStatus;
+	isRefreshingSecurity: boolean;
+	securityError: RouterErrorPayload | null;
+	urlFilterState: UrlFilterState | null;
+	urlFilterStatus: FeatureLoadStatus;
+	isRefreshingUrlFilter: boolean;
+	urlFilterError: RouterErrorPayload | null;
+	routerLogs: RouterLogState | null;
+	routerLogsStatus: FeatureLoadStatus;
+	isRefreshingRouterLogs: boolean;
+	routerLogsError: RouterErrorPayload | null;
+	routerDiagnosticResult: RouterDiagnosticResult | null;
+	isRunningRouterDiagnostic: boolean;
+	routerDiagnosticError: RouterErrorPayload | null;
+	routerDiagnosticUnsupported: boolean;
+	ddnsConfig: DdnsConfig | null;
+	ddnsStatus: FeatureLoadStatus;
+	isRefreshingDdns: boolean;
+	ddnsError: RouterErrorPayload | null;
 	wifiAdvanced: WifiAdvancedSettings | null;
 	wifiAdvancedLoading: boolean;
 	networkTelemetry: NetworkTelemetry | null;
+	ponOpticalInfo: PonOpticalInfo | null;
+	ponOpticalStatus: PonOpticalStatus;
+	isRefreshingPonOptical: boolean;
+	ponOpticalError: string | null;
 	telemetryHistory: TelemetryHistory;
 	deviceEvents: DeviceActivityEvent[];
 	nearbyNetworks: NearbyWifiNetwork[];
@@ -271,9 +365,29 @@ export interface RouterStoreActions {
 	) => Promise<RouterErrorPayload | null>;
 	saveWlanMacFilterRule: (payload: WlanMacFilterRulePayload) => Promise<RouterErrorPayload | null>;
 	deleteWlanMacFilterRule: (id: string) => Promise<RouterErrorPayload | null>;
-	refreshPortForwardingRules: () => Promise<RouterErrorPayload | null>;
+	refreshPortForwardingRules: (
+		options?: RefreshFeatureOptions,
+	) => Promise<RouterErrorPayload | null>;
 	savePortForwardingRule: (payload: PortForwardingPayload) => Promise<RouterErrorPayload | null>;
 	deletePortForwardingRule: (id: string) => Promise<RouterErrorPayload | null>;
+	refreshDhcpState: (options?: RefreshFeatureOptions) => Promise<RouterErrorPayload | null>;
+	saveDhcpStaticLease: (payload: DhcpStaticLeasePayload) => Promise<RouterErrorPayload | null>;
+	deleteDhcpStaticLease: (id: string) => Promise<RouterErrorPayload | null>;
+	refreshWifiRfConfigs: (options?: RefreshFeatureOptions) => Promise<RouterErrorPayload | null>;
+	updateWifiRfConfig: (payload: WifiRadioRfPayload) => Promise<RouterErrorPayload | null>;
+	refreshSecurityState: (options?: RefreshFeatureOptions) => Promise<RouterErrorPayload | null>;
+	updateDmzConfig: (payload: DmzPayload) => Promise<RouterErrorPayload | null>;
+	updateFirewallConfig: (payload: FirewallConfigPayload) => Promise<RouterErrorPayload | null>;
+	updateUpnpConfig: (payload: UpnpConfigPayload) => Promise<RouterErrorPayload | null>;
+	refreshUrlFilterState: (options?: RefreshFeatureOptions) => Promise<RouterErrorPayload | null>;
+	setUrlFilterPolicy: (payload: UrlFilterPolicyPayload) => Promise<RouterErrorPayload | null>;
+	saveUrlFilterRule: (payload: UrlFilterRulePayload) => Promise<RouterErrorPayload | null>;
+	deleteUrlFilterRule: (id: string) => Promise<RouterErrorPayload | null>;
+	refreshRouterLogs: (options?: RefreshFeatureOptions) => Promise<RouterErrorPayload | null>;
+	runRouterDiagnostic: (request: RouterDiagnosticRequest) => Promise<RouterErrorPayload | null>;
+	clearRouterDiagnosticResult: () => void;
+	refreshDdnsConfig: (options?: RefreshFeatureOptions) => Promise<RouterErrorPayload | null>;
+	updateDdnsConfig: (payload: DdnsUpdatePayload) => Promise<RouterErrorPayload | null>;
 	updateWifiNetwork: (payload: WifiUpdatePayload) => Promise<RouterErrorPayload | null>;
 	refreshWifiAdvanced: () => Promise<RouterErrorPayload | null>;
 	setWifiRadioEnabled: (radioId: string, enabled: boolean) => Promise<RouterErrorPayload | null>;
@@ -285,6 +399,7 @@ export interface RouterStoreActions {
 	triggerChannelRefresh: () => Promise<RouterErrorPayload | null>;
 	scanSurroundingWifi: (band: WifiBand) => Promise<RouterErrorPayload | null>;
 	refreshNetworkTelemetry: () => Promise<RouterErrorPayload | null>;
+	refreshPonOpticalInfo: (options?: RefreshPonOpticalOptions) => Promise<void>;
 	changeAdminPassword: (payload: AdminPasswordPayload) => Promise<RouterErrorPayload | null>;
 	saveParentalControl: (payload: ParentalControlPayload) => Promise<RouterErrorPayload | null>;
 	deleteParentalControl: (id: string) => Promise<RouterErrorPayload | null>;
@@ -331,8 +446,16 @@ let refreshSeq = 0;
 let profileSeq = 0;
 let wlanFilterSeq = 0;
 let portForwardingSeq = 0;
+let dhcpSeq = 0;
+let wifiRfSeq = 0;
+let securitySeq = 0;
+let urlFilterSeq = 0;
+let routerLogsSeq = 0;
+let routerDiagnosticSeq = 0;
+let ddnsSeq = 0;
 let wifiAdvancedSeq = 0;
 let telemetrySeq = 0;
+let ponOpticalSeq = 0;
 let nearbyScanSeq = 0;
 let diagnosticSeq = 0;
 let updateCheckSeq = 0;
@@ -342,6 +465,25 @@ let updateCheckSeq = 0;
  */
 let lastRefreshStartedAt = 0;
 let activeRefreshPromise: Promise<void> | null = null;
+let activeWlanMacFilterPromise: Promise<RouterErrorPayload | null> | null = null;
+let activeWifiAdvancedPromise: Promise<RouterErrorPayload | null> | null = null;
+let activeTelemetryPromise: Promise<RouterErrorPayload | null> | null = null;
+let lastPortForwardingRefreshStartedAt = 0;
+let activePortForwardingPromise: Promise<RouterErrorPayload | null> | null = null;
+let lastPonOpticalRefreshStartedAt = 0;
+let activePonOpticalPromise: Promise<void> | null = null;
+let lastDhcpRefreshStartedAt = 0;
+let activeDhcpPromise: Promise<RouterErrorPayload | null> | null = null;
+let lastWifiRfRefreshStartedAt = 0;
+let activeWifiRfPromise: Promise<RouterErrorPayload | null> | null = null;
+let lastSecurityRefreshStartedAt = 0;
+let activeSecurityPromise: Promise<RouterErrorPayload | null> | null = null;
+let lastUrlFilterRefreshStartedAt = 0;
+let activeUrlFilterPromise: Promise<RouterErrorPayload | null> | null = null;
+let lastRouterLogsRefreshStartedAt = 0;
+let activeRouterLogsPromise: Promise<RouterErrorPayload | null> | null = null;
+let lastDdnsRefreshStartedAt = 0;
+let activeDdnsPromise: Promise<RouterErrorPayload | null> | null = null;
 let prevSessionDevices: readonly ConnectedDevice[] | null = null;
 let lastWanOnline: boolean | null = null;
 
@@ -353,9 +495,41 @@ function createEmptySessionSlice() {
 		portForwardingStatus: "idle" as PortForwardingStatus,
 		isRefreshingPortForwarding: false,
 		portForwardingError: null as RouterErrorPayload | null,
+		dhcpState: null as DhcpState | null,
+		dhcpStatus: "idle" as FeatureLoadStatus,
+		isRefreshingDhcp: false,
+		dhcpError: null as RouterErrorPayload | null,
+		wifiRfConfigs: [] as WifiRadioRfConfig[],
+		wifiRfStatus: "idle" as FeatureLoadStatus,
+		isRefreshingWifiRf: false,
+		wifiRfError: null as RouterErrorPayload | null,
+		securityState: null as RouterSecurityState | null,
+		securityStatus: "idle" as FeatureLoadStatus,
+		isRefreshingSecurity: false,
+		securityError: null as RouterErrorPayload | null,
+		urlFilterState: null as UrlFilterState | null,
+		urlFilterStatus: "idle" as FeatureLoadStatus,
+		isRefreshingUrlFilter: false,
+		urlFilterError: null as RouterErrorPayload | null,
+		routerLogs: null as RouterLogState | null,
+		routerLogsStatus: "idle" as FeatureLoadStatus,
+		isRefreshingRouterLogs: false,
+		routerLogsError: null as RouterErrorPayload | null,
+		routerDiagnosticResult: null as RouterDiagnosticResult | null,
+		isRunningRouterDiagnostic: false,
+		routerDiagnosticError: null as RouterErrorPayload | null,
+		routerDiagnosticUnsupported: false,
+		ddnsConfig: null as DdnsConfig | null,
+		ddnsStatus: "idle" as FeatureLoadStatus,
+		isRefreshingDdns: false,
+		ddnsError: null as RouterErrorPayload | null,
 		wifiAdvanced: null,
 		wifiAdvancedLoading: false,
 		networkTelemetry: null,
+		ponOpticalInfo: null as PonOpticalInfo | null,
+		ponOpticalStatus: "idle" as PonOpticalStatus,
+		isRefreshingPonOptical: false,
+		ponOpticalError: null as string | null,
 		telemetryHistory: createTelemetryHistory(),
 		nearbyNetworks: [] as NearbyWifiNetwork[],
 		nearbyScanBand: null,
@@ -376,12 +550,39 @@ function bumpAllSessionCounters(): void {
 	++refreshSeq;
 	++wlanFilterSeq;
 	++portForwardingSeq;
+	++dhcpSeq;
+	++wifiRfSeq;
+	++securitySeq;
+	++urlFilterSeq;
+	++routerLogsSeq;
+	++routerDiagnosticSeq;
+	++ddnsSeq;
 	++wifiAdvancedSeq;
 	++telemetrySeq;
+	++ponOpticalSeq;
 	++nearbyScanSeq;
 	++diagnosticSeq;
 	lastRefreshStartedAt = 0;
 	activeRefreshPromise = null;
+	activeWlanMacFilterPromise = null;
+	activeWifiAdvancedPromise = null;
+	activeTelemetryPromise = null;
+	lastPortForwardingRefreshStartedAt = 0;
+	activePortForwardingPromise = null;
+	lastPonOpticalRefreshStartedAt = 0;
+	activePonOpticalPromise = null;
+	lastDhcpRefreshStartedAt = 0;
+	activeDhcpPromise = null;
+	lastWifiRfRefreshStartedAt = 0;
+	activeWifiRfPromise = null;
+	lastSecurityRefreshStartedAt = 0;
+	activeSecurityPromise = null;
+	lastUrlFilterRefreshStartedAt = 0;
+	activeUrlFilterPromise = null;
+	lastRouterLogsRefreshStartedAt = 0;
+	activeRouterLogsPromise = null;
+	lastDdnsRefreshStartedAt = 0;
+	activeDdnsPromise = null;
 	prevSessionDevices = null;
 	lastWanOnline = null;
 }
@@ -861,23 +1062,35 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			if (get().connection.status !== "connected") {
 				return null;
 			}
+			if (activeWlanMacFilterPromise !== null) {
+				return activeWlanMacFilterPromise;
+			}
 			const epoch = sessionEpoch;
 			const seq = ++wlanFilterSeq;
 
-			try {
-				const wlanMacFilter = await getWlanMacFilterState();
-				if (epoch === sessionEpoch && seq === wlanFilterSeq) {
-					set({ wlanMacFilter });
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const wlanMacFilter = await getWlanMacFilterState();
+					if (epoch === sessionEpoch && seq === wlanFilterSeq) {
+						set({ wlanMacFilter });
+					}
+					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
+						expireSession(error);
+					}
+					return error;
+				} finally {
+					if (seq === wlanFilterSeq) {
+						activeWlanMacFilterPromise = null;
+					}
 				}
-				return null;
-			} catch (err: unknown) {
-				const apiErr = parseRouterError(err);
-				const error = apiErr.toPayload();
-				if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
-					expireSession(error);
-				}
-				return error;
-			}
+			})();
+
+			activeWlanMacFilterPromise = task;
+			return task;
 		},
 
 		setWlanMacFilterPolicy: (ssidId, mode) =>
@@ -898,10 +1111,28 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				() => get().refreshWlanMacFilter(),
 			),
 
-		refreshPortForwardingRules: async () => {
+		refreshPortForwardingRules: async (options) => {
 			if (get().connection.status !== "connected") {
 				return null;
 			}
+			const force = options?.force ?? false;
+			const silent = options?.silent ?? false;
+			if (!force && get().portForwardingStatus === "unsupported") {
+				return null;
+			}
+			if (!force) {
+				if (activePortForwardingPromise !== null) {
+					return activePortForwardingPromise;
+				}
+				if (
+					lastPortForwardingRefreshStartedAt > 0 &&
+					Date.now() - lastPortForwardingRefreshStartedAt < REFRESH_THROTTLE_MS
+				) {
+					return null;
+				}
+			}
+
+			lastPortForwardingRefreshStartedAt = Date.now();
 			const epoch = sessionEpoch;
 			const seq = ++portForwardingSeq;
 			const keepReady = get().portForwardingStatus === "ready";
@@ -909,53 +1140,66 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			set({
 				portForwardingStatus: keepReady ? "ready" : "loading",
 				isRefreshingPortForwarding: true,
-				portForwardingError: null,
+				...(silent ? {} : { portForwardingError: null }),
 			});
 
-			try {
-				const portForwardingRules = await getPortForwardingRules();
-				if (epoch === sessionEpoch && seq === portForwardingSeq) {
-					set({
-						portForwardingRules,
-						portForwardingStatus: "ready",
-						isRefreshingPortForwarding: false,
-						portForwardingError: null,
-					});
-				}
-				return null;
-			} catch (err: unknown) {
-				const apiErr = parseRouterError(err);
-				const error = apiErr.toPayload();
-				if (epoch !== sessionEpoch || seq !== portForwardingSeq) {
-					return error;
-				}
-				if (apiErr.code === "sessionExpired") {
-					expireSession(error);
-					return error;
-				}
-				if (apiErr.code === "unsupportedPrivilege") {
-					set({
-						portForwardingRules: [],
-						portForwardingStatus: "unsupported",
-						isRefreshingPortForwarding: false,
-						portForwardingError: null,
-					});
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const portForwardingRules = await getPortForwardingRules();
+					if (epoch === sessionEpoch && seq === portForwardingSeq) {
+						set({
+							portForwardingRules,
+							portForwardingStatus: "ready",
+							isRefreshingPortForwarding: false,
+							portForwardingError: null,
+						});
+					}
 					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch !== sessionEpoch || seq !== portForwardingSeq) {
+						return error;
+					}
+					if (apiErr.code === "sessionExpired") {
+						expireSession(error);
+						return error;
+					}
+					if (apiErr.code === "unsupportedPrivilege") {
+						set({
+							portForwardingRules: [],
+							portForwardingStatus: "unsupported",
+							isRefreshingPortForwarding: false,
+							portForwardingError: null,
+						});
+						return null;
+					}
+					if (keepReady && silent) {
+						set({ isRefreshingPortForwarding: false });
+						return error;
+					}
+					set({
+						portForwardingStatus: "error",
+						isRefreshingPortForwarding: false,
+						portForwardingError: error,
+					});
+					return error;
+				} finally {
+					if (seq === portForwardingSeq) {
+						activePortForwardingPromise = null;
+					}
 				}
-				set({
-					portForwardingStatus: "error",
-					isRefreshingPortForwarding: false,
-					portForwardingError: error,
-				});
-				return error;
-			}
+			})();
+
+			activePortForwardingPromise = task;
+			return task;
 		},
 
 		savePortForwardingRule: async (payload) => {
 			const epoch = sessionEpoch;
 			const error = await runSessionMutation(
 				() => savePortForwardingRuleApi(payload),
-				() => get().refreshPortForwardingRules(),
+				() => get().refreshPortForwardingRules({ force: true }),
 			);
 			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
 				set({
@@ -972,7 +1216,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const epoch = sessionEpoch;
 			const error = await runSessionMutation(
 				() => deletePortForwardingRuleApi(id),
-				() => get().refreshPortForwardingRules(),
+				() => get().refreshPortForwardingRules({ force: true }),
 			);
 			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
 				set({
@@ -980,6 +1224,733 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 					portForwardingStatus: "unsupported",
 					isRefreshingPortForwarding: false,
 					portForwardingError: null,
+				});
+			}
+			return error;
+		},
+
+		refreshDhcpState: async (options) => {
+			if (get().connection.status !== "connected") {
+				return null;
+			}
+			const force = options?.force ?? false;
+			const silent = options?.silent ?? false;
+			if (!force && get().dhcpStatus === "unsupported") {
+				return null;
+			}
+			if (!force) {
+				if (activeDhcpPromise !== null) {
+					return activeDhcpPromise;
+				}
+				if (
+					lastDhcpRefreshStartedAt > 0 &&
+					Date.now() - lastDhcpRefreshStartedAt < REFRESH_THROTTLE_MS
+				) {
+					return null;
+				}
+			}
+
+			lastDhcpRefreshStartedAt = Date.now();
+			const epoch = sessionEpoch;
+			const seq = ++dhcpSeq;
+			const keepReady = get().dhcpStatus === "ready" && get().dhcpState !== null;
+
+			set({
+				dhcpStatus: keepReady ? "ready" : "loading",
+				isRefreshingDhcp: true,
+				...(silent ? {} : { dhcpError: null }),
+			});
+
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const dhcpState = await getDhcpState();
+					if (epoch === sessionEpoch && seq === dhcpSeq) {
+						set({
+							dhcpState,
+							dhcpStatus: "ready",
+							isRefreshingDhcp: false,
+							dhcpError: null,
+						});
+					}
+					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch !== sessionEpoch || seq !== dhcpSeq) {
+						return error;
+					}
+					if (apiErr.code === "sessionExpired") {
+						expireSession(error);
+						return error;
+					}
+					if (apiErr.code === "unsupportedPrivilege") {
+						set({
+							dhcpState: null,
+							dhcpStatus: "unsupported",
+							isRefreshingDhcp: false,
+							dhcpError: null,
+						});
+						return null;
+					}
+					if (keepReady && silent) {
+						set({ isRefreshingDhcp: false });
+						return error;
+					}
+					set({
+						dhcpStatus: "error",
+						isRefreshingDhcp: false,
+						dhcpError: error,
+					});
+					return error;
+				} finally {
+					if (seq === dhcpSeq) {
+						activeDhcpPromise = null;
+					}
+				}
+			})();
+
+			activeDhcpPromise = task;
+			return task;
+		},
+
+		saveDhcpStaticLease: async (payload) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => saveDhcpStaticLeaseApi(payload),
+				() => get().refreshDhcpState({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					dhcpState: null,
+					dhcpStatus: "unsupported",
+					isRefreshingDhcp: false,
+					dhcpError: null,
+				});
+			}
+			return error;
+		},
+
+		deleteDhcpStaticLease: async (id) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => deleteDhcpStaticLeaseApi(id),
+				() => get().refreshDhcpState({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					dhcpState: null,
+					dhcpStatus: "unsupported",
+					isRefreshingDhcp: false,
+					dhcpError: null,
+				});
+			}
+			return error;
+		},
+
+		refreshWifiRfConfigs: async (options) => {
+			if (get().connection.status !== "connected") {
+				return null;
+			}
+			const force = options?.force ?? false;
+			const silent = options?.silent ?? false;
+			if (!force && get().wifiRfStatus === "unsupported") {
+				return null;
+			}
+			if (!force) {
+				if (activeWifiRfPromise !== null) {
+					return activeWifiRfPromise;
+				}
+				if (
+					lastWifiRfRefreshStartedAt > 0 &&
+					Date.now() - lastWifiRfRefreshStartedAt < REFRESH_THROTTLE_MS
+				) {
+					return null;
+				}
+			}
+
+			lastWifiRfRefreshStartedAt = Date.now();
+			const epoch = sessionEpoch;
+			const seq = ++wifiRfSeq;
+			const keepReady = get().wifiRfStatus === "ready" && get().wifiRfConfigs.length > 0;
+
+			set({
+				wifiRfStatus: keepReady ? "ready" : "loading",
+				isRefreshingWifiRf: true,
+				...(silent ? {} : { wifiRfError: null }),
+			});
+
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const wifiRfConfigs = await getWifiRfConfigs();
+					if (epoch === sessionEpoch && seq === wifiRfSeq) {
+						set({
+							wifiRfConfigs,
+							wifiRfStatus: "ready",
+							isRefreshingWifiRf: false,
+							wifiRfError: null,
+						});
+					}
+					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch !== sessionEpoch || seq !== wifiRfSeq) {
+						return error;
+					}
+					if (apiErr.code === "sessionExpired") {
+						expireSession(error);
+						return error;
+					}
+					if (apiErr.code === "unsupportedPrivilege") {
+						set({
+							wifiRfConfigs: [],
+							wifiRfStatus: "unsupported",
+							isRefreshingWifiRf: false,
+							wifiRfError: null,
+						});
+						return null;
+					}
+					if (keepReady && silent) {
+						set({ isRefreshingWifiRf: false });
+						return error;
+					}
+					set({
+						wifiRfStatus: "error",
+						isRefreshingWifiRf: false,
+						wifiRfError: error,
+					});
+					return error;
+				} finally {
+					if (seq === wifiRfSeq) {
+						activeWifiRfPromise = null;
+					}
+				}
+			})();
+
+			activeWifiRfPromise = task;
+			return task;
+		},
+
+		updateWifiRfConfig: async (payload) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => updateWifiRfConfigApi(payload),
+				() => get().refreshWifiRfConfigs({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					wifiRfConfigs: [],
+					wifiRfStatus: "unsupported",
+					isRefreshingWifiRf: false,
+					wifiRfError: null,
+				});
+			}
+			return error;
+		},
+
+		refreshSecurityState: async (options) => {
+			if (get().connection.status !== "connected") {
+				return null;
+			}
+			const force = options?.force ?? false;
+			const silent = options?.silent ?? false;
+			if (!force && get().securityStatus === "unsupported") {
+				return null;
+			}
+			if (!force) {
+				if (activeSecurityPromise !== null) {
+					return activeSecurityPromise;
+				}
+				if (
+					lastSecurityRefreshStartedAt > 0 &&
+					Date.now() - lastSecurityRefreshStartedAt < REFRESH_THROTTLE_MS
+				) {
+					return null;
+				}
+			}
+
+			lastSecurityRefreshStartedAt = Date.now();
+			const epoch = sessionEpoch;
+			const seq = ++securitySeq;
+			const keepReady = get().securityStatus === "ready" && get().securityState !== null;
+
+			set({
+				securityStatus: keepReady ? "ready" : "loading",
+				isRefreshingSecurity: true,
+				...(silent ? {} : { securityError: null }),
+			});
+
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const securityState = await getRouterSecurityState();
+					if (epoch === sessionEpoch && seq === securitySeq) {
+						set({
+							securityState,
+							securityStatus: "ready",
+							isRefreshingSecurity: false,
+							securityError: null,
+						});
+					}
+					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch !== sessionEpoch || seq !== securitySeq) {
+						return error;
+					}
+					if (apiErr.code === "sessionExpired") {
+						expireSession(error);
+						return error;
+					}
+					if (apiErr.code === "unsupportedPrivilege") {
+						set({
+							securityState: null,
+							securityStatus: "unsupported",
+							isRefreshingSecurity: false,
+							securityError: null,
+						});
+						return null;
+					}
+					if (keepReady && silent) {
+						set({ isRefreshingSecurity: false });
+						return error;
+					}
+					set({
+						securityStatus: "error",
+						isRefreshingSecurity: false,
+						securityError: error,
+					});
+					return error;
+				} finally {
+					if (seq === securitySeq) {
+						activeSecurityPromise = null;
+					}
+				}
+			})();
+
+			activeSecurityPromise = task;
+			return task;
+		},
+
+		updateDmzConfig: async (payload) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => updateDmzConfigApi(payload),
+				() => get().refreshSecurityState({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					securityState: null,
+					securityStatus: "unsupported",
+					isRefreshingSecurity: false,
+					securityError: null,
+				});
+			}
+			return error;
+		},
+
+		updateFirewallConfig: async (payload) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => updateFirewallConfigApi(payload),
+				() => get().refreshSecurityState({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					securityState: null,
+					securityStatus: "unsupported",
+					isRefreshingSecurity: false,
+					securityError: null,
+				});
+			}
+			return error;
+		},
+
+		updateUpnpConfig: async (payload) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => updateUpnpConfigApi(payload),
+				() => get().refreshSecurityState({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					securityState: null,
+					securityStatus: "unsupported",
+					isRefreshingSecurity: false,
+					securityError: null,
+				});
+			}
+			return error;
+		},
+
+		refreshUrlFilterState: async (options) => {
+			if (get().connection.status !== "connected") {
+				return null;
+			}
+			const force = options?.force ?? false;
+			const silent = options?.silent ?? false;
+			if (!force && get().urlFilterStatus === "unsupported") {
+				return null;
+			}
+			if (!force) {
+				if (activeUrlFilterPromise !== null) {
+					return activeUrlFilterPromise;
+				}
+				if (
+					lastUrlFilterRefreshStartedAt > 0 &&
+					Date.now() - lastUrlFilterRefreshStartedAt < REFRESH_THROTTLE_MS
+				) {
+					return null;
+				}
+			}
+
+			lastUrlFilterRefreshStartedAt = Date.now();
+			const epoch = sessionEpoch;
+			const seq = ++urlFilterSeq;
+			const keepReady = get().urlFilterStatus === "ready" && get().urlFilterState !== null;
+
+			set({
+				urlFilterStatus: keepReady ? "ready" : "loading",
+				isRefreshingUrlFilter: true,
+				...(silent ? {} : { urlFilterError: null }),
+			});
+
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const urlFilterState = await getUrlFilterState();
+					if (epoch === sessionEpoch && seq === urlFilterSeq) {
+						set({
+							urlFilterState,
+							urlFilterStatus: "ready",
+							isRefreshingUrlFilter: false,
+							urlFilterError: null,
+						});
+					}
+					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch !== sessionEpoch || seq !== urlFilterSeq) {
+						return error;
+					}
+					if (apiErr.code === "sessionExpired") {
+						expireSession(error);
+						return error;
+					}
+					if (apiErr.code === "unsupportedPrivilege") {
+						set({
+							urlFilterState: null,
+							urlFilterStatus: "unsupported",
+							isRefreshingUrlFilter: false,
+							urlFilterError: null,
+						});
+						return null;
+					}
+					if (keepReady && silent) {
+						set({ isRefreshingUrlFilter: false });
+						return error;
+					}
+					set({
+						urlFilterStatus: "error",
+						isRefreshingUrlFilter: false,
+						urlFilterError: error,
+					});
+					return error;
+				} finally {
+					if (seq === urlFilterSeq) {
+						activeUrlFilterPromise = null;
+					}
+				}
+			})();
+
+			activeUrlFilterPromise = task;
+			return task;
+		},
+
+		setUrlFilterPolicy: async (payload) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => setUrlFilterPolicyApi(payload),
+				() => get().refreshUrlFilterState({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					urlFilterState: null,
+					urlFilterStatus: "unsupported",
+					isRefreshingUrlFilter: false,
+					urlFilterError: null,
+				});
+			}
+			return error;
+		},
+
+		saveUrlFilterRule: async (payload) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => saveUrlFilterRuleApi(payload),
+				() => get().refreshUrlFilterState({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					urlFilterState: null,
+					urlFilterStatus: "unsupported",
+					isRefreshingUrlFilter: false,
+					urlFilterError: null,
+				});
+			}
+			return error;
+		},
+
+		deleteUrlFilterRule: async (id) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => deleteUrlFilterRuleApi(id),
+				() => get().refreshUrlFilterState({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					urlFilterState: null,
+					urlFilterStatus: "unsupported",
+					isRefreshingUrlFilter: false,
+					urlFilterError: null,
+				});
+			}
+			return error;
+		},
+
+		refreshRouterLogs: async (options) => {
+			if (get().connection.status !== "connected") {
+				return null;
+			}
+			const force = options?.force ?? false;
+			const silent = options?.silent ?? false;
+			if (!force && get().routerLogsStatus === "unsupported") {
+				return null;
+			}
+			if (!force) {
+				if (activeRouterLogsPromise !== null) {
+					return activeRouterLogsPromise;
+				}
+				if (
+					lastRouterLogsRefreshStartedAt > 0 &&
+					Date.now() - lastRouterLogsRefreshStartedAt < REFRESH_THROTTLE_MS
+				) {
+					return null;
+				}
+			}
+
+			lastRouterLogsRefreshStartedAt = Date.now();
+			const epoch = sessionEpoch;
+			const seq = ++routerLogsSeq;
+			const keepReady = get().routerLogsStatus === "ready" && get().routerLogs !== null;
+
+			set({
+				routerLogsStatus: keepReady ? "ready" : "loading",
+				isRefreshingRouterLogs: true,
+				...(silent ? {} : { routerLogsError: null }),
+			});
+
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const routerLogs = await getRouterLogs();
+					if (epoch === sessionEpoch && seq === routerLogsSeq) {
+						set({
+							routerLogs,
+							routerLogsStatus: "ready",
+							isRefreshingRouterLogs: false,
+							routerLogsError: null,
+						});
+					}
+					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch !== sessionEpoch || seq !== routerLogsSeq) {
+						return error;
+					}
+					if (apiErr.code === "sessionExpired") {
+						expireSession(error);
+						return error;
+					}
+					if (apiErr.code === "unsupportedPrivilege") {
+						set({
+							routerLogs: null,
+							routerLogsStatus: "unsupported",
+							isRefreshingRouterLogs: false,
+							routerLogsError: null,
+						});
+						return null;
+					}
+					if (keepReady && silent) {
+						set({ isRefreshingRouterLogs: false });
+						return error;
+					}
+					set({
+						routerLogsStatus: "error",
+						isRefreshingRouterLogs: false,
+						routerLogsError: error,
+					});
+					return error;
+				} finally {
+					if (seq === routerLogsSeq) {
+						activeRouterLogsPromise = null;
+					}
+				}
+			})();
+
+			activeRouterLogsPromise = task;
+			return task;
+		},
+
+		runRouterDiagnostic: async (request) => {
+			if (get().connection.status !== "connected") {
+				return null;
+			}
+			const epoch = sessionEpoch;
+			const seq = ++routerDiagnosticSeq;
+			set({
+				isRunningRouterDiagnostic: true,
+				routerDiagnosticError: null,
+			});
+
+			try {
+				const result = await runRouterDiagnosticApi(request);
+				if (epoch === sessionEpoch && seq === routerDiagnosticSeq) {
+					set({
+						routerDiagnosticResult: result,
+						isRunningRouterDiagnostic: false,
+						routerDiagnosticError: null,
+						routerDiagnosticUnsupported: false,
+					});
+				}
+				return null;
+			} catch (err: unknown) {
+				const apiErr = parseRouterError(err);
+				const error = apiErr.toPayload();
+				if (epoch !== sessionEpoch || seq !== routerDiagnosticSeq) {
+					return error;
+				}
+				if (apiErr.code === "sessionExpired") {
+					expireSession(error);
+					return error;
+				}
+				if (apiErr.code === "unsupportedPrivilege") {
+					set({
+						routerDiagnosticResult: null,
+						isRunningRouterDiagnostic: false,
+						routerDiagnosticError: null,
+						routerDiagnosticUnsupported: true,
+					});
+					return null;
+				}
+				set({
+					isRunningRouterDiagnostic: false,
+					routerDiagnosticError: error,
+				});
+				return error;
+			}
+		},
+
+		clearRouterDiagnosticResult: () => {
+			set({ routerDiagnosticResult: null, routerDiagnosticError: null });
+		},
+
+		refreshDdnsConfig: async (options) => {
+			if (get().connection.status !== "connected") {
+				return null;
+			}
+			const force = options?.force ?? false;
+			const silent = options?.silent ?? false;
+			if (!force && get().ddnsStatus === "unsupported") {
+				return null;
+			}
+			if (!force) {
+				if (activeDdnsPromise !== null) {
+					return activeDdnsPromise;
+				}
+				if (
+					lastDdnsRefreshStartedAt > 0 &&
+					Date.now() - lastDdnsRefreshStartedAt < REFRESH_THROTTLE_MS
+				) {
+					return null;
+				}
+			}
+
+			lastDdnsRefreshStartedAt = Date.now();
+			const epoch = sessionEpoch;
+			const seq = ++ddnsSeq;
+			const keepReady = get().ddnsStatus === "ready" && get().ddnsConfig !== null;
+
+			set({
+				ddnsStatus: keepReady ? "ready" : "loading",
+				isRefreshingDdns: true,
+				...(silent ? {} : { ddnsError: null }),
+			});
+
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const ddnsConfig = await getDdnsConfig();
+					if (epoch === sessionEpoch && seq === ddnsSeq) {
+						set({
+							ddnsConfig,
+							ddnsStatus: "ready",
+							isRefreshingDdns: false,
+							ddnsError: null,
+						});
+					}
+					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch !== sessionEpoch || seq !== ddnsSeq) {
+						return error;
+					}
+					if (apiErr.code === "sessionExpired") {
+						expireSession(error);
+						return error;
+					}
+					if (apiErr.code === "unsupportedPrivilege") {
+						set({
+							ddnsConfig: null,
+							ddnsStatus: "unsupported",
+							isRefreshingDdns: false,
+							ddnsError: null,
+						});
+						return null;
+					}
+					if (keepReady && silent) {
+						set({ isRefreshingDdns: false });
+						return error;
+					}
+					set({
+						ddnsStatus: "error",
+						isRefreshingDdns: false,
+						ddnsError: error,
+					});
+					return error;
+				} finally {
+					if (seq === ddnsSeq) {
+						activeDdnsPromise = null;
+					}
+				}
+			})();
+
+			activeDdnsPromise = task;
+			return task;
+		},
+
+		updateDdnsConfig: async (payload) => {
+			const epoch = sessionEpoch;
+			const error = await runSessionMutation(
+				() => updateDdnsConfigApi(payload),
+				() => get().refreshDdnsConfig({ force: true }),
+			);
+			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+				set({
+					ddnsConfig: null,
+					ddnsStatus: "unsupported",
+					isRefreshingDdns: false,
+					ddnsError: null,
 				});
 			}
 			return error;
@@ -995,27 +1966,39 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			if (get().connection.status !== "connected") {
 				return null;
 			}
+			if (activeWifiAdvancedPromise !== null) {
+				return activeWifiAdvancedPromise;
+			}
 			const epoch = sessionEpoch;
 			const seq = ++wifiAdvancedSeq;
 
 			set({ wifiAdvancedLoading: true });
-			try {
-				const wifiAdvanced = await getWifiAdvancedSettings();
-				if (epoch === sessionEpoch && seq === wifiAdvancedSeq) {
-					set({ wifiAdvanced, wifiAdvancedLoading: false });
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const wifiAdvanced = await getWifiAdvancedSettings();
+					if (epoch === sessionEpoch && seq === wifiAdvancedSeq) {
+						set({ wifiAdvanced, wifiAdvancedLoading: false });
+					}
+					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch === sessionEpoch && seq === wifiAdvancedSeq) {
+						set({ wifiAdvancedLoading: false });
+					}
+					if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
+						expireSession(error);
+					}
+					return error;
+				} finally {
+					if (seq === wifiAdvancedSeq) {
+						activeWifiAdvancedPromise = null;
+					}
 				}
-				return null;
-			} catch (err: unknown) {
-				const apiErr = parseRouterError(err);
-				const error = apiErr.toPayload();
-				if (epoch === sessionEpoch && seq === wifiAdvancedSeq) {
-					set({ wifiAdvancedLoading: false });
-				}
-				if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
-					expireSession(error);
-				}
-				return error;
-			}
+			})();
+
+			activeWifiAdvancedPromise = task;
+			return task;
 		},
 
 		setWifiRadioEnabled: (radioId, enabled) =>
@@ -1102,23 +2085,124 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			if (get().connection.status !== "connected") {
 				return null;
 			}
+			if (activeTelemetryPromise !== null) {
+				return activeTelemetryPromise;
+			}
 			const epoch = sessionEpoch;
 			const seq = ++telemetrySeq;
 
-			try {
-				const networkTelemetry = await getNetworkTelemetry();
-				if (epoch === sessionEpoch && seq === telemetrySeq) {
-					applyTelemetryUpdate(networkTelemetry);
+			const task = (async (): Promise<RouterErrorPayload | null> => {
+				try {
+					const networkTelemetry = await getNetworkTelemetry();
+					if (epoch === sessionEpoch && seq === telemetrySeq) {
+						applyTelemetryUpdate(networkTelemetry);
+					}
+					return null;
+				} catch (err: unknown) {
+					const apiErr = parseRouterError(err);
+					const error = apiErr.toPayload();
+					if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
+						expireSession(error);
+					}
+					return error;
+				} finally {
+					if (seq === telemetrySeq) {
+						activeTelemetryPromise = null;
+					}
 				}
-				return null;
-			} catch (err: unknown) {
-				const apiErr = parseRouterError(err);
-				const error = apiErr.toPayload();
-				if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
-					expireSession(error);
-				}
-				return error;
+			})();
+
+			activeTelemetryPromise = task;
+			return task;
+		},
+
+		refreshPonOpticalInfo: async (options) => {
+			if (get().connection.status !== "connected") {
+				return;
 			}
+
+			const force = options?.force ?? false;
+			const silent = options?.silent ?? false;
+
+			// Session-level cache: once standard `admin` returns unsupportedPrivilege, skip
+			// subsequent automatic/silent refreshes for the rest of the session unless forced.
+			if (!force && get().ponOpticalStatus === "unsupported") {
+				return;
+			}
+
+			if (!force) {
+				if (activePonOpticalPromise !== null) {
+					return activePonOpticalPromise;
+				}
+				const now = Date.now();
+				if (
+					lastPonOpticalRefreshStartedAt > 0 &&
+					now - lastPonOpticalRefreshStartedAt < REFRESH_THROTTLE_MS
+				) {
+					return;
+				}
+			}
+
+			lastPonOpticalRefreshStartedAt = Date.now();
+			const epoch = sessionEpoch;
+			const seq = ++ponOpticalSeq;
+			const keepReady = get().ponOpticalStatus === "ready" && get().ponOpticalInfo !== null;
+
+			set({
+				ponOpticalStatus: keepReady ? "ready" : "loading",
+				isRefreshingPonOptical: true,
+				...(silent ? {} : { ponOpticalError: null }),
+			});
+
+			const task = (async () => {
+				try {
+					const ponOpticalInfo = await getPonOpticalInfo();
+					if (epoch === sessionEpoch && seq === ponOpticalSeq) {
+						set((state) => ({
+							ponOpticalInfo: isSamePonOpticalInfo(state.ponOpticalInfo, ponOpticalInfo)
+								? state.ponOpticalInfo
+								: ponOpticalInfo,
+							ponOpticalStatus: "ready",
+							isRefreshingPonOptical: false,
+							ponOpticalError: null,
+						}));
+					}
+				} catch (err: unknown) {
+					if (epoch !== sessionEpoch || seq !== ponOpticalSeq) {
+						return;
+					}
+					const apiErr = parseRouterError(err);
+					if (apiErr.code === "sessionExpired") {
+						expireSession(apiErr.toPayload());
+						return;
+					}
+					if (apiErr.code === "unsupportedPrivilege") {
+						set({
+							ponOpticalInfo: null,
+							ponOpticalStatus: "unsupported",
+							isRefreshingPonOptical: false,
+							ponOpticalError: null,
+						});
+						return;
+					}
+					if (keepReady && silent) {
+						set({ isRefreshingPonOptical: false });
+						return;
+					}
+					set({
+						ponOpticalStatus: "error",
+						isRefreshingPonOptical: false,
+						ponOpticalError: apiErr.message,
+					});
+				} finally {
+					if (seq === ponOpticalSeq) {
+						activePonOpticalPromise = null;
+					}
+				}
+			})();
+
+			activePonOpticalPromise = task;
+			return task;
 		},
 
 		changeAdminPassword: (payload) => runSessionMutation(() => changeAdminPasswordApi(payload)),
@@ -1375,7 +2459,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 					return state;
 				}
 				return {
-					recentUnknownDevices: [...additions, ...state.recentUnknownDevices],
+					recentUnknownDevices: [...additions, ...state.recentUnknownDevices].slice(
+						0,
+						MAX_RECENT_UNKNOWN_DEVICES,
+					),
 				};
 			});
 		},
@@ -1412,8 +2499,43 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				wanAlertsEnabled: readBooleanPref(PREF_WAN_ALERTS_KEY, false),
 				autoCheckUpdates: readBooleanPref(PREF_AUTO_CHECK_UPDATES_KEY, false),
 				telemetryHistory: createTelemetryHistory(),
-				isRefreshing: false,
+				portForwardingRules: [],
+				portForwardingStatus: "idle",
 				isRefreshingPortForwarding: false,
+				portForwardingError: null,
+				ponOpticalInfo: null,
+				ponOpticalStatus: "idle",
+				isRefreshingPonOptical: false,
+				ponOpticalError: null,
+				dhcpState: null,
+				dhcpStatus: "idle",
+				isRefreshingDhcp: false,
+				dhcpError: null,
+				wifiRfConfigs: [],
+				wifiRfStatus: "idle",
+				isRefreshingWifiRf: false,
+				wifiRfError: null,
+				securityState: null,
+				securityStatus: "idle",
+				isRefreshingSecurity: false,
+				securityError: null,
+				urlFilterState: null,
+				urlFilterStatus: "idle",
+				isRefreshingUrlFilter: false,
+				urlFilterError: null,
+				routerLogs: null,
+				routerLogsStatus: "idle",
+				isRefreshingRouterLogs: false,
+				routerLogsError: null,
+				routerDiagnosticResult: null,
+				isRunningRouterDiagnostic: false,
+				routerDiagnosticError: null,
+				routerDiagnosticUnsupported: false,
+				ddnsConfig: null,
+				ddnsStatus: "idle",
+				isRefreshingDdns: false,
+				ddnsError: null,
+				isRefreshing: false,
 				wifiAdvancedLoading: false,
 				isScanningNearby: false,
 				isRunningDiagnostic: false,

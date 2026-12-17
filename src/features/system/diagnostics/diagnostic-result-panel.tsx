@@ -68,9 +68,13 @@ export function DiagnosticResultPanel({ result, disabled, onClear }: DiagnosticR
 
 			<p className="text-xs text-muted-foreground">{result.summary}</p>
 
-			<pre className="max-h-60 overflow-auto rounded-md border border-border bg-card p-3 font-mono text-xs leading-relaxed wrap-break-word whitespace-pre-wrap text-foreground">
+			<pre className="max-h-60 overflow-auto rounded-md border border-border bg-card p-3 font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground">
 				{result.output}
 			</pre>
+
+			<span className="sr-only" role="status" aria-live="polite">
+				{isCopied ? "Diagnostic output copied to clipboard." : ""}
+			</span>
 		</div>
 	);
 }

@@ -1,14 +1,15 @@
-import { ActivityIcon, ArchiveIcon, SlidersHorizontalIcon } from "lucide-react";
+import { ActivityIcon, ArchiveIcon, ScrollTextIcon, SlidersHorizontalIcon } from "lucide-react";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AdminPasswordCard } from "@/features/system/general/admin-password-card";
-import { AppUpdatesCard } from "@/features/system/updates-backup/app-updates-card";
-import { DesktopPreferencesCard } from "@/features/system/general/desktop-preferences-card";
 import { DiagnosticsCard } from "@/features/system/diagnostics/diagnostics-card";
-import { LocalBackupCard } from "@/features/system/updates-backup/local-backup-card";
+import { AdminPasswordCard } from "@/features/system/general/admin-password-card";
+import { DesktopPreferencesCard } from "@/features/system/general/desktop-preferences-card";
 import { PowerActionsCard } from "@/features/system/general/power-actions-card";
 import { RouterHardwareCard } from "@/features/system/general/router-hardware-card";
 import { SessionCredentialsCard } from "@/features/system/general/session-credentials-card";
+import { RouterLogsPanel } from "@/features/system/logs/router-logs-panel";
+import { AppUpdatesCard } from "@/features/system/updates-backup/app-updates-card";
+import { LocalBackupCard } from "@/features/system/updates-backup/local-backup-card";
 import { formatGatewayHost } from "@/lib/formatters";
 import { useRouterStore } from "@/stores/router-store";
 
@@ -37,17 +38,21 @@ export function SystemView() {
 	return (
 		<section aria-label="System and session controls" className="space-y-4">
 			<Tabs defaultValue="general" className="gap-4">
-				<TabsList className="h-auto flex-wrap gap-1 rounded-xl p-1">
+				<TabsList className="w-fit max-w-full flex-wrap justify-start gap-1 rounded-xl p-1">
 					<TabsTrigger value="general" className="rounded-lg px-3 py-1.5 text-xs">
-						<SlidersHorizontalIcon className="size-3.5" aria-hidden="true" />
+						<SlidersHorizontalIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>General</span>
 					</TabsTrigger>
 					<TabsTrigger value="diagnostics" className="rounded-lg px-3 py-1.5 text-xs">
-						<ActivityIcon className="size-3.5" aria-hidden="true" />
+						<ActivityIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>Diagnostics</span>
 					</TabsTrigger>
+					<TabsTrigger value="logs" className="rounded-lg px-3 py-1.5 text-xs">
+						<ScrollTextIcon className="size-3.5 shrink-0" aria-hidden="true" />
+						<span>Logs</span>
+					</TabsTrigger>
 					<TabsTrigger value="updates-backup" className="rounded-lg px-3 py-1.5 text-xs">
-						<ArchiveIcon className="size-3.5" aria-hidden="true" />
+						<ArchiveIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>Updates &amp; Backup</span>
 					</TabsTrigger>
 				</TabsList>
@@ -72,6 +77,10 @@ export function SystemView() {
 
 				<TabsContent value="diagnostics" className="mt-0">
 					<DiagnosticsCard gatewayUrl={info?.gatewayUrl} />
+				</TabsContent>
+
+				<TabsContent value="logs" className="mt-0">
+					<RouterLogsPanel />
 				</TabsContent>
 
 				<TabsContent value="updates-backup" className="mt-0">

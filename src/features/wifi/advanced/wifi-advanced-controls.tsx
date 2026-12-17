@@ -11,6 +11,7 @@ import { WifiChannelScanCard } from "@/features/wifi/advanced/wifi-channel-scan-
 import { WifiRadioCard } from "@/features/wifi/advanced/wifi-radio-card";
 import { WifiRadioConfirmDialog } from "@/features/wifi/advanced/wifi-radio-confirm-dialog";
 import { WifiRadioScheduleCard } from "@/features/wifi/advanced/wifi-radio-schedule-card";
+import { WifiRfSection } from "@/features/wifi/advanced/wifi-rf-section";
 import { getRouterErrorGuidance } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
@@ -209,6 +210,8 @@ export function WifiAdvancedControls() {
 
 				<WifiBandSteeringCard disabled={isBusy} />
 			</div>
+
+			<WifiRfSection disabled={isBusy} />
 
 			<WifiChannelScanCard
 				isScanning={busyAction === "channel-refresh"}

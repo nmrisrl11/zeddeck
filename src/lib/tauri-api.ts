@@ -7,26 +7,43 @@ import {
 	type BandSteeringConfig,
 	type ConnectRouterPayload,
 	type DashboardState,
+	type DdnsConfig,
+	type DdnsUpdatePayload,
+	type DhcpState,
+	type DhcpStaticLeasePayload,
 	type DiagnosticRequest,
 	type DiagnosticResult,
+	type DmzPayload,
+	type FirewallConfigPayload,
 	type NearbyWifiNetwork,
 	type NetworkTelemetry,
 	type NotificationStatus,
 	type ParentalControlPayload,
 	type ParentalControlRule,
+	type PonOpticalInfo,
 	type PortForwardingPayload,
 	type PortForwardingRule,
 	type ProjectLinkTarget,
+	type RouterDiagnosticRequest,
+	type RouterDiagnosticResult,
 	type RouterErrorCode,
 	type RouterErrorPayload,
 	type RouterInfo,
+	type RouterLogState,
+	type RouterSecurityState,
 	type SavedProfile,
 	type SavedProfilesStore,
 	type SavedRouterProfile,
 	type SaveRouterProfilePayload,
+	type UpnpConfigPayload,
+	type UrlFilterPolicyPayload,
+	type UrlFilterRulePayload,
+	type UrlFilterState,
 	type WakeOnLanResult,
 	type WifiAdvancedSettings,
 	type WifiBand,
+	type WifiRadioRfConfig,
+	type WifiRadioRfPayload,
 	type WifiRadioSchedule,
 	type WifiUpdatePayload,
 	type WlanMacFilterMode,
@@ -247,6 +264,80 @@ export function scanSurroundingWifi(band: WifiBand): Promise<NearbyWifiNetwork[]
 
 export function getNetworkTelemetry(): Promise<NetworkTelemetry> {
 	return invokeRouter<NetworkTelemetry>("get_network_telemetry");
+}
+
+export function getPonOpticalInfo(): Promise<PonOpticalInfo> {
+	return invokeRouter<PonOpticalInfo>("get_pon_optical_info");
+}
+
+export function getDhcpState(): Promise<DhcpState> {
+	return invokeRouter<DhcpState>("get_dhcp_state");
+}
+
+export function saveDhcpStaticLease(payload: DhcpStaticLeasePayload): Promise<void> {
+	return invokeRouter<void>("save_dhcp_static_lease", { payload });
+}
+
+export function deleteDhcpStaticLease(id: string): Promise<void> {
+	return invokeRouter<void>("delete_dhcp_static_lease", { id });
+}
+
+export function getWifiRfConfigs(): Promise<WifiRadioRfConfig[]> {
+	return invokeRouter<WifiRadioRfConfig[]>("get_wifi_rf_configs");
+}
+
+export function updateWifiRfConfig(payload: WifiRadioRfPayload): Promise<void> {
+	return invokeRouter<void>("update_wifi_rf_config", { payload });
+}
+
+export function getRouterSecurityState(): Promise<RouterSecurityState> {
+	return invokeRouter<RouterSecurityState>("get_router_security_state");
+}
+
+export function updateDmzConfig(payload: DmzPayload): Promise<void> {
+	return invokeRouter<void>("update_dmz_config", { payload });
+}
+
+export function updateFirewallConfig(payload: FirewallConfigPayload): Promise<void> {
+	return invokeRouter<void>("update_firewall_config", { payload });
+}
+
+export function updateUpnpConfig(payload: UpnpConfigPayload): Promise<void> {
+	return invokeRouter<void>("update_upnp_config", { payload });
+}
+
+export function getUrlFilterState(): Promise<UrlFilterState> {
+	return invokeRouter<UrlFilterState>("get_url_filter_state");
+}
+
+export function setUrlFilterPolicy(payload: UrlFilterPolicyPayload): Promise<void> {
+	return invokeRouter<void>("set_url_filter_policy", { payload });
+}
+
+export function saveUrlFilterRule(payload: UrlFilterRulePayload): Promise<void> {
+	return invokeRouter<void>("save_url_filter_rule", { payload });
+}
+
+export function deleteUrlFilterRule(id: string): Promise<void> {
+	return invokeRouter<void>("delete_url_filter_rule", { id });
+}
+
+export function runRouterDiagnostic(
+	request: RouterDiagnosticRequest,
+): Promise<RouterDiagnosticResult> {
+	return invokeRouter<RouterDiagnosticResult>("run_router_diagnostic", { request });
+}
+
+export function getRouterLogs(): Promise<RouterLogState> {
+	return invokeRouter<RouterLogState>("get_router_logs");
+}
+
+export function getDdnsConfig(): Promise<DdnsConfig> {
+	return invokeRouter<DdnsConfig>("get_ddns_config");
+}
+
+export function updateDdnsConfig(payload: DdnsUpdatePayload): Promise<void> {
+	return invokeRouter<void>("update_ddns_config", { payload });
 }
 
 export function changeAdminPassword(payload: AdminPasswordPayload): Promise<void> {

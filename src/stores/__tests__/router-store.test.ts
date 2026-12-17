@@ -2,11 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
 	DashboardState,
+	DdnsConfig,
+	DhcpState,
 	NetworkTelemetry,
+	PonOpticalInfo,
 	PortForwardingRule,
+	RouterDiagnosticResult,
 	RouterInfo,
+	RouterLogState,
+	RouterSecurityState,
 	SavedProfile,
+	UrlFilterState,
 	WifiAdvancedSettings,
+	WifiRadioRfConfig,
 	WlanMacFilterState,
 } from "@/types/router";
 
@@ -28,6 +36,23 @@ const mockApi = vi.hoisted(() => ({
 	getPortForwardingRules: vi.fn(),
 	savePortForwardingRule: vi.fn(),
 	deletePortForwardingRule: vi.fn(),
+	getDhcpState: vi.fn(),
+	saveDhcpStaticLease: vi.fn(),
+	deleteDhcpStaticLease: vi.fn(),
+	getWifiRfConfigs: vi.fn(),
+	updateWifiRfConfig: vi.fn(),
+	getRouterSecurityState: vi.fn(),
+	updateDmzConfig: vi.fn(),
+	updateFirewallConfig: vi.fn(),
+	updateUpnpConfig: vi.fn(),
+	getUrlFilterState: vi.fn(),
+	setUrlFilterPolicy: vi.fn(),
+	saveUrlFilterRule: vi.fn(),
+	deleteUrlFilterRule: vi.fn(),
+	runRouterDiagnostic: vi.fn(),
+	getRouterLogs: vi.fn(),
+	getDdnsConfig: vi.fn(),
+	updateDdnsConfig: vi.fn(),
 	updateWifiNetwork: vi.fn(),
 	getWifiAdvancedSettings: vi.fn(),
 	setWifiRadioEnabled: vi.fn(),
@@ -39,6 +64,7 @@ const mockApi = vi.hoisted(() => ({
 	triggerChannelRefresh: vi.fn(),
 	scanSurroundingWifi: vi.fn(),
 	getNetworkTelemetry: vi.fn(),
+	getPonOpticalInfo: vi.fn(),
 	changeAdminPassword: vi.fn(),
 	saveParentalControl: vi.fn(),
 	deleteParentalControl: vi.fn(),
@@ -69,7 +95,9 @@ import { clearDemoStorage, setStorageScope } from "@/lib/storage-scope";
 import { RouterApiError } from "@/lib/tauri-api";
 import {
 	PREF_AUTO_CHECK_UPDATES_KEY,
+	PREF_MINIMIZE_TO_TRAY_KEY,
 	PREF_POLLING_INTERVAL_MS_KEY,
+	PREF_UNKNOWN_DEVICE_ALERTS_KEY,
 	PREF_WAN_ALERTS_KEY,
 	REFRESH_THROTTLE_MS,
 	useRouterStore,
@@ -452,6 +480,14 @@ describe("useRouterStore", () => {
 		expect(useRouterStore.getState().wanAlertsEnabled).toBe(true);
 		expect(window.localStorage.getItem(PREF_WAN_ALERTS_KEY)).toBe("true");
 
+		await useRouterStore.getState().setMinimizeToTray(true);
+		expect(useRouterStore.getState().minimizeToTray).toBe(true);
+		expect(window.localStorage.getItem(PREF_MINIMIZE_TO_TRAY_KEY)).toBe("true");
+
+		await useRouterStore.getState().setUnknownDeviceAlerts(true);
+		expect(useRouterStore.getState().unknownDeviceAlerts).toBe(true);
+		expect(window.localStorage.getItem(PREF_UNKNOWN_DEVICE_ALERTS_KEY)).toBe("true");
+
 		useRouterStore.getState().setAutoCheckUpdates(true);
 		expect(useRouterStore.getState().autoCheckUpdates).toBe(true);
 		expect(window.localStorage.getItem(PREF_AUTO_CHECK_UPDATES_KEY)).toBe("true");
@@ -666,20 +702,22 @@ describe("useRouterStore", () => {
 			interfaceId: null,
 		};
 
-		// Initial load transitions idle -> loading -> ready
+		// Initial load deduplicates concurrent in-flight requests and transitions idle -> loading -> ready
 		const deferredRules = createDeferred<PortForwardingRule[]>();
 		mockApi.getPortForwardingRules.mockReturnValueOnce(deferredRules.promise);
 		const loadPromise = useRouterStore.getState().refreshPortForwardingRules();
+		const dedupedPromise = useRouterStore.getState().refreshPortForwardingRules();
 		expect(useRouterStore.getState().portForwardingStatus).toBe("loading");
 		expect(useRouterStore.getState().isRefreshingPortForwarding).toBe(true);
+		expect(mockApi.getPortForwardingRules).toHaveBeenCalledTimes(1);
 
 		deferredRules.resolve([sampleRule]);
-		expect(await loadPromise).toBeNull();
+		expect(await Promise.all([loadPromise, dedupedPromise])).toEqual([null, null]);
 		expect(useRouterStore.getState().portForwardingStatus).toBe("ready");
 		expect(useRouterStore.getState().isRefreshingPortForwarding).toBe(false);
 		expect(useRouterStore.getState().portForwardingRules).toEqual([sampleRule]);
 
-		// Save + delete trigger refresh cleanly
+		// Save + delete trigger forced refresh cleanly
 		mockApi.savePortForwardingRule.mockResolvedValueOnce(undefined);
 		mockApi.getPortForwardingRules.mockResolvedValueOnce([{ ...sampleRule, enabled: false }]);
 		const saveErr = await useRouterStore.getState().savePortForwardingRule({
@@ -703,19 +741,28 @@ describe("useRouterStore", () => {
 		expect(await useRouterStore.getState().deletePortForwardingRule(sampleRule.id)).toBeNull();
 		expect(useRouterStore.getState().portForwardingRules).toEqual([]);
 
-		// Standard `admin` unsupportedPrivilege transitions cleanly to "unsupported" with no error crash
+		// Standard `admin` unsupportedPrivilege transitions cleanly to "unsupported" and caches across non-forced refreshes
 		mockApi.getPortForwardingRules.mockRejectedValueOnce(
 			new RouterApiError("unsupportedPrivilege", "Requires adminpldt superadmin session."),
 		);
-		expect(await useRouterStore.getState().refreshPortForwardingRules()).toBeNull();
+		expect(await useRouterStore.getState().refreshPortForwardingRules({ force: true })).toBeNull();
 		expect(useRouterStore.getState().portForwardingStatus).toBe("unsupported");
 		expect(useRouterStore.getState().portForwardingError).toBeNull();
+		expect(useRouterStore.getState().portForwardingRules).toEqual([]);
+
+		const callsAfterUnsupported = mockApi.getPortForwardingRules.mock.calls.length;
+		expect(await useRouterStore.getState().refreshPortForwardingRules({ silent: true })).toBeNull();
+		expect(mockApi.getPortForwardingRules).toHaveBeenCalledTimes(callsAfterUnsupported);
+
+		// rehydrateScopedState resets port forwarding slice cleanly
+		useRouterStore.getState().rehydrateScopedState();
+		expect(useRouterStore.getState().portForwardingStatus).toBe("idle");
 		expect(useRouterStore.getState().portForwardingRules).toEqual([]);
 
 		// Stale async response after disconnect is ignored and session resets to idle
 		const staleRequest = createDeferred<PortForwardingRule[]>();
 		mockApi.getPortForwardingRules.mockReturnValueOnce(staleRequest.promise);
-		const stalePromise = useRouterStore.getState().refreshPortForwardingRules();
+		const stalePromise = useRouterStore.getState().refreshPortForwardingRules({ force: true });
 
 		await useRouterStore.getState().disconnect();
 		expect(useRouterStore.getState().portForwardingStatus).toBe("idle");
@@ -845,5 +892,453 @@ describe("useRouterStore", () => {
 		expect(Array.from(readKnownMacs())).toEqual(["AA:BB:CC:DD:EE:01"]);
 		expect(window.localStorage.getItem("zeddeck.deviceEvents.v1")).not.toContain("demo-evt");
 		expect(window.localStorage.getItem("zeddeck.deviceLabels.v1")).not.toContain("Demo Phone");
+	});
+
+	it("loads PON optical info, caches unsupportedPrivilege across silent refreshes, and resets on disconnect/rehydrate", async () => {
+		setupHealthyConnectMocks();
+		await useRouterStore.getState().connect({
+			gateway: "https://192.168.1.1",
+			username: "adminpldt",
+			password: "SuperSecretPassword123!",
+			save: false,
+		});
+
+		const sampleOptical: PonOpticalInfo = {
+			rxPowerDbm: -21.42,
+			txPowerDbm: 2.31,
+			temperatureC: 44.8,
+			voltageMv: 3260,
+			biasCurrentMa: 13.8,
+			losActive: false,
+			onuId: 12,
+			regStatusCode: 5,
+			ponUptimeSeconds: 345_600,
+		};
+
+		// Deduplicates concurrent in-flight requests and transitions idle -> loading -> ready
+		const deferred = createDeferred<PonOpticalInfo>();
+		mockApi.getPonOpticalInfo.mockReturnValueOnce(deferred.promise);
+		const p1 = useRouterStore.getState().refreshPonOpticalInfo();
+		const p2 = useRouterStore.getState().refreshPonOpticalInfo();
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("loading");
+		expect(useRouterStore.getState().isRefreshingPonOptical).toBe(true);
+		expect(mockApi.getPonOpticalInfo).toHaveBeenCalledTimes(1);
+
+		deferred.resolve(sampleOptical);
+		await Promise.all([p1, p2]);
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("ready");
+		expect(useRouterStore.getState().isRefreshingPonOptical).toBe(false);
+		expect(useRouterStore.getState().ponOpticalInfo).toEqual(sampleOptical);
+
+		// Session-level unsupportedPrivilege caching skips subsequent silent/auto refreshes
+		mockApi.getPonOpticalInfo.mockRejectedValueOnce(
+			new RouterApiError("unsupportedPrivilege", "Requires adminpldt superadmin session."),
+		);
+		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("unsupported");
+		expect(useRouterStore.getState().ponOpticalInfo).toBeNull();
+		expect(useRouterStore.getState().ponOpticalError).toBeNull();
+		expect(mockApi.getPonOpticalInfo).toHaveBeenCalledTimes(2);
+
+		await useRouterStore.getState().refreshPonOpticalInfo({ silent: true });
+		await useRouterStore.getState().refreshPonOpticalInfo();
+		expect(mockApi.getPonOpticalInfo).toHaveBeenCalledTimes(2);
+
+		// Disconnect & rehydrateScopedState reset PON state and ignore stale in-flight responses
+		const staleDeferred = createDeferred<PonOpticalInfo>();
+		mockApi.getPonOpticalInfo.mockReturnValueOnce(staleDeferred.promise);
+		const stalePromise = useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+
+		useRouterStore.getState().rehydrateScopedState();
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("idle");
+		expect(useRouterStore.getState().ponOpticalInfo).toBeNull();
+		expect(useRouterStore.getState().isRefreshingPonOptical).toBe(false);
+
+		staleDeferred.resolve(sampleOptical);
+		await stalePromise;
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("idle");
+		expect(useRouterStore.getState().ponOpticalInfo).toBeNull();
+
+		await useRouterStore.getState().disconnect();
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("idle");
+		expect(useRouterStore.getState().ponOpticalInfo).toBeNull();
+	});
+
+	it("manages Group 2 Wave 1 DHCP, Wi-Fi RF, and Security/UPnP slices with unsupported caching and clean resets", async () => {
+		setupHealthyConnectMocks();
+		await useRouterStore.getState().connect({
+			gateway: "https://192.168.1.1",
+			username: "adminpldt",
+			password: "SuperSecretPassword123!",
+			save: false,
+		});
+
+		const sampleDhcp: DhcpState = {
+			pool: {
+				enabled: true,
+				routerIp: "192.168.1.1",
+				subnetMask: "255.255.255.0",
+				minAddress: "192.168.1.2",
+				maxAddress: "192.168.1.254",
+				leaseTimeSeconds: 86_400,
+				dnsServer1: "1.1.1.1",
+				dnsServer2: "1.0.0.1",
+				dnsServerSource: "ISP",
+			},
+			staticLeases: [
+				{
+					id: "IGD.DHCPB1",
+					name: "Homelab",
+					macAddress: "AA:BB:CC:DD:EE:01",
+					ipAddress: "192.168.1.50",
+				},
+			],
+		};
+		const sampleRf: WifiRadioRfConfig[] = [
+			{
+				id: "DEV.WIFI.RD2",
+				band: "5G",
+				autoChannel: false,
+				autoChannelSkipDfs: true,
+				channel: "36",
+				availableChannels: ["36", "40", "44", "48"],
+				bandwidth: "80MHz",
+				txPowerPercent: 100,
+				standard: "802.11ac",
+			},
+		];
+		const sampleSecurity: RouterSecurityState = {
+			dmz: { enabled: false, internalClient: "", wanInterface: "IGD.WD1.WCD1.WCIP1" },
+			firewall: { enabled: true, level: "medium", dosEnabled: true, dosThreshold: 100 },
+			upnp: { enabled: true, advertisementPeriodMinutes: 30, ttl: 4 },
+		};
+
+		mockApi.getDhcpState.mockResolvedValueOnce(sampleDhcp);
+		expect(await useRouterStore.getState().refreshDhcpState()).toBeNull();
+		expect(useRouterStore.getState().dhcpStatus).toBe("ready");
+		expect(useRouterStore.getState().dhcpState).toEqual(sampleDhcp);
+
+		mockApi.saveDhcpStaticLease.mockResolvedValueOnce(undefined);
+		mockApi.getDhcpState.mockResolvedValueOnce(sampleDhcp);
+		expect(
+			await useRouterStore.getState().saveDhcpStaticLease({
+				id: null,
+				name: "Printer",
+				macAddress: "AA:BB:CC:DD:EE:02",
+				ipAddress: "192.168.1.60",
+			}),
+		).toBeNull();
+
+		mockApi.deleteDhcpStaticLease.mockResolvedValueOnce(undefined);
+		mockApi.getDhcpState.mockResolvedValueOnce({ ...sampleDhcp, staticLeases: [] });
+		expect(await useRouterStore.getState().deleteDhcpStaticLease("IGD.DHCPB1")).toBeNull();
+		expect(useRouterStore.getState().dhcpState?.staticLeases).toEqual([]);
+
+		mockApi.getWifiRfConfigs.mockResolvedValueOnce(sampleRf);
+		expect(await useRouterStore.getState().refreshWifiRfConfigs()).toBeNull();
+		expect(useRouterStore.getState().wifiRfStatus).toBe("ready");
+		expect(useRouterStore.getState().wifiRfConfigs).toEqual(sampleRf);
+
+		mockApi.updateWifiRfConfig.mockResolvedValueOnce(undefined);
+		mockApi.getWifiRfConfigs.mockResolvedValueOnce([{ ...sampleRf[0], txPowerPercent: 80 }]);
+		expect(
+			await useRouterStore.getState().updateWifiRfConfig({
+				id: "DEV.WIFI.RD2",
+				autoChannel: false,
+				autoChannelSkipDfs: true,
+				channel: "36",
+				bandwidth: "80MHz",
+				txPowerPercent: 80,
+			}),
+		).toBeNull();
+		expect(useRouterStore.getState().wifiRfConfigs[0]?.txPowerPercent).toBe(80);
+
+		mockApi.getRouterSecurityState.mockResolvedValueOnce(sampleSecurity);
+		expect(await useRouterStore.getState().refreshSecurityState()).toBeNull();
+		expect(useRouterStore.getState().securityStatus).toBe("ready");
+
+		mockApi.updateDmzConfig.mockResolvedValueOnce(undefined);
+		mockApi.getRouterSecurityState.mockResolvedValueOnce({
+			...sampleSecurity,
+			dmz: { ...sampleSecurity.dmz, enabled: true, internalClient: "192.168.1.90" },
+		});
+		expect(
+			await useRouterStore.getState().updateDmzConfig({
+				enabled: true,
+				internalClient: "192.168.1.90",
+			}),
+		).toBeNull();
+		expect(useRouterStore.getState().securityState?.dmz.enabled).toBe(true);
+
+		mockApi.updateFirewallConfig.mockResolvedValueOnce(undefined);
+		mockApi.getRouterSecurityState.mockResolvedValueOnce({
+			...sampleSecurity,
+			firewall: { ...sampleSecurity.firewall, level: "high" },
+		});
+		expect(
+			await useRouterStore.getState().updateFirewallConfig({
+				enabled: true,
+				level: "high",
+				dosEnabled: true,
+				dosThreshold: 100,
+			}),
+		).toBeNull();
+
+		mockApi.updateUpnpConfig.mockResolvedValueOnce(undefined);
+		mockApi.getRouterSecurityState.mockResolvedValueOnce({
+			...sampleSecurity,
+			upnp: { enabled: false, advertisementPeriodMinutes: 30, ttl: 4 },
+		});
+		expect(
+			await useRouterStore.getState().updateUpnpConfig({
+				enabled: false,
+				advertisementPeriodMinutes: 30,
+				ttl: 4,
+			}),
+		).toBeNull();
+
+		// Verify unsupportedPrivilege session caching skips subsequent non-forced refreshes
+		mockApi.getDhcpState.mockRejectedValueOnce(new RouterApiError("unsupportedPrivilege", "admin"));
+		mockApi.getWifiRfConfigs.mockRejectedValueOnce(
+			new RouterApiError("unsupportedPrivilege", "admin"),
+		);
+		mockApi.getRouterSecurityState.mockRejectedValueOnce(
+			new RouterApiError("unsupportedPrivilege", "admin"),
+		);
+
+		expect(await useRouterStore.getState().refreshDhcpState({ force: true })).toBeNull();
+		expect(await useRouterStore.getState().refreshWifiRfConfigs({ force: true })).toBeNull();
+		expect(await useRouterStore.getState().refreshSecurityState({ force: true })).toBeNull();
+		expect(useRouterStore.getState().dhcpStatus).toBe("unsupported");
+		expect(useRouterStore.getState().wifiRfStatus).toBe("unsupported");
+		expect(useRouterStore.getState().securityStatus).toBe("unsupported");
+
+		const dhcpCalls = mockApi.getDhcpState.mock.calls.length;
+		const rfCalls = mockApi.getWifiRfConfigs.mock.calls.length;
+		const secCalls = mockApi.getRouterSecurityState.mock.calls.length;
+		await useRouterStore.getState().refreshDhcpState({ silent: true });
+		await useRouterStore.getState().refreshWifiRfConfigs({ silent: true });
+		await useRouterStore.getState().refreshSecurityState({ silent: true });
+		expect(mockApi.getDhcpState).toHaveBeenCalledTimes(dhcpCalls);
+		expect(mockApi.getWifiRfConfigs).toHaveBeenCalledTimes(rfCalls);
+		expect(mockApi.getRouterSecurityState).toHaveBeenCalledTimes(secCalls);
+
+		// Verify clean reset on rehydrateScopedState and disconnect
+		useRouterStore.getState().rehydrateScopedState();
+		expect(useRouterStore.getState().dhcpStatus).toBe("idle");
+		expect(useRouterStore.getState().wifiRfStatus).toBe("idle");
+		expect(useRouterStore.getState().securityStatus).toBe("idle");
+		expect(useRouterStore.getState().dhcpState).toBeNull();
+		expect(useRouterStore.getState().wifiRfConfigs).toEqual([]);
+		expect(useRouterStore.getState().securityState).toBeNull();
+
+		await useRouterStore.getState().disconnect();
+		expect(useRouterStore.getState().dhcpStatus).toBe("idle");
+		expect(useRouterStore.getState().wifiRfStatus).toBe("idle");
+		expect(useRouterStore.getState().securityStatus).toBe("idle");
+	});
+
+	it("manages Group 2 Wave 2 URL Filter, Router Diagnostics, Logs, and DDNS slices with unsupported caching and clean resets", async () => {
+		setupHealthyConnectMocks();
+		await useRouterStore.getState().connect({
+			gateway: "https://192.168.1.1",
+			username: "adminpldt",
+			password: "SuperSecretPassword123!",
+			save: false,
+		});
+
+		const sampleUrlFilter: UrlFilterState = {
+			enabled: true,
+			mode: "blacklist",
+			rules: [{ id: "IGD.FWURL1", name: "Example", url: "example.com" }],
+		};
+		const sampleLogs: RouterLogState = {
+			enabled: true,
+			level: 6,
+			entries: ["2026-12-17 10:00:00 [info] DHCPACK 192.168.1.50"],
+			rawText: "2026-12-17 10:00:00 [info] DHCPACK 192.168.1.50",
+		};
+		const sampleRouterDiag: RouterDiagnosticResult = {
+			kind: "ping",
+			target: "1.1.1.1",
+			output: "4 packets transmitted, 4 received, 0% packet loss",
+			completed: true,
+			durationMs: 420,
+		};
+		const sampleDdns: DdnsConfig = {
+			enabled: true,
+			provider: "No-IP",
+			supportedProviders: ["DynDNS", "No-IP"],
+			username: "homelab",
+			domainName: "myhome.ddns.net",
+			status: "Connected",
+			interfaceId: "IGD.WD1.WCD1.WCIP1",
+			hasPassword: true,
+		};
+
+		// URL Filter CRUD
+		mockApi.getUrlFilterState.mockResolvedValueOnce(sampleUrlFilter);
+		expect(await useRouterStore.getState().refreshUrlFilterState()).toBeNull();
+		expect(useRouterStore.getState().urlFilterStatus).toBe("ready");
+		expect(useRouterStore.getState().urlFilterState).toEqual(sampleUrlFilter);
+
+		mockApi.setUrlFilterPolicy.mockResolvedValueOnce(undefined);
+		mockApi.getUrlFilterState.mockResolvedValueOnce({ ...sampleUrlFilter, mode: "whitelist" });
+		expect(
+			await useRouterStore.getState().setUrlFilterPolicy({ enabled: true, mode: "whitelist" }),
+		).toBeNull();
+		expect(useRouterStore.getState().urlFilterState?.mode).toBe("whitelist");
+
+		mockApi.saveUrlFilterRule.mockResolvedValueOnce(undefined);
+		mockApi.getUrlFilterState.mockResolvedValueOnce(sampleUrlFilter);
+		expect(
+			await useRouterStore
+				.getState()
+				.saveUrlFilterRule({ id: null, name: "Ads", url: "ads.example.net" }),
+		).toBeNull();
+
+		mockApi.deleteUrlFilterRule.mockResolvedValueOnce(undefined);
+		mockApi.getUrlFilterState.mockResolvedValueOnce({ ...sampleUrlFilter, rules: [] });
+		expect(await useRouterStore.getState().deleteUrlFilterRule("IGD.FWURL1")).toBeNull();
+		expect(useRouterStore.getState().urlFilterState?.rules).toEqual([]);
+
+		// Router Logs & Diagnostics & DDNS
+		mockApi.getRouterLogs.mockResolvedValueOnce(sampleLogs);
+		expect(await useRouterStore.getState().refreshRouterLogs()).toBeNull();
+		expect(useRouterStore.getState().routerLogsStatus).toBe("ready");
+		expect(useRouterStore.getState().routerLogs?.entries).toHaveLength(1);
+
+		mockApi.runRouterDiagnostic.mockResolvedValueOnce(sampleRouterDiag);
+		expect(
+			await useRouterStore.getState().runRouterDiagnostic({ kind: "ping", target: "1.1.1.1" }),
+		).toBeNull();
+		expect(useRouterStore.getState().routerDiagnosticResult?.completed).toBe(true);
+
+		mockApi.getDdnsConfig.mockResolvedValueOnce(sampleDdns);
+		expect(await useRouterStore.getState().refreshDdnsConfig()).toBeNull();
+		expect(useRouterStore.getState().ddnsStatus).toBe("ready");
+		expect(useRouterStore.getState().ddnsConfig?.hasPassword).toBe(true);
+
+		mockApi.updateDdnsConfig.mockResolvedValueOnce(undefined);
+		mockApi.getDdnsConfig.mockResolvedValueOnce({ ...sampleDdns, enabled: false });
+		expect(
+			await useRouterStore.getState().updateDdnsConfig({
+				enabled: false,
+				provider: "No-IP",
+				username: "homelab",
+				password: null,
+				domainName: "myhome.ddns.net",
+			}),
+		).toBeNull();
+		expect(useRouterStore.getState().ddnsConfig?.enabled).toBe(false);
+
+		// Session-level unsupportedPrivilege caching
+		mockApi.getUrlFilterState.mockRejectedValueOnce(
+			new RouterApiError("unsupportedPrivilege", "admin"),
+		);
+		mockApi.getRouterLogs.mockRejectedValueOnce(
+			new RouterApiError("unsupportedPrivilege", "admin"),
+		);
+		mockApi.getDdnsConfig.mockRejectedValueOnce(
+			new RouterApiError("unsupportedPrivilege", "admin"),
+		);
+		mockApi.runRouterDiagnostic.mockRejectedValueOnce(
+			new RouterApiError("unsupportedPrivilege", "admin"),
+		);
+
+		expect(await useRouterStore.getState().refreshUrlFilterState({ force: true })).toBeNull();
+		expect(await useRouterStore.getState().refreshRouterLogs({ force: true })).toBeNull();
+		expect(await useRouterStore.getState().refreshDdnsConfig({ force: true })).toBeNull();
+		expect(
+			await useRouterStore.getState().runRouterDiagnostic({ kind: "ping", target: "1.1.1.1" }),
+		).toBeNull();
+
+		expect(useRouterStore.getState().urlFilterStatus).toBe("unsupported");
+		expect(useRouterStore.getState().routerLogsStatus).toBe("unsupported");
+		expect(useRouterStore.getState().ddnsStatus).toBe("unsupported");
+		expect(useRouterStore.getState().routerDiagnosticUnsupported).toBe(true);
+
+		const urlCalls = mockApi.getUrlFilterState.mock.calls.length;
+		const logCalls = mockApi.getRouterLogs.mock.calls.length;
+		const ddnsCalls = mockApi.getDdnsConfig.mock.calls.length;
+		await useRouterStore.getState().refreshUrlFilterState({ silent: true });
+		await useRouterStore.getState().refreshRouterLogs({ silent: true });
+		await useRouterStore.getState().refreshDdnsConfig({ silent: true });
+		expect(mockApi.getUrlFilterState).toHaveBeenCalledTimes(urlCalls);
+		expect(mockApi.getRouterLogs).toHaveBeenCalledTimes(logCalls);
+		expect(mockApi.getDdnsConfig).toHaveBeenCalledTimes(ddnsCalls);
+
+		// Clean reset on rehydrateScopedState & disconnect
+		useRouterStore.getState().rehydrateScopedState();
+		expect(useRouterStore.getState().urlFilterStatus).toBe("idle");
+		expect(useRouterStore.getState().routerLogsStatus).toBe("idle");
+		expect(useRouterStore.getState().ddnsStatus).toBe("idle");
+		expect(useRouterStore.getState().routerDiagnosticUnsupported).toBe(false);
+		expect(useRouterStore.getState().routerDiagnosticResult).toBeNull();
+
+		await useRouterStore.getState().disconnect();
+		expect(useRouterStore.getState().urlFilterStatus).toBe("idle");
+		expect(useRouterStore.getState().routerLogsStatus).toBe("idle");
+		expect(useRouterStore.getState().ddnsStatus).toBe("idle");
+	});
+
+	it("deduplicates auxiliary refreshes, preserves equal PON optical references, and bounds recentUnknownDevices", async () => {
+		setupHealthyConnectMocks();
+		await useRouterStore.getState().connectSaved();
+		vi.clearAllMocks();
+
+		// 1. Concurrent auxiliary refreshes coalesce into single in-flight IPC calls
+		const advDeferred = createDeferred<WifiAdvancedSettings>();
+		const macDeferred = createDeferred<WlanMacFilterState>();
+		const telDeferred = createDeferred<NetworkTelemetry>();
+		mockApi.getWifiAdvancedSettings.mockReturnValueOnce(advDeferred.promise);
+		mockApi.getWlanMacFilterState.mockReturnValueOnce(macDeferred.promise);
+		mockApi.getNetworkTelemetry.mockReturnValueOnce(telDeferred.promise);
+
+		const pAdv1 = useRouterStore.getState().refreshWifiAdvanced();
+		const pAdv2 = useRouterStore.getState().refreshWifiAdvanced();
+		const pMac1 = useRouterStore.getState().refreshWlanMacFilter();
+		const pMac2 = useRouterStore.getState().refreshWlanMacFilter();
+		const pTel1 = useRouterStore.getState().refreshNetworkTelemetry();
+		const pTel2 = useRouterStore.getState().refreshNetworkTelemetry();
+
+		expect(mockApi.getWifiAdvancedSettings).toHaveBeenCalledTimes(1);
+		expect(mockApi.getWlanMacFilterState).toHaveBeenCalledTimes(1);
+		expect(mockApi.getNetworkTelemetry).toHaveBeenCalledTimes(1);
+
+		advDeferred.resolve(sampleWifiAdvanced);
+		macDeferred.resolve(sampleMacFilter);
+		telDeferred.resolve(sampleTelemetry);
+		await Promise.all([pAdv1, pAdv2, pMac1, pMac2, pTel1, pTel2]);
+
+		// 2. PON optical structural equality preserves previous reference on unchanged polls
+		const opticalSnapshot: PonOpticalInfo = {
+			rxPowerDbm: -20.5,
+			txPowerDbm: 2.1,
+			temperatureC: 42.0,
+			voltageMv: 3280,
+			biasCurrentMa: 12.4,
+			losActive: false,
+			onuId: 7,
+			regStatusCode: 5,
+			ponUptimeSeconds: 1000,
+		};
+		mockApi.getPonOpticalInfo.mockResolvedValueOnce(opticalSnapshot);
+		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+		const firstRef = useRouterStore.getState().ponOpticalInfo;
+		expect(firstRef).toBe(opticalSnapshot);
+
+		mockApi.getPonOpticalInfo.mockResolvedValueOnce({ ...opticalSnapshot });
+		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+		expect(useRouterStore.getState().ponOpticalInfo).toBe(firstRef);
+
+		// 3. recentUnknownDevices is capped to prevent unbounded growth in long-running sessions
+		const manyDevices = Array.from({ length: 65 }, (_, idx) => ({
+			...sampleDashboard.devices[0],
+			id: `dev-cap-${idx}`,
+			macAddress: `AA:BB:CC:00:00:${idx.toString(16).padStart(2, "0").toUpperCase()}`,
+		}));
+		useRouterStore.getState().recordUnknownDevices(manyDevices);
+		expect(useRouterStore.getState().recentUnknownDevices).toHaveLength(50);
 	});
 });

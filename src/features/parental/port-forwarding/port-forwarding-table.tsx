@@ -106,7 +106,7 @@ export function PortForwardingTable({
 								aria-pressed={active}
 								onClick={() => onProtocolFilterChange(option.value)}
 								className={cn(
-									"rounded-md border px-2.5 py-1 text-xs font-medium transition-[color,background-color,border-color,box-shadow] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none",
+									"shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none active:scale-[0.98] motion-reduce:active:scale-100",
 									active
 										? "border-border bg-card text-foreground shadow-2xs"
 										: "border-transparent text-muted-foreground hover:text-foreground",

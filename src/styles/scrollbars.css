@@ -1,5 +1,5 @@
 @layer base {
-	@media screen and (pointer: fine) and (forced-colors: none) {
+	@media screen and (forced-colors: none) {
 		:root {
 			--scrollbar-size: 0.5rem;
 		}
@@ -8,60 +8,67 @@
 			:root {
 				--scrollbar-thumb: var(--foreground);
 				--scrollbar-thumb-hover: var(--foreground);
+				--scrollbar-thumb-active: var(--foreground);
 				--scrollbar-size: 0.75rem;
 			}
 		}
 
-		html,
-		* {
-			scrollbar-width: thin;
-			scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+		html::-webkit-scrollbar,
+		*::-webkit-scrollbar {
+			width: var(--scrollbar-size);
+			height: var(--scrollbar-size);
 		}
 
-		@supports not (scrollbar-color: auto) {
+		html::-webkit-scrollbar-track,
+		*::-webkit-scrollbar-track {
+			background: var(--scrollbar-track);
+		}
+
+		html::-webkit-scrollbar-thumb,
+		*::-webkit-scrollbar-thumb {
+			min-width: 24px;
+			min-height: 24px;
+			border: 2px solid transparent;
+			border-radius: 9999px;
+			background: var(--scrollbar-thumb) padding-box;
+		}
+
+		@media (hover: hover) {
+			html::-webkit-scrollbar-thumb:hover,
+			*::-webkit-scrollbar-thumb:hover {
+				background: var(--scrollbar-thumb-hover) padding-box;
+			}
+
+			html::-webkit-scrollbar-thumb:active,
+			*::-webkit-scrollbar-thumb:active {
+				background: var(--scrollbar-thumb-active) padding-box;
+			}
+		}
+
+		html::-webkit-scrollbar-corner,
+		*::-webkit-scrollbar-corner {
+			background: transparent;
+		}
+
+		html::-webkit-scrollbar-button,
+		*::-webkit-scrollbar-button,
+		html::-webkit-scrollbar-button:start:decrement,
+		*::-webkit-scrollbar-button:start:decrement,
+		html::-webkit-scrollbar-button:end:increment,
+		*::-webkit-scrollbar-button:end:increment,
+		html::-webkit-scrollbar-button:single-button,
+		*::-webkit-scrollbar-button:single-button {
+			display: none;
+			width: 0;
+			height: 0;
+			background: transparent;
+		}
+
+		@supports not selector(::-webkit-scrollbar) {
 			html,
 			* {
-				scrollbar-width: auto;
-			}
-
-			html::-webkit-scrollbar,
-			*::-webkit-scrollbar {
-				width: var(--scrollbar-size);
-				height: var(--scrollbar-size);
-			}
-
-			html::-webkit-scrollbar-track,
-			*::-webkit-scrollbar-track {
-				background: var(--scrollbar-track);
-			}
-
-			html::-webkit-scrollbar-thumb,
-			*::-webkit-scrollbar-thumb {
-				border: 2px solid transparent;
-				border-radius: 9999px;
-				background: var(--scrollbar-thumb) padding-box;
-			}
-
-			@media (hover: hover) {
-				html::-webkit-scrollbar-thumb:hover,
-				*::-webkit-scrollbar-thumb:hover {
-					background: var(--scrollbar-thumb-hover) padding-box;
-				}
-
-				html::-webkit-scrollbar-thumb:active,
-				*::-webkit-scrollbar-thumb:active {
-					background: var(--scrollbar-thumb-active) padding-box;
-				}
-			}
-
-			html::-webkit-scrollbar-corner,
-			*::-webkit-scrollbar-corner {
-				background: var(--scrollbar-track);
-			}
-
-			html::-webkit-scrollbar-button,
-			*::-webkit-scrollbar-button {
-				display: none;
+				scrollbar-width: thin;
+				scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 			}
 		}
 	}

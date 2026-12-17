@@ -39,6 +39,26 @@ export default defineConfig(() => ({
 							test: /[\\/]node_modules[\\/]qrcode[\\/]/,
 							priority: 20,
 						},
+						{
+							name: "feature-parental",
+							test: /[\\/]src[\\/]features[\\/]parental[\\/]/,
+							priority: 10,
+						},
+						{
+							name: "feature-wifi",
+							test: /[\\/]src[\\/]features[\\/]wifi[\\/]/,
+							priority: 10,
+						},
+						{
+							name: "feature-system",
+							test: /[\\/]src[\\/]features[\\/]system[\\/]/,
+							priority: 10,
+						},
+						{
+							name: "feature-devices",
+							test: /[\\/]src[\\/]features[\\/]devices[\\/]/,
+							priority: 10,
+						},
 					],
 				},
 			},

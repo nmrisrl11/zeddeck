@@ -1,19 +1,23 @@
-import { useCallback, useDeferredValue, useMemo, useState } from "react";
-import { AlertCircleIcon } from "lucide-react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { AlertCircleIcon, LaptopIcon, NetworkIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DeviceActivityPanel } from "@/features/devices/activity/device-activity-panel";
 import { DeviceDetailsDialog } from "@/features/devices/details/device-details-dialog";
 import {
 	downloadLocalTextFile,
 	formatLocalDateStamp,
 } from "@/features/devices/details/device-metrics";
+import { useQuickWakeOnLan } from "@/features/devices/details/use-quick-wake-on-lan";
 import { DeviceRow } from "@/features/devices/device-row";
 import { DevicesEmptyState } from "@/features/devices/devices-empty-state";
 import { type DeviceBandCounts, DevicesToolbar } from "@/features/devices/devices-toolbar";
-import { useQuickWakeOnLan } from "@/features/devices/details/use-quick-wake-on-lan";
+import type { DhcpLeasePrefill } from "@/features/devices/dhcp/dhcp-helpers";
+import { DhcpLeaseDialog } from "@/features/devices/dhcp/dhcp-lease-dialog";
+import { DhcpPanel } from "@/features/devices/dhcp/dhcp-panel";
 import {
 	buildActiveWlanBanRulesByMac,
 	buildAllWlanRulesByMac,
@@ -60,14 +64,27 @@ export function DevicesView() {
 	const setWlanMacFilterPolicy = useRouterStore((s) => s.setWlanMacFilterPolicy);
 	const sendWakeOnLan = useRouterStore((s) => s.sendWakeOnLan);
 	const clearDeviceActivityEvents = useRouterStore((s) => s.clearDeviceActivityEvents);
+	const dhcpState = useRouterStore((s) => s.dhcpState);
+	const dhcpStatus = useRouterStore((s) => s.dhcpStatus);
+	const refreshDhcpState = useRouterStore((s) => s.refreshDhcpState);
+	const saveDhcpStaticLease = useRouterStore((s) => s.saveDhcpStaticLease);
 
 	const { labels, setLabel } = useDeviceLabels();
 	const { copiedKey, copy } = useCopyToClipboard();
+	const [activeTab, setActiveTab] = useState<"connected" | "dhcp">("connected");
 	const [searchQuery, setSearchQuery] = useState("");
 	const [blockTarget, setBlockTarget] = useState<QuickBlockTarget | null>(null);
 	const [inspectedDeviceId, setInspectedDeviceId] = useState<string | null>(null);
+	const [reservePrefill, setReservePrefill] = useState<DhcpLeasePrefill | null>(null);
+	const [reserveSession, setReserveSession] = useState(0);
 	const [statusAnnouncement, setStatusAnnouncement] = useState("");
 	const deferredQuery = useDeferredValue(useDebouncedValue(searchQuery, 180));
+
+	useEffect(() => {
+		if (dhcpStatus === "idle") {
+			void refreshDhcpState();
+		}
+	}, [dhcpStatus, refreshDhcpState]);
 
 	const { wolPendingId, wolSentId, wolError, triggerQuickWol } = useQuickWakeOnLan({
 		sendWakeOnLan,
@@ -103,6 +120,18 @@ export function DevicesView() {
 	const handleInspectDevice = useCallback((deviceId: string) => {
 		setInspectedDeviceId(deviceId);
 	}, []);
+
+	const handleReserveDeviceIp = useCallback(
+		(device: ConnectedDevice, nickname: string | undefined) => {
+			setReservePrefill({
+				name: nickname || device.hostname.trim() || "LAN Device",
+				macAddress: device.macAddress,
+				ipAddress: device.ipAddress,
+			});
+			setReserveSession((prev) => prev + 1);
+		},
+		[],
+	);
 
 	const bandCounts = useMemo<DeviceBandCounts>(() => {
 		const counts = { all: devices.length, wifi_5g: 0, wifi_24g: 0, lan: 0 };
@@ -154,95 +183,131 @@ export function DevicesView() {
 	const hasActiveFilters = searchQuery.trim().length > 0 || deviceBandFilter !== "all";
 	const hasDevices = devices.length > 0;
 
+	const dhcpLeaseCount = dhcpState?.staticLeases.length ?? 0;
+
 	return (
-		<section aria-label="Connected devices" className="space-y-4">
-			<DevicesToolbar
-				searchQuery={searchQuery}
-				onSearchChange={setSearchQuery}
-				activeBand={deviceBandFilter}
-				onBandChange={setDeviceBandFilter}
-				counts={bandCounts}
-				canExport={filteredDevices.length > 0}
-				onExportCsv={handleExportCsv}
-				onExportJson={handleExportJson}
-			/>
-
-			{wolErrorGuidance ? (
-				<Alert variant="destructive">
-					<AlertCircleIcon aria-hidden="true" />
-					<AlertTitle>{wolErrorGuidance.title}</AlertTitle>
-					<AlertDescription>{wolErrorGuidance.description}</AlertDescription>
-				</Alert>
-			) : null}
-
-			{filteredDevices.length === 0 ? (
-				<DevicesEmptyState
-					hasDevices={hasDevices}
-					hasActiveFilters={hasActiveFilters}
-					onClearFilters={() => {
-						setSearchQuery("");
-						setDeviceBandFilter("all");
-					}}
-				/>
-			) : (
-				<Card className="gap-0 overflow-hidden rounded-xl border-border bg-card py-0 shadow-none">
-					<Table>
-						<TableHeader>
-							<TableRow className="border-border bg-muted/35 hover:bg-muted/35">
-								{TABLE_COLUMNS.map((col) => (
-									<TableHead key={col} className="px-3 text-xs font-medium text-muted-foreground">
-										{col}
-									</TableHead>
-								))}
-								<TableHead className="px-3 text-right text-xs font-medium text-muted-foreground">
-									Access
-								</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{filteredDevices.map((device) => {
-								const normalized = normalizeMac(device.macAddress);
-								return (
-									<DeviceRow
-										key={device.id}
-										device={device}
-										nickname={getDeviceLabel(labels, device.macAddress)}
-										parentalRule={rulesByMac.get(normalized)}
-										wlanBanRules={activeWlanBanByMac.get(normalized)}
-										isIpCopied={copiedKey === `ip:${device.id}`}
-										isMacCopied={copiedKey === `mac:${device.id}`}
-										isWolPending={wolPendingId === device.id}
-										isWolSent={wolSentId === device.id}
-										onSaveNickname={setLabel}
-										onCopy={copy}
-										onInspect={handleInspectDevice}
-										onWakeOnLan={triggerQuickWol}
-										onToggleBlock={handleToggleBlock}
-									/>
-								);
-							})}
-						</TableBody>
-					</Table>
-					<div
-						role="status"
-						aria-live="polite"
-						className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/25 px-4 py-2 text-xs text-muted-foreground"
-					>
-						<span className="font-mono tabular-nums">
-							{filteredDevices.length === devices.length
-								? `Showing ${formatDeviceCount(devices.length)}`
-								: `Showing ${formatCount(filteredDevices.length)} of ${formatDeviceCount(devices.length)}`}
+		<section aria-label="Devices" className="space-y-4">
+			<Tabs
+				value={activeTab}
+				onValueChange={(value) => setActiveTab(value as "connected" | "dhcp")}
+				className="gap-4"
+			>
+				<TabsList className="w-fit max-w-full flex-wrap justify-start gap-1 rounded-xl p-1">
+					<TabsTrigger value="connected" className="rounded-lg px-3 py-1.5 text-xs">
+						<LaptopIcon className="size-3.5 shrink-0" aria-hidden="true" />
+						<span>Connected Devices</span>
+						<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+							{formatCount(devices.length)}
 						</span>
-						<span>Nicknames are stored locally by MAC address.</span>
-					</div>
-				</Card>
-			)}
+					</TabsTrigger>
+					<TabsTrigger value="dhcp" className="rounded-lg px-3 py-1.5 text-xs">
+						<NetworkIcon className="size-3.5 shrink-0" aria-hidden="true" />
+						<span>DHCP &amp; Static Leases</span>
+						{dhcpStatus === "ready" ? (
+							<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+								{formatCount(dhcpLeaseCount)}
+							</span>
+						) : null}
+					</TabsTrigger>
+				</TabsList>
 
-			<DeviceActivityPanel
-				events={deviceEvents}
-				labels={labels}
-				onClear={clearDeviceActivityEvents}
-			/>
+				<TabsContent value="connected" className="mt-0 space-y-4">
+					<DevicesToolbar
+						searchQuery={searchQuery}
+						onSearchChange={setSearchQuery}
+						activeBand={deviceBandFilter}
+						onBandChange={setDeviceBandFilter}
+						counts={bandCounts}
+						canExport={filteredDevices.length > 0}
+						onExportCsv={handleExportCsv}
+						onExportJson={handleExportJson}
+					/>
+
+					{wolErrorGuidance ? (
+						<Alert variant="destructive">
+							<AlertCircleIcon aria-hidden="true" />
+							<AlertTitle>{wolErrorGuidance.title}</AlertTitle>
+							<AlertDescription>{wolErrorGuidance.description}</AlertDescription>
+						</Alert>
+					) : null}
+
+					{filteredDevices.length === 0 ? (
+						<DevicesEmptyState
+							hasDevices={hasDevices}
+							hasActiveFilters={hasActiveFilters}
+							onClearFilters={() => {
+								setSearchQuery("");
+								setDeviceBandFilter("all");
+							}}
+						/>
+					) : (
+						<Card className="gap-0 overflow-hidden rounded-xl border-border bg-card py-0 shadow-none">
+							<Table>
+								<TableHeader>
+									<TableRow className="border-border bg-muted/35 hover:bg-muted/35">
+										{TABLE_COLUMNS.map((col) => (
+											<TableHead
+												key={col}
+												className="px-3 text-xs font-medium text-muted-foreground"
+											>
+												{col}
+											</TableHead>
+										))}
+										<TableHead className="px-3 text-right text-xs font-medium text-muted-foreground">
+											Access
+										</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{filteredDevices.map((device) => {
+										const normalized = normalizeMac(device.macAddress);
+										return (
+											<DeviceRow
+												key={device.id}
+												device={device}
+												nickname={getDeviceLabel(labels, device.macAddress)}
+												parentalRule={rulesByMac.get(normalized)}
+												wlanBanRules={activeWlanBanByMac.get(normalized)}
+												isIpCopied={copiedKey === `ip:${device.id}`}
+												isMacCopied={copiedKey === `mac:${device.id}`}
+												isWolPending={wolPendingId === device.id}
+												isWolSent={wolSentId === device.id}
+												onSaveNickname={setLabel}
+												onCopy={copy}
+												onInspect={handleInspectDevice}
+												onWakeOnLan={triggerQuickWol}
+												onToggleBlock={handleToggleBlock}
+											/>
+										);
+									})}
+								</TableBody>
+							</Table>
+							<div
+								role="status"
+								aria-live="polite"
+								className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/25 px-4 py-2 text-xs text-muted-foreground"
+							>
+								<span className="font-mono tabular-nums">
+									{filteredDevices.length === devices.length
+										? `Showing ${formatDeviceCount(devices.length)}`
+										: `Showing ${formatCount(filteredDevices.length)} of ${formatDeviceCount(devices.length)}`}
+								</span>
+								<span>Nicknames are stored locally by MAC address.</span>
+							</div>
+						</Card>
+					)}
+
+					<DeviceActivityPanel
+						events={deviceEvents}
+						labels={labels}
+						onClear={clearDeviceActivityEvents}
+					/>
+				</TabsContent>
+
+				<TabsContent value="dhcp" className="mt-0">
+					<DhcpPanel />
+				</TabsContent>
+			</Tabs>
 
 			<span className="sr-only" role="status" aria-live="polite">
 				{copiedKey?.startsWith("ip:")
@@ -260,6 +325,19 @@ export function DevicesView() {
 				onOpenChange={(nextOpen) => !nextOpen && setInspectedDeviceId(null)}
 				onToggleBlock={handleToggleBlock}
 				onSendWakeOnLan={sendWakeOnLan}
+				onReserveIp={dhcpStatus !== "unsupported" ? handleReserveDeviceIp : undefined}
+			/>
+
+			<DhcpLeaseDialog
+				key={`reserve-${reserveSession}`}
+				open={reservePrefill !== null}
+				onOpenChange={(nextOpen) => !nextOpen && setReservePrefill(null)}
+				lease={null}
+				prefill={reservePrefill}
+				existingLeases={dhcpState?.staticLeases ?? []}
+				devices={devices}
+				deviceLabels={labels}
+				onSave={saveDhcpStaticLease}
 			/>
 
 			<QuickBlockDialog
