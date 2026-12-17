@@ -432,4 +432,63 @@ test.describe("Connect and Overview flows", () => {
 			}
 		}
 	});
+
+	test("renders Fiber / PON Optical Signal card with Rx/Tx dBm, Optimal badge, ONT Temp, and GPON O5 in Dark & Light modes", async ({
+		page,
+	}) => {
+		await installMockTauri(page);
+		await page.goto("/");
+
+		await connectViaManualForm(page, { username: "adminpldt" });
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		const opticalCard = page
+			.locator('[data-slot="card"]')
+			.filter({ has: page.getByRole("heading", { name: "Fiber / PON Optical Signal" }) });
+		await expect(opticalCard).toBeVisible();
+		await expect(opticalCard).toContainText("Optimal");
+		await expect(opticalCard).toContainText("O5 Operation");
+		await expect(opticalCard).toContainText("-21.42 dBm");
+		await expect(opticalCard).toContainText("2.31 dBm");
+		await expect(opticalCard).toContainText("44.8 °C");
+		await expect(opticalCard).toContainText("3.26 V");
+		await expect(opticalCard).toContainText("13.8 mA");
+		await expect(opticalCard).toContainText("12");
+
+		// Switch to Light mode and verify clean rendering without horizontal overflow
+		await page.getByRole("button", { name: "Light" }).click();
+		await expect(page.locator("html")).toHaveClass(/\blight\b/);
+		await expect(opticalCard).toBeVisible();
+		await expect(opticalCard).toContainText("-21.42 dBm");
+		const hasHorizontalOverflow = await page.evaluate(
+			() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+		);
+		expect(hasHorizontalOverflow).toBe(false);
+	});
+
+	test("renders restrained superadmin-only Fiber / PON Optical notice for standard admin in Dark & Light modes", async ({
+		page,
+	}) => {
+		await installMockTauri(page, { ponOpticalUnsupported: true });
+		await page.goto("/");
+
+		await connectViaManualForm(page, { username: "admin" });
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		const notice = page.locator('section[aria-label="Fiber optical telemetry"]');
+		await expect(notice).toBeVisible();
+		await expect(notice).toContainText("Fiber / PON Optical Signal");
+		await expect(notice).toContainText("adminpldt");
+		await expect(notice).toContainText("Superadmin Only");
+		await expect(page.getByRole("alert")).toHaveCount(0);
+
+		// Verify clean Light mode rendering with zero horizontal overflow
+		await page.getByRole("button", { name: "Light" }).click();
+		await expect(page.locator("html")).toHaveClass(/\blight\b/);
+		await expect(notice).toBeVisible();
+		const hasHorizontalOverflow = await page.evaluate(
+			() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+		);
+		expect(hasHorizontalOverflow).toBe(false);
+	});
 });

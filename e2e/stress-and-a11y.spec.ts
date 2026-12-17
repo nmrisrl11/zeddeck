@@ -1,9 +1,14 @@
 import { expect, type Page, test } from "@playwright/test";
 import type {
 	ConnectedDevice,
+	DdnsConfig,
+	DhcpState,
 	NearbyWifiNetwork,
 	NetworkTelemetry,
 	ParentalControlRule,
+	PortForwardingRule,
+	RouterLogState,
+	UrlFilterState,
 	WifiNetwork,
 	WlanMacFilterState,
 } from "@/types/router";
@@ -226,6 +231,108 @@ const WORST_CASE_TELEMETRY: NetworkTelemetry = {
 	],
 };
 
+const WORST_CASE_DHCP_STATE: DhcpState = {
+	pool: {
+		enabled: true,
+		routerIp: "192.168.100.254",
+		subnetMask: "255.255.255.0",
+		minAddress: "192.168.100.100",
+		maxAddress: "192.168.100.253",
+		leaseTimeSeconds: 604_800,
+		dnsServer1: "198.51.100.153",
+		dnsServer2: "203.0.113.253",
+		dnsServerSource: "ISP-Manual-Override",
+	},
+	staticLeases: [
+		{
+			id: "DHCP-WC1",
+			name: "UnbreakableDhcpReservationName32",
+			macAddress: "02:AA:BB:CC:DD:01",
+			ipAddress: "192.168.100.101",
+		},
+		{
+			id: "DHCP-WC2",
+			name: "🖥️ 研究室NASサーバー-01",
+			macAddress: "02:AA:BB:CC:DD:02",
+			ipAddress: "192.168.100.102",
+		},
+	],
+};
+
+const WORST_CASE_PORT_FORWARDING: PortForwardingRule[] = [
+	{
+		id: "PF-WC1",
+		name: "UnbreakablePortForwardingAliasNameForLayoutOverflowStressTest64!",
+		enabled: true,
+		protocol: "both",
+		internalClient: "192.168.100.101",
+		externalPortStart: 10000,
+		externalPortEnd: 65535,
+		internalPortStart: 10000,
+		internalPortEnd: 65535,
+		remoteHostStart: "198.51.100.10",
+		remoteHostEnd: "198.51.100.250",
+		allInterface: false,
+		interfaceId: "WAN-1",
+	},
+	{
+		id: "PF-WC2",
+		name: "🌐 研究室リバースプロキシ-HTTPS",
+		enabled: true,
+		protocol: "tcp",
+		internalClient: "192.168.100.102",
+		externalPortStart: 443,
+		externalPortEnd: 443,
+		internalPortStart: 8443,
+		internalPortEnd: 8443,
+		remoteHostStart: "0.0.0.0",
+		remoteHostEnd: "0.0.0.0",
+		allInterface: true,
+		interfaceId: null,
+	},
+];
+
+const WORST_CASE_URL_FILTER: UrlFilterState = {
+	enabled: true,
+	mode: "blacklist",
+	rules: [
+		{
+			id: "URL-WC1",
+			name: "UnbreakableUrlFilterRuleName32!!",
+			url: "sub1.sub2.ultra-long-unbreakable-domain-segment-for-overflow-stress-testing-01.example.org/very/deep/path/segment?token=synthetic",
+		},
+		{
+			id: "URL-WC2",
+			name: "🚫 ソーシャルブロックルール",
+			url: "cdn-media-assets-0123456789abcdef.social-platform.example.net",
+		},
+	],
+};
+
+const WORST_CASE_DDNS: DdnsConfig = {
+	enabled: true,
+	provider: "GNUDip.http",
+	supportedProviders: ["DynDNS", "DtDNS", "No-IP", "easyDNS", "GNUDip.http"],
+	username: "superadmin-homelab-ddns-account-identifier-0123456789abcdef",
+	domainName: "ultra-long-unbreakable-homelab-gateway-subdomain-01.ddns.example.net",
+	status: "Authentication Failed",
+	interfaceId: "IGD.WANIF",
+	hasPassword: true,
+};
+
+const WORST_CASE_LOGS_LINES = [
+	"2026-12-17 22:01:00 [ERROR] firewall: Dropped malformed inbound TCP SYN flood packet from 198.51.100.244:54321 -> 192.168.100.101:443 (rule=UnbreakablePortForwardingAliasNameForLayoutOverflowStressTest64! proto=6 len=1500 flags=0x0002)",
+	"2026-12-17 22:01:04 [WARN] ddns: Update failed for ultra-long-unbreakable-homelab-gateway-subdomain-01.ddns.example.net via GNUDip.http (HTTP 401 authentication_failed retry_in=300s)",
+	"2026-12-17 22:01:09 [INFO] dhcpd: Static lease bound 02:AA:BB:CC:DD:01 -> 192.168.100.101 (android-dhcpcd-8f3c9a2b4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a ipv6=2001:0db8:85a3:0000:0000:8a2e:0370:7334)",
+];
+
+const WORST_CASE_LOGS: RouterLogState = {
+	enabled: true,
+	level: 7,
+	entries: WORST_CASE_LOGS_LINES,
+	rawText: WORST_CASE_LOGS_LINES.join("\n"),
+};
+
 async function assertLayoutAndA11yInvariants(page: Page, screenLabel: string): Promise<void> {
 	const result = await page.evaluate(() => {
 		const viewportOverflow =
@@ -290,6 +397,66 @@ async function assertLayoutAndA11yInvariants(page: Page, screenLabel: string): P
 			? Math.abs(footerEl.getBoundingClientRect().bottom - window.innerHeight) <= 2
 			: true;
 
+		// Bounding-box tablist single-row containment & non-overlap guard
+		const tablistViolations: string[] = [];
+		const visibleTablists = Array.from(
+			document.querySelectorAll<HTMLElement>('[role="tablist"]'),
+		).filter((el) => {
+			const rect = el.getBoundingClientRect();
+			return rect.width > 0 && rect.height > 0;
+		});
+
+		for (const tablist of visibleTablists) {
+			const listRect = tablist.getBoundingClientRect();
+			const tabs = Array.from(tablist.querySelectorAll<HTMLElement>('[role="tab"]')).filter(
+				(tab) => {
+					const r = tab.getBoundingClientRect();
+					return r.width > 0 && r.height > 0;
+				},
+			);
+			if (tabs.length > 0) {
+				const firstTop = tabs[0].getBoundingClientRect().top;
+				for (const tab of tabs) {
+					const r = tab.getBoundingClientRect();
+					const label = tab.textContent?.trim() || "(tab)";
+					if (
+						r.left < listRect.left - 2 ||
+						r.right > listRect.right + 2 ||
+						r.top < listRect.top - 2 ||
+						r.bottom > listRect.bottom + 2
+					) {
+						tablistViolations.push(
+							`Tab "${label}" spilled outside tablist (${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)} vs list ${Math.round(listRect.left)},${Math.round(listRect.top)},${Math.round(listRect.right)},${Math.round(listRect.bottom)})`,
+						);
+					}
+					if (Math.abs(r.top - firstTop) > 4) {
+						tablistViolations.push(
+							`Tab "${label}" wrapped onto second row (top=${Math.round(r.top)} vs firstTop=${Math.round(firstTop)})`,
+						);
+					}
+				}
+			}
+
+			const tabsRoot = tablist.closest('[data-slot="tabs"]');
+			const panels = Array.from(
+				(tabsRoot ?? document).querySelectorAll<HTMLElement>('[role="tabpanel"]'),
+			).filter((p) => {
+				const r = p.getBoundingClientRect();
+				const style = window.getComputedStyle(p);
+				return style.display !== "none" && r.width > 0 && r.height > 0;
+			});
+			for (const panel of panels) {
+				const pRect = panel.getBoundingClientRect();
+				if (listRect.bottom > pRect.top + 2) {
+					tablistViolations.push(
+						`Tablist bottom (${Math.round(listRect.bottom)}) overlapped tabpanel top (${Math.round(pRect.top)})`,
+					);
+				}
+			}
+		}
+
+		const rootScrollbarWidth = window.getComputedStyle(document.documentElement).scrollbarWidth;
+
 		return {
 			viewportOverflow,
 			scrollWidth: document.documentElement.scrollWidth,
@@ -302,6 +469,8 @@ async function assertLayoutAndA11yInvariants(page: Page, screenLabel: string): P
 			skippedHeading,
 			unlabeledButtons,
 			hasBadLiteral,
+			tablistViolations,
+			rootScrollbarWidth,
 		};
 	});
 
@@ -321,6 +490,14 @@ async function assertLayoutAndA11yInvariants(page: Page, screenLabel: string): P
 	expect(result.skippedHeading, `${screenLabel}: skipped heading level`).toBeNull();
 	expect(result.unlabeledButtons, `${screenLabel}: unlabeled buttons`).toEqual([]);
 	expect(result.hasBadLiteral, `${screenLabel}: rendered literal NaN/undefined`).toBe(false);
+	expect(
+		result.tablistViolations,
+		`${screenLabel}: tablist containment / overlap violation`,
+	).toEqual([]);
+	expect(
+		result.rootScrollbarWidth,
+		`${screenLabel}: Chromium root scrollbarWidth must remain "auto" so arrow-free ::-webkit-scrollbar rules apply`,
+	).toBe("auto");
 }
 
 test.describe("Worst-case UI stress testing & accessibility", () => {
@@ -435,9 +612,9 @@ test.describe("Worst-case UI stress testing & accessibility", () => {
 			"true",
 		);
 
-		await page.getByRole("tab", { name: /Scheduled Blocking/ }).click();
+		await page.getByRole("tab", { name: /Schedules/ }).click();
 		await expect(page.getByText("12 rules configured")).toBeVisible();
-		await assertLayoutAndA11yInvariants(page, "Access Control — Scheduled Blocking");
+		await assertLayoutAndA11yInvariants(page, "Access Control — Schedules");
 
 		await page.getByRole("button", { name: "Add Schedule" }).click();
 		const schedDialog = page.getByRole("dialog");
@@ -514,7 +691,7 @@ test.describe("Worst-case UI stress testing & accessibility", () => {
 		await expect(page.getByRole("heading", { name: "No Wi-Fi MAC filter rules" })).toBeVisible();
 		await assertLayoutAndA11yInvariants(page, "Empty Access Control MAC");
 
-		await page.getByRole("tab", { name: /Scheduled Blocking/ }).click();
+		await page.getByRole("tab", { name: /Schedules/ }).click();
 		await expect(page.getByRole("heading", { name: "No access control rules" })).toBeVisible();
 		await assertLayoutAndA11yInvariants(page, "Empty Access Control Scheduled");
 
@@ -550,5 +727,100 @@ test.describe("Worst-case UI stress testing & accessibility", () => {
 
 		await nav.getByRole("button", { name: /System/ }).click();
 		await assertLayoutAndA11yInvariants(page, "Light System");
+	});
+
+	test("enforces single-row tablist containment, non-overlap, and zero overflow across EVERY view and sub-tab at 900x620 and 1100x740 in Dark & Light modes under worst-case Group 2 data", async ({
+		page,
+	}) => {
+		test.setTimeout(60_000);
+		await installMockTauri(page, {
+			devices: buildWorstCaseDevices(),
+			wifi: WORST_CASE_WIFI,
+			parentalControls: WORST_CASE_PARENTAL,
+			wlanMacFilter: WORST_CASE_WLAN_MAC,
+			portForwardingRules: WORST_CASE_PORT_FORWARDING,
+			dhcpState: WORST_CASE_DHCP_STATE,
+			urlFilterState: WORST_CASE_URL_FILTER,
+			ddnsConfig: WORST_CASE_DDNS,
+			routerLogs: WORST_CASE_LOGS,
+			nearby24g: WORST_CASE_NEARBY_24G,
+			networkTelemetry: WORST_CASE_TELEMETRY,
+		});
+		await page.setViewportSize({ width: 900, height: 620 });
+		await page.goto("/");
+		await connectViaManualForm(page, { username: "adminpldt" });
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		const nav = page.getByRole("navigation", { name: "Primary navigation" });
+		const matrix: readonly {
+			readonly width: number;
+			readonly height: number;
+			readonly theme: "Dark" | "Light";
+		}[] = [
+			{ width: 900, height: 620, theme: "Dark" },
+			{ width: 900, height: 620, theme: "Light" },
+			{ width: 1100, height: 740, theme: "Dark" },
+			{ width: 1100, height: 740, theme: "Light" },
+		];
+
+		for (const combo of matrix) {
+			const tag = `${combo.width}x${combo.height} ${combo.theme}`;
+			await page.setViewportSize({ width: combo.width, height: combo.height });
+			await page
+				.getByRole("group", { name: "Theme" })
+				.getByRole("button", { name: combo.theme })
+				.click();
+
+			// 1. Overview
+			await nav.getByRole("button", { name: /Overview/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} Overview`);
+
+			// 2. Devices (2 tabs)
+			await nav.getByRole("button", { name: /Devices/ }).click();
+			await page.getByRole("tab", { name: /Connected Devices/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} Devices / Connected`);
+			await page.getByRole("tab", { name: /DHCP & Static Leases/ }).click();
+			await expect(page.getByText("UnbreakableDhcpReservationName32")).toBeVisible();
+			await assertLayoutAndA11yInvariants(page, `${tag} Devices / DHCP`);
+
+			// 3. Wi-Fi (3 tabs)
+			await nav.getByRole("button", { name: /Wi-Fi/ }).click();
+			await page.getByRole("tab", { name: /Networks/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} Wi-Fi / Networks`);
+			await page.getByRole("tab", { name: /Radio & Advanced/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} Wi-Fi / Radio & Advanced`);
+			await page.getByRole("tab", { name: /Nearby Scan/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} Wi-Fi / Nearby Scan`);
+
+			// 4. Access Control (all 5 tabs — guards Image 2 single-row containment bug!)
+			await nav.getByRole("button", { name: /Access Control/ }).click();
+			for (const tabPattern of [
+				/MAC Filter/,
+				/Schedules/,
+				/Port Forwarding/,
+				/URL Filter/,
+				/Security/,
+			]) {
+				await page.getByRole("tab", { name: tabPattern }).click();
+				await assertLayoutAndA11yInvariants(page, `${tag} Access Control / ${tabPattern.source}`);
+			}
+
+			// 5. System (all 4 tabs, including Router probe mode & worst-case Syslog)
+			await nav.getByRole("button", { name: /System/ }).click();
+			await page.getByRole("tab", { name: /General/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} System / General`);
+			await page.getByRole("tab", { name: /Diagnostics/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} System / Diagnostics (PC)`);
+			await page
+				.getByRole("group", { name: "Probe source" })
+				.getByRole("button", { name: "Router (F670L)" })
+				.click();
+			await assertLayoutAndA11yInvariants(page, `${tag} System / Diagnostics (Router)`);
+			await page.getByRole("tab", { name: /Logs/ }).click();
+			await expect(page.getByText(/UnbreakablePortForwardingAliasName/)).toBeVisible();
+			await assertLayoutAndA11yInvariants(page, `${tag} System / Logs`);
+			await page.getByRole("tab", { name: /Updates & Backup/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} System / Updates & Backup`);
+		}
 	});
 });

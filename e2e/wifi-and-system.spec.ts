@@ -143,6 +143,73 @@ test.describe("Wi-Fi management and System flows", () => {
 		await expect(rows.nth(2)).toContainText("-82 dBm");
 	});
 
+	test("tunes manual Wi-Fi RF channel, channel width, and TX power with reconnect confirmation", async ({
+		page,
+	}) => {
+		await installMockTauri(page);
+		await page.goto("/");
+
+		await connectViaManualForm(page, { username: "adminpldt" });
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /Wi-Fi/ })
+			.click();
+
+		await page.getByRole("tab", { name: /Radio & Advanced/ }).click();
+		await expect(page.getByRole("heading", { name: "RF Channel, Width & TX Power" })).toBeVisible();
+
+		const rfCard = page
+			.locator('[data-slot="card"]')
+			.filter({ has: page.getByRole("heading", { name: "RF Channel, Width & TX Power" }) });
+		const band24 = rfCard
+			.locator("div.rounded-lg.border")
+			.filter({ hasText: "2.4 GHz Radio" })
+			.filter({ has: page.getByRole("button", { name: "Apply 2.4G RF" }) });
+
+		// Switch 2.4 GHz off Auto Channel, pick Ch 11, 20MHz width, 80% TX Power
+		const autoSwitch = band24.getByRole("switch", { name: "Auto Channel Selection" });
+		await expect(autoSwitch).toBeChecked();
+		await autoSwitch.click();
+		await expect(autoSwitch).not.toBeChecked();
+
+		await band24.getByRole("combobox", { name: "Manual Channel" }).click();
+		await page.getByRole("option", { name: "Ch 11", exact: true }).click();
+
+		await band24.getByRole("combobox", { name: "Channel Width" }).click();
+		await page.getByRole("option", { name: "20MHz", exact: true }).click();
+
+		await band24.getByRole("combobox", { name: "TX Power" }).click();
+		await page.getByRole("option", { name: "80%", exact: true }).click();
+
+		await expect(band24.getByText("Unsaved changes")).toBeVisible();
+		await band24.getByRole("button", { name: "Apply 2.4G RF" }).click();
+
+		const confirmDialog = page.getByRole("dialog");
+		await expect(confirmDialog).toContainText("Apply 2.4 GHz RF Settings?");
+		await expect(confirmDialog).toContainText("11");
+		await expect(confirmDialog).toContainText("20MHz");
+		await expect(confirmDialog).toContainText("80%");
+		await expect(confirmDialog).toContainText("Brief wireless reconnect");
+
+		await confirmDialog.getByRole("button", { name: "Apply RF Settings" }).click();
+		await expect(confirmDialog).toBeHidden();
+
+		const rfCalls = await getInvocationsByCommand(page, "update_wifi_rf_config");
+		expect(rfCalls).toHaveLength(1);
+		expect(rfCalls[0].args).toEqual({
+			payload: {
+				id: "DEV.WIFI.RD1",
+				autoChannel: false,
+				autoChannelSkipDfs: false,
+				channel: "11",
+				bandwidth: "20MHz",
+				txPowerPercent: 80,
+			},
+		});
+	});
+
 	test("handles serial reveal, admin password update, desktop preferences, forgetting credentials, and disconnect", async ({
 		page,
 	}) => {
@@ -247,5 +314,77 @@ test.describe("Wi-Fi management and System flows", () => {
 		).toBeVisible();
 		await expect(page.getByRole("region", { name: "Saved router profile" })).toBeHidden();
 		expect(await getInvocationsByCommand(page, "disconnect_router")).toHaveLength(1);
+	});
+
+	test("runs Router (F670L) Ping probe, filters & copies System Logs, and renders admin unsupported states cleanly", async ({
+		page,
+	}) => {
+		await installMockTauri(page);
+		await page.goto("/");
+
+		await connectViaManualForm(page, { username: "adminpldt" });
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /System/ })
+			.click();
+
+		// 1. Diagnostics -> Probe Source: Router (F670L) Ping
+		await page.getByRole("tab", { name: /Diagnostics/ }).click();
+		const sourceGroup = page.getByRole("group", { name: "Probe source" });
+		await sourceGroup.getByRole("button", { name: "Router (F670L)" }).click();
+
+		await page.getByLabel("Target Host").fill("1.1.1.1");
+		await page.getByRole("button", { name: "Run on Router" }).click();
+
+		await expect(page.getByText("Router Ping · 1.1.1.1")).toBeVisible();
+		await expect(page.getByText(/PING 1\.1\.1\.1 \(56 data bytes\)/)).toBeVisible();
+		expect(await getInvocationsByCommand(page, "run_router_diagnostic")).toEqual([
+			{ command: "run_router_diagnostic", args: { request: { kind: "ping", target: "1.1.1.1" } } },
+		]);
+
+		// 2. Logs tab: search, severity filter & Copy
+		await page.getByRole("tab", { name: /Logs/ }).click();
+		await expect(page.getByRole("heading", { name: "Router System Logs" })).toBeVisible();
+		await expect(page.getByText("Showing 4 of 4 lines")).toBeVisible();
+
+		await page.getByRole("searchbox", { name: "Filter router system logs" }).fill("firewall");
+		await expect(page.getByText("Showing 1 of 4 lines")).toBeVisible();
+		await expect(page.getByText(/Dropped unsolicited WAN probe/)).toBeVisible();
+
+		await page.getByRole("button", { name: "Copy", exact: true }).click();
+		await expect(page.getByText("Router logs copied to clipboard.")).toBeAttached();
+
+		// 3. Standard admin unsupported states for Router Diagnostics & System Logs in Dark & Light
+		await installMockTauri(page, {
+			routerDiagnosticUnsupported: true,
+			routerLogsUnsupported: true,
+		});
+		await page.goto("/");
+		await connectViaManualForm(page, { username: "admin" });
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		await page
+			.getByRole("navigation", { name: "Primary navigation" })
+			.getByRole("button", { name: /System/ })
+			.click();
+
+		await page.getByRole("tab", { name: /Diagnostics/ }).click();
+		await page
+			.getByRole("group", { name: "Probe source" })
+			.getByRole("button", { name: "Router (F670L)" })
+			.click();
+		await page.getByRole("button", { name: "Run on Router" }).click();
+		await expect(page.getByText("Superadmin account required")).toBeVisible();
+		await expect(page.getByRole("alert")).toHaveCount(0);
+
+		await page.getByRole("tab", { name: /Logs/ }).click();
+		await expect(page.getByRole("heading", { name: "Superadmin account required" })).toBeVisible();
+		await expect(page.getByRole("alert")).toHaveCount(0);
+
+		await page.getByRole("button", { name: "Light" }).click();
+		await expect(page.locator("html")).toHaveClass(/light/);
+		await expect(page.getByRole("heading", { name: "Superadmin account required" })).toBeVisible();
 	});
 });

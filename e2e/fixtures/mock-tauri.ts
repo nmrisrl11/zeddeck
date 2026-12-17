@@ -6,25 +6,44 @@ import type {
 	ConnectedDevice,
 	ConnectRouterPayload,
 	DashboardState,
+	DdnsConfig,
+	DdnsUpdatePayload,
+	DhcpState,
+	DhcpStaticLease,
+	DhcpStaticLeasePayload,
 	DiagnosticRequest,
 	DiagnosticResult,
+	DmzPayload,
+	FirewallConfigPayload,
 	NearbyWifiNetwork,
 	NetworkTelemetry,
 	NotificationStatus,
 	ParentalControlPayload,
 	ParentalControlRule,
+	PonOpticalInfo,
 	PortForwardingPayload,
 	PortForwardingRule,
+	RouterDiagnosticRequest,
+	RouterDiagnosticResult,
 	RouterErrorCode,
 	RouterInfo,
+	RouterLogState,
+	RouterSecurityState,
 	SavedProfile,
 	SavedProfilesStore,
 	SavedRouterProfile,
 	SaveRouterProfilePayload,
+	UpnpConfigPayload,
+	UrlFilterPolicyPayload,
+	UrlFilterRule,
+	UrlFilterRulePayload,
+	UrlFilterState,
 	WakeOnLanResult,
 	WifiAdvancedSettings,
 	WifiBand,
 	WifiNetwork,
+	WifiRadioRfConfig,
+	WifiRadioRfPayload,
 	WifiRadioSchedule,
 	WifiUpdatePayload,
 	WlanMacFilterMode,
@@ -47,12 +66,27 @@ export interface MockTauriOptions {
 	>;
 	rebootUnsupported?: boolean;
 	portForwardingUnsupported?: boolean;
+	ponOpticalUnsupported?: boolean;
+	dhcpUnsupported?: boolean;
+	wifiRfUnsupported?: boolean;
+	securityUnsupported?: boolean;
+	urlFilterUnsupported?: boolean;
+	routerDiagnosticUnsupported?: boolean;
+	routerLogsUnsupported?: boolean;
+	ddnsUnsupported?: boolean;
 	info?: RouterInfo;
 	devices?: ConnectedDevice[];
 	wifi?: WifiNetwork[];
 	parentalControls?: ParentalControlRule[];
 	wlanMacFilter?: WlanMacFilterState;
 	portForwardingRules?: PortForwardingRule[];
+	ponOpticalInfo?: PonOpticalInfo;
+	dhcpState?: DhcpState;
+	wifiRfConfigs?: WifiRadioRfConfig[];
+	securityState?: RouterSecurityState;
+	urlFilterState?: UrlFilterState;
+	routerLogs?: RouterLogState;
+	ddnsConfig?: DdnsConfig;
 	wifiAdvanced?: WifiAdvancedSettings;
 	nearby24g?: NearbyWifiNetwork[];
 	nearby5g?: NearbyWifiNetwork[];
@@ -68,12 +102,27 @@ interface MockRuntimeState {
 	failConnectWith: MockTauriOptions["failConnectWith"] | null;
 	rebootUnsupported: boolean;
 	portForwardingUnsupported: boolean;
+	ponOpticalUnsupported: boolean;
+	dhcpUnsupported: boolean;
+	wifiRfUnsupported: boolean;
+	securityUnsupported: boolean;
+	urlFilterUnsupported: boolean;
+	routerDiagnosticUnsupported: boolean;
+	routerLogsUnsupported: boolean;
+	ddnsUnsupported: boolean;
 	info: RouterInfo;
 	devices: ConnectedDevice[];
 	wifi: WifiNetwork[];
 	parentalControls: ParentalControlRule[];
 	wlanMacFilter: WlanMacFilterState;
 	portForwardingRules: PortForwardingRule[];
+	ponOpticalInfo: PonOpticalInfo;
+	dhcpState: DhcpState;
+	wifiRfConfigs: WifiRadioRfConfig[];
+	securityState: RouterSecurityState;
+	urlFilterState: UrlFilterState;
+	routerLogs: RouterLogState;
+	ddnsConfig: DdnsConfig;
 	wifiAdvanced: WifiAdvancedSettings;
 	nearby24g: NearbyWifiNetwork[];
 	nearby5g: NearbyWifiNetwork[];
@@ -428,6 +477,132 @@ const DEFAULT_NETWORK_TELEMETRY: NetworkTelemetry = {
 	],
 };
 
+const DEFAULT_PON_OPTICAL_INFO: PonOpticalInfo = {
+	rxPowerDbm: -21.42,
+	txPowerDbm: 2.31,
+	temperatureC: 44.8,
+	voltageMv: 3260,
+	biasCurrentMa: 13.8,
+	losActive: false,
+	onuId: 12,
+	regStatusCode: 5,
+	ponUptimeSeconds: 345_600,
+};
+
+const DEFAULT_DHCP_STATE: DhcpState = {
+	pool: {
+		enabled: true,
+		routerIp: "192.168.1.1",
+		subnetMask: "255.255.255.0",
+		minAddress: "192.168.1.10",
+		maxAddress: "192.168.1.254",
+		leaseTimeSeconds: 86_400,
+		dnsServer1: "198.51.100.53",
+		dnsServer2: "203.0.113.53",
+		dnsServerSource: "ISP",
+	},
+	staticLeases: [
+		{
+			id: "IGD.DHCPBIND1",
+			name: "Home-NAS",
+			macAddress: "02:00:00:00:00:31",
+			ipAddress: "192.168.1.40",
+		},
+		{
+			id: "IGD.DHCPBIND2",
+			name: "Living-TV",
+			macAddress: "02:00:00:00:00:12",
+			ipAddress: "192.168.1.21",
+		},
+	],
+};
+
+const DEFAULT_WIFI_RF_CONFIGS: WifiRadioRfConfig[] = [
+	{
+		id: "DEV.WIFI.RD1",
+		band: "2.4G",
+		autoChannel: true,
+		autoChannelSkipDfs: false,
+		channel: "6",
+		availableChannels: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"],
+		bandwidth: "Auto",
+		txPowerPercent: 100,
+		standard: "b,g,n",
+	},
+	{
+		id: "DEV.WIFI.RD2",
+		band: "5G",
+		autoChannel: true,
+		autoChannelSkipDfs: true,
+		channel: "36",
+		availableChannels: ["36", "40", "44", "48", "149", "153", "157", "161"],
+		bandwidth: "80MHz",
+		txPowerPercent: 100,
+		standard: "a,n,ac",
+	},
+];
+
+const DEFAULT_SECURITY_STATE: RouterSecurityState = {
+	dmz: {
+		enabled: false,
+		internalClient: "",
+		wanInterface: "IGD.WANIF",
+	},
+	firewall: {
+		enabled: true,
+		level: "medium",
+		dosEnabled: true,
+		dosThreshold: 200,
+	},
+	upnp: {
+		enabled: true,
+		advertisementPeriodMinutes: 30,
+		ttl: 4,
+	},
+};
+
+const DEFAULT_URL_FILTER_STATE: UrlFilterState = {
+	enabled: true,
+	mode: "blacklist",
+	rules: [
+		{
+			id: "IGD.FWURL1",
+			name: "Ad-Tracker-Example",
+			url: "ads.example.com",
+		},
+		{
+			id: "IGD.FWURL2",
+			name: "Social-Block",
+			url: "social.example.org",
+		},
+	],
+};
+
+const DEFAULT_ROUTER_LOG_ENTRIES: string[] = [
+	"2026-12-17 08:00:12 [INFO] system: ZedDeck synthetic syslog initialized (LAN 192.168.1.1)",
+	"2026-12-17 08:14:05 [INFO] dhcpd: ACK 192.168.1.20 to 02:00:00:00:00:11 (studio-laptop)",
+	"2026-12-17 08:42:33 [WARN] firewall: Dropped unsolicited WAN probe on port 23/tcp",
+	"2026-12-17 09:05:19 [INFO] wlan5g: Client 02:00:00:00:00:12 associated (802.11ac 80MHz)",
+];
+
+const DEFAULT_ROUTER_LOGS: RouterLogState = {
+	enabled: true,
+	level: 6,
+	entries: DEFAULT_ROUTER_LOG_ENTRIES,
+	rawText: DEFAULT_ROUTER_LOG_ENTRIES.join("\n"),
+};
+
+const DEFAULT_DDNS_CONFIG: DdnsConfig = {
+	enabled: false,
+	provider: "No-IP",
+	supportedProviders: ["DynDNS", "DtDNS", "No-IP", "easyDNS", "GNUDip.http"],
+	username: "",
+	domainName: "",
+	status: "Disconnected",
+	interfaceId: "IGD.WANIF",
+	hasPassword: false,
+};
+
 const DEFAULT_NOTIFICATION_STATUS: NotificationStatus = {
 	supported: true,
 	permission: "granted",
@@ -491,6 +666,14 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 		failConnectWith: options.failConnectWith ?? null,
 		rebootUnsupported: options.rebootUnsupported ?? false,
 		portForwardingUnsupported: options.portForwardingUnsupported ?? false,
+		ponOpticalUnsupported: options.ponOpticalUnsupported ?? false,
+		dhcpUnsupported: options.dhcpUnsupported ?? false,
+		wifiRfUnsupported: options.wifiRfUnsupported ?? false,
+		securityUnsupported: options.securityUnsupported ?? false,
+		urlFilterUnsupported: options.urlFilterUnsupported ?? false,
+		routerDiagnosticUnsupported: options.routerDiagnosticUnsupported ?? false,
+		routerLogsUnsupported: options.routerLogsUnsupported ?? false,
+		ddnsUnsupported: options.ddnsUnsupported ?? false,
 		info: options.info ? { ...options.info } : { ...DEFAULT_ROUTER_INFO },
 		devices: (options.devices ?? DEFAULT_DEVICES).map((d) => ({ ...d })),
 		wifi: (options.wifi ?? DEFAULT_WIFI_NETWORKS).map((w) => ({ ...w })),
@@ -508,6 +691,66 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 		portForwardingRules: (options.portForwardingRules ?? DEFAULT_PORT_FORWARDING_RULES).map(
 			(r) => ({ ...r }),
 		),
+		ponOpticalInfo: options.ponOpticalInfo
+			? { ...options.ponOpticalInfo }
+			: { ...DEFAULT_PON_OPTICAL_INFO },
+		dhcpState: options.dhcpState
+			? {
+					pool: { ...options.dhcpState.pool },
+					staticLeases: options.dhcpState.staticLeases.map((l) => ({ ...l })),
+				}
+			: {
+					pool: { ...DEFAULT_DHCP_STATE.pool },
+					staticLeases: DEFAULT_DHCP_STATE.staticLeases.map((l) => ({ ...l })),
+				},
+		wifiRfConfigs: (options.wifiRfConfigs ?? DEFAULT_WIFI_RF_CONFIGS).map((r) => ({
+			...r,
+			availableChannels: [...r.availableChannels],
+		})),
+		securityState: options.securityState
+			? {
+					dmz: { ...options.securityState.dmz },
+					firewall: { ...options.securityState.firewall },
+					upnp: { ...options.securityState.upnp },
+				}
+			: {
+					dmz: { ...DEFAULT_SECURITY_STATE.dmz },
+					firewall: { ...DEFAULT_SECURITY_STATE.firewall },
+					upnp: { ...DEFAULT_SECURITY_STATE.upnp },
+				},
+		urlFilterState: options.urlFilterState
+			? {
+					enabled: options.urlFilterState.enabled,
+					mode: options.urlFilterState.mode,
+					rules: options.urlFilterState.rules.map((r) => ({ ...r })),
+				}
+			: {
+					enabled: DEFAULT_URL_FILTER_STATE.enabled,
+					mode: DEFAULT_URL_FILTER_STATE.mode,
+					rules: DEFAULT_URL_FILTER_STATE.rules.map((r) => ({ ...r })),
+				},
+		routerLogs: options.routerLogs
+			? {
+					enabled: options.routerLogs.enabled,
+					level: options.routerLogs.level,
+					entries: [...options.routerLogs.entries],
+					rawText: options.routerLogs.rawText,
+				}
+			: {
+					enabled: DEFAULT_ROUTER_LOGS.enabled,
+					level: DEFAULT_ROUTER_LOGS.level,
+					entries: [...DEFAULT_ROUTER_LOGS.entries],
+					rawText: DEFAULT_ROUTER_LOGS.rawText,
+				},
+		ddnsConfig: options.ddnsConfig
+			? {
+					...options.ddnsConfig,
+					supportedProviders: [...options.ddnsConfig.supportedProviders],
+				}
+			: {
+					...DEFAULT_DDNS_CONFIG,
+					supportedProviders: [...DEFAULT_DDNS_CONFIG.supportedProviders],
+				},
 		wifiAdvanced: {
 			radios: (options.wifiAdvanced?.radios ?? DEFAULT_WIFI_ADVANCED.radios).map((r) => ({
 				...r,
@@ -564,10 +807,12 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 }
 
 /**
- * Injects a stateful mock `window.__TAURI_INTERNALS__` bridge supporting all 44
- * ZedDeck IPC commands (including Port Forwarding, multi-profile, radio schedule,
- * Band Steering config, WoL, diagnostics, notifications, autostart, and updater)
- * and records every command invocation for assertions.
+ * Injects a stateful mock `window.__TAURI_INTERNALS__` bridge supporting all 62
+ * ZedDeck IPC commands (including URL Filtering, Router Diagnostics, Syslog, DDNS,
+ * DHCP pool & static leases, manual Wi-Fi RF controls, Firewall/Anti-DoS/DMZ/UPnP,
+ * PON Optical telemetry, Port Forwarding, multi-profile, radio schedule, Band Steering
+ * config, WoL, diagnostics, notifications, autostart, and updater) and records every
+ * command invocation for assertions.
  */
 export async function installMockTauri(page: Page, options: MockTauriOptions = {}): Promise<void> {
 	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -581,6 +826,8 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 		let nextParentalId = 100;
 		let nextWlanRuleId = 100;
 		let nextPortForwardingId = 100;
+		let nextDhcpLeaseId = 100;
+		let nextUrlRuleId = 100;
 		let nextProfileId = 100;
 
 		function clone<T>(value: T): T {
@@ -1066,6 +1313,334 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 
 				case "get_network_telemetry":
 					return clone(state.networkTelemetry);
+
+				case "get_pon_optical_info": {
+					if (state.ponOpticalUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"Fiber / PON optical telemetry requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					return clone(state.ponOpticalInfo);
+				}
+
+				case "get_dhcp_state": {
+					if (state.dhcpUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"DHCP pool & static leases require superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					return clone(state.dhcpState);
+				}
+
+				case "save_dhcp_static_lease": {
+					if (state.dhcpUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"DHCP static leases require superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const payload = args.payload as DhcpStaticLeasePayload;
+					const normalizedMac = payload.macAddress.trim().toUpperCase();
+					if (payload.id === null) {
+						const created: DhcpStaticLease = {
+							id: `IGD.DHCPBIND${nextDhcpLeaseId++}`,
+							name: payload.name.trim(),
+							macAddress: normalizedMac,
+							ipAddress: payload.ipAddress.trim(),
+						};
+						state.dhcpState = {
+							...state.dhcpState,
+							staticLeases: [...state.dhcpState.staticLeases, created],
+						};
+					} else {
+						state.dhcpState = {
+							...state.dhcpState,
+							staticLeases: state.dhcpState.staticLeases.map((lease) =>
+								lease.id === payload.id
+									? {
+											...lease,
+											name: payload.name.trim(),
+											macAddress: normalizedMac,
+											ipAddress: payload.ipAddress.trim(),
+										}
+									: lease,
+							),
+						};
+					}
+					return undefined;
+				}
+
+				case "delete_dhcp_static_lease": {
+					if (state.dhcpUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"DHCP static leases require superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const id = String(args.id ?? "");
+					state.dhcpState = {
+						...state.dhcpState,
+						staticLeases: state.dhcpState.staticLeases.filter((lease) => lease.id !== id),
+					};
+					return undefined;
+				}
+
+				case "get_wifi_rf_configs": {
+					if (state.wifiRfUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message: "Manual Wi-Fi RF configuration requires elevated router privileges.",
+						};
+					}
+					return clone(state.wifiRfConfigs);
+				}
+
+				case "update_wifi_rf_config": {
+					if (state.wifiRfUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message: "Manual Wi-Fi RF configuration requires elevated router privileges.",
+						};
+					}
+					const payload = args.payload as WifiRadioRfPayload;
+					state.wifiRfConfigs = state.wifiRfConfigs.map((radio) =>
+						radio.id === payload.id
+							? {
+									...radio,
+									autoChannel: payload.autoChannel,
+									autoChannelSkipDfs: payload.autoChannelSkipDfs,
+									channel: payload.channel,
+									bandwidth: payload.bandwidth,
+									txPowerPercent: payload.txPowerPercent,
+								}
+							: radio,
+					);
+					return undefined;
+				}
+
+				case "get_router_security_state": {
+					if (state.securityUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"Firewall, DMZ, and UPnP controls require superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					return clone(state.securityState);
+				}
+
+				case "update_dmz_config": {
+					if (state.securityUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"DMZ Host configuration requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const payload = args.payload as DmzPayload;
+					state.securityState = {
+						...state.securityState,
+						dmz: {
+							...state.securityState.dmz,
+							enabled: payload.enabled,
+							internalClient: payload.internalClient.trim(),
+						},
+					};
+					return undefined;
+				}
+
+				case "update_firewall_config": {
+					if (state.securityUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"Firewall & Anti-DoS configuration requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const payload = args.payload as FirewallConfigPayload;
+					state.securityState = {
+						...state.securityState,
+						firewall: {
+							enabled: payload.enabled,
+							level: payload.level,
+							dosEnabled: payload.dosEnabled,
+							dosThreshold: payload.dosThreshold,
+						},
+					};
+					return undefined;
+				}
+
+				case "update_upnp_config": {
+					if (state.securityUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"UPnP IGD configuration requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const payload = args.payload as UpnpConfigPayload;
+					state.securityState = {
+						...state.securityState,
+						upnp: {
+							enabled: payload.enabled,
+							advertisementPeriodMinutes: payload.advertisementPeriodMinutes,
+							ttl: payload.ttl,
+						},
+					};
+					return undefined;
+				}
+
+				case "get_url_filter_state": {
+					if (state.urlFilterUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message: "URL Filtering requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					return clone(state.urlFilterState);
+				}
+
+				case "set_url_filter_policy": {
+					if (state.urlFilterUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message: "URL Filtering requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const payload = args.payload as UrlFilterPolicyPayload;
+					state.urlFilterState = {
+						...state.urlFilterState,
+						enabled: payload.enabled,
+						mode: payload.mode,
+					};
+					return undefined;
+				}
+
+				case "save_url_filter_rule": {
+					if (state.urlFilterUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message: "URL Filtering requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const payload = args.payload as UrlFilterRulePayload;
+					if (payload.id === null) {
+						const created: UrlFilterRule = {
+							id: `IGD.FWURL${nextUrlRuleId++}`,
+							name: payload.name.trim(),
+							url: payload.url.trim(),
+						};
+						state.urlFilterState = {
+							...state.urlFilterState,
+							rules: [...state.urlFilterState.rules, created],
+						};
+					} else {
+						state.urlFilterState = {
+							...state.urlFilterState,
+							rules: state.urlFilterState.rules.map((rule) =>
+								rule.id === payload.id
+									? { ...rule, name: payload.name.trim(), url: payload.url.trim() }
+									: rule,
+							),
+						};
+					}
+					return undefined;
+				}
+
+				case "delete_url_filter_rule": {
+					if (state.urlFilterUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message: "URL Filtering requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const id = String(args.id ?? "");
+					state.urlFilterState = {
+						...state.urlFilterState,
+						rules: state.urlFilterState.rules.filter((rule) => rule.id !== id),
+					};
+					return undefined;
+				}
+
+				case "run_router_diagnostic": {
+					if (state.routerDiagnosticUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"Router-side network diagnostics require superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const request = args.request as RouterDiagnosticRequest;
+					const target = request.target.trim();
+					const result: RouterDiagnosticResult =
+						request.kind === "traceroute"
+							? {
+									kind: "traceroute",
+									target,
+									completed: true,
+									durationMs: 1240,
+									output: `traceroute to ${target}, 15 hops max\n 1  198.51.100.1  2.1 ms\n 2  ${target}  11.4 ms`,
+								}
+							: {
+									kind: "ping",
+									target,
+									completed: true,
+									durationMs: 620,
+									output: `PING ${target} (56 data bytes):\n64 bytes from ${target}: seq=0 ttl=57 time=7.9 ms\n4 packets transmitted, 4 packets received, 0% packet loss`,
+								};
+					return result;
+				}
+
+				case "get_router_logs": {
+					if (state.routerLogsUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"Router system logs require superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					return clone(state.routerLogs);
+				}
+
+				case "get_ddns_config": {
+					if (state.ddnsUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"Dynamic DNS (DDNS) requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					return clone(state.ddnsConfig);
+				}
+
+				case "update_ddns_config": {
+					if (state.ddnsUnsupported) {
+						throw {
+							code: "unsupportedPrivilege",
+							message:
+								"Dynamic DNS (DDNS) requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+						};
+					}
+					const payload = args.payload as DdnsUpdatePayload;
+					const hasNewPassword =
+						typeof payload.password === "string" && payload.password.length > 0;
+					state.ddnsConfig = {
+						...state.ddnsConfig,
+						enabled: payload.enabled,
+						provider: payload.provider.trim() || state.ddnsConfig.provider,
+						username: payload.username.trim(),
+						domainName: payload.domainName.trim(),
+						status: payload.enabled ? "Connected" : "Disconnected",
+						hasPassword: hasNewPassword ? true : state.ddnsConfig.hasPassword,
+					};
+					return undefined;
+				}
 
 				case "change_admin_password": {
 					const payload = args.payload as AdminPasswordPayload;

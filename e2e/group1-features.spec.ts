@@ -34,7 +34,7 @@ test.describe("Group 1 features — telemetry, devices, Wi-Fi, profiles, diagnos
 		).toBeVisible();
 
 		// Trigger a second sample via Refresh button and verify sample counter updates
-		await page.getByRole("button", { name: "Refresh" }).click();
+		await page.getByRole("button", { name: "Refresh", exact: true }).click();
 		await expect(throughputRegion).toContainText("1 sample");
 
 		// Switch to Light mode and verify zero horizontal overflow at minimum 900x620 viewport
@@ -450,7 +450,7 @@ test.describe("Group 1 features — telemetry, devices, Wi-Fi, profiles, diagnos
 		await expect(devDrawer).toContainText("Demo Session — Sandbox");
 
 		// 3. Inside Demo Session, Devices Recent Activity shows ONLY synthetic demo events
-		await devDrawer.getByRole("button", { name: "Devices" }).click();
+		await devDrawer.getByRole("button", { name: "Devices", exact: true }).click();
 		await devDrawer.getByRole("button", { name: "Close Dev Simulator" }).click();
 		await expect(devDrawer).toBeHidden();
 
