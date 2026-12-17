@@ -276,3 +276,443 @@ jobs:
           releaseDraft: true
           includeUpdaterJson: ${{ steps.updater-config.outputs.include_updater_json == 'true' }}
           args: ${{ matrix.args }} ${{ steps.updater-config.outputs.extra_args }}
+
+  finalize-release:
+    name: Finalize Release (SHA256SUMS & VirusTotal)
+    needs:
+      - create-release
+      - build-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      WORK_DIR: ${{ runner.temp }}/zeddeck-release
+      RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+      TAG_NAME: ${{ needs.create-release.outputs.tag_name }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Download release assets and upload SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node <<'EOF'
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const token = process.env.GITHUB_TOKEN;
+          const releaseId = process.env.RELEASE_ID;
+          const tagName = process.env.TAG_NAME;
+          const repoSlug = process.env.GITHUB_REPOSITORY;
+          const workDir = process.env.WORK_DIR;
+
+          if (!token || !releaseId || !repoSlug || !workDir) {
+            throw new Error("Missing required environment variables for SHA256SUMS generation.");
+          }
+
+          const assetsDir = path.join(workDir, "assets");
+          fs.mkdirSync(assetsDir, { recursive: true });
+
+          const apiHeaders = {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "zeddeck-release-workflow",
+          };
+
+          async function ghRequest(url, options = {}) {
+            const res = await fetch(url, options);
+            if (!res.ok) {
+              throw new Error(`GitHub API request failed (${res.status}) for ${url}`);
+            }
+            return res;
+          }
+
+          async function main() {
+            const listUrl = `https://api.github.com/repos/${repoSlug}/releases/${releaseId}/assets?per_page=100`;
+            const listRes = await ghRequest(listUrl, { headers: apiHeaders });
+            const allAssets = await listRes.json();
+
+            const existingSums = allAssets.find((a) => a.name === "SHA256SUMS.txt");
+            if (existingSums) {
+              const delUrl = `https://api.github.com/repos/${repoSlug}/releases/assets/${existingSums.id}`;
+              await ghRequest(delUrl, { method: "DELETE", headers: apiHeaders });
+              console.log("Removed previous SHA256SUMS.txt from draft release.");
+            }
+
+            const targetAssets = allAssets
+              .filter((asset) => {
+                const lower = asset.name.toLowerCase();
+                return (
+                  !lower.endsWith(".sig") &&
+                  asset.name !== "latest.json" &&
+                  asset.name !== "SHA256SUMS.txt"
+                );
+              })
+              .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+            if (targetAssets.length === 0) {
+              throw new Error("No downloadable release artifacts found on draft release.");
+            }
+
+            const artifacts = [];
+            const checksumLines = [];
+
+            for (const asset of targetAssets) {
+              const safeName = path.basename(asset.name);
+              const dlUrl = `https://api.github.com/repos/${repoSlug}/releases/assets/${asset.id}`;
+              const dlRes = await ghRequest(dlUrl, {
+                headers: {
+                  ...apiHeaders,
+                  Accept: "application/octet-stream",
+                },
+              });
+              const bytes = Buffer.from(await dlRes.arrayBuffer());
+              const filePath = path.join(assetsDir, safeName);
+              fs.writeFileSync(filePath, bytes);
+
+              const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+              checksumLines.push(`${sha256}  ${safeName}`);
+              artifacts.push({
+                name: safeName,
+                size: bytes.length,
+                sha256,
+                filePath,
+              });
+              console.log(`Hashed ${safeName} (${bytes.length} bytes): ${sha256}`);
+            }
+
+            const sumsContent = `${checksumLines.join("\n")}\n`;
+            const sumsPath = path.join(workDir, "SHA256SUMS.txt");
+            fs.writeFileSync(sumsPath, sumsContent, "utf8");
+
+            const uploadUrl = `https://uploads.github.com/repos/${repoSlug}/releases/${releaseId}/assets?name=SHA256SUMS.txt`;
+            await ghRequest(uploadUrl, {
+              method: "POST",
+              headers: {
+                ...apiHeaders,
+                "Content-Type": "text/plain; charset=utf-8",
+              },
+              body: sumsContent,
+            });
+            console.log(`Uploaded SHA256SUMS.txt (${artifacts.length} artifacts).`);
+
+            fs.writeFileSync(
+              path.join(workDir, "manifest.json"),
+              JSON.stringify({ tagName, releaseId, artifacts }, null, 2),
+              "utf8",
+            );
+          }
+
+          main().catch((err) => {
+            console.error(err.message || err);
+            process.exit(1);
+          });
+          EOF
+
+      - name: Run optional VirusTotal v3 scan on installer binaries
+        env:
+          VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        run: |
+          node <<'EOF'
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const workDir = process.env.WORK_DIR;
+          const apiKey = (process.env.VIRUSTOTAL_API_KEY || "").trim();
+          const manifestPath = path.join(workDir, "manifest.json");
+          const resultsPath = path.join(workDir, "vt-results.json");
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+
+          if (!apiKey) {
+            console.log("VIRUSTOTAL_API_KEY secret is not configured; skipping VirusTotal v3 scan.");
+            fs.writeFileSync(
+              resultsPath,
+              JSON.stringify({ enabled: false, results: {} }, null, 2),
+              "utf8",
+            );
+            process.exit(0);
+          }
+
+          const INSTALLER_RE = /\.(msi|exe|dmg|appimage|deb)$/i;
+          const MAX_DIRECT_UPLOAD_BYTES = 32 * 1024 * 1024;
+          const VT_PACE_MS = 16_000;
+          const VT_RETRY_MS = 20_000;
+
+          let lastRequestAt = 0;
+
+          function sleep(ms) {
+            return new Promise((resolve) => setTimeout(resolve, ms));
+          }
+
+          async function vtFetch(url, options = {}) {
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+              const elapsed = Date.now() - lastRequestAt;
+              if (lastRequestAt > 0 && elapsed < VT_PACE_MS) {
+                await sleep(VT_PACE_MS - elapsed);
+              }
+              lastRequestAt = Date.now();
+
+              let res;
+              try {
+                res = await fetch(url, {
+                  ...options,
+                  headers: {
+                    ...(options.headers || {}),
+                    "x-apikey": apiKey,
+                  },
+                });
+              } catch {
+                if (attempt === 0) {
+                  await sleep(VT_RETRY_MS);
+                  continue;
+                }
+                return { ok: false, status: 0, json: async () => null };
+              }
+
+              if ((res.status === 429 || res.status >= 500) && attempt === 0) {
+                console.log(`::warning::VirusTotal returned HTTP ${res.status}; retrying once after backoff.`);
+                await sleep(VT_RETRY_MS);
+                continue;
+              }
+              return res;
+            }
+            return { ok: false, status: 0, json: async () => null };
+          }
+
+          async function main() {
+            const results = {};
+            const installers = manifest.artifacts.filter((a) => INSTALLER_RE.test(a.name));
+
+            for (const artifact of installers) {
+              const permalink = `https://www.virustotal.com/gui/file/${artifact.sha256}`;
+
+              if (artifact.size > MAX_DIRECT_UPLOAD_BYTES) {
+                console.log(
+                  `::warning::Skipping VirusTotal direct upload for ${artifact.name} (exceeds 32 MiB limit).`,
+                );
+                results[artifact.name] = { status: "skipped_size", permalink };
+                continue;
+              }
+
+              const lookupRes = await vtFetch(
+                `https://www.virustotal.com/api/v3/files/${artifact.sha256}`,
+              );
+
+              if (lookupRes.status === 200) {
+                const payload = await lookupRes.json().catch(() => null);
+                const stats = payload?.data?.attributes?.last_analysis_stats || null;
+                results[artifact.name] = { status: "analyzed", stats, permalink };
+                console.log(`VirusTotal existing report found for ${artifact.name}.`);
+                continue;
+              }
+
+              if (lookupRes.status === 404) {
+                const bytes = fs.readFileSync(artifact.filePath);
+                const form = new FormData();
+                form.append("file", new Blob([bytes]), artifact.name);
+                const uploadRes = await vtFetch("https://www.virustotal.com/api/v3/files", {
+                  method: "POST",
+                  body: form,
+                });
+
+                if (uploadRes.status === 200) {
+                  results[artifact.name] = { status: "queued", permalink };
+                  console.log(`Uploaded ${artifact.name} to VirusTotal for analysis.`);
+                } else {
+                  console.log(
+                    `::warning::VirusTotal upload failed for ${artifact.name} (HTTP ${uploadRes.status}); continuing release.`,
+                  );
+                  results[artifact.name] = {
+                    status: "warning",
+                    note: `Upload HTTP ${uploadRes.status}`,
+                    permalink,
+                  };
+                }
+                continue;
+              }
+
+              console.log(
+                `::warning::VirusTotal lookup failed for ${artifact.name} (HTTP ${lookupRes.status}); continuing release.`,
+              );
+              results[artifact.name] = {
+                status: "warning",
+                note: `Lookup HTTP ${lookupRes.status}`,
+                permalink,
+              };
+            }
+
+            fs.writeFileSync(
+              resultsPath,
+              JSON.stringify({ enabled: true, results }, null, 2),
+              "utf8",
+            );
+          }
+
+          main().catch((err) => {
+            console.log(
+              `::warning::VirusTotal step encountered an unexpected error (${err.message || "unknown"}); continuing release.`,
+            );
+            fs.writeFileSync(
+              resultsPath,
+              JSON.stringify({ enabled: true, results: {}, error: true }, null, 2),
+              "utf8",
+            );
+          });
+          EOF
+
+      - name: Write Job Summary and update draft GitHub Release notes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node <<'EOF'
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const token = process.env.GITHUB_TOKEN;
+          const releaseId = process.env.RELEASE_ID;
+          const repoSlug = process.env.GITHUB_REPOSITORY;
+          const workDir = process.env.WORK_DIR;
+          const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+
+          const manifest = JSON.parse(
+            fs.readFileSync(path.join(workDir, "manifest.json"), "utf8"),
+          );
+          const vt = JSON.parse(
+            fs.readFileSync(path.join(workDir, "vt-results.json"), "utf8"),
+          );
+
+          function formatMiB(bytes) {
+            return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+          }
+
+          function formatVtCell(name) {
+            const entry = vt.results?.[name];
+            if (!entry) return "—";
+            if (entry.status === "analyzed" && entry.stats) {
+              const malicious = Number(entry.stats.malicious || 0);
+              const suspicious = Number(entry.stats.suspicious || 0);
+              const total =
+                malicious +
+                suspicious +
+                Number(entry.stats.undetected || 0) +
+                Number(entry.stats.harmless || 0) +
+                Number(entry.stats.timeout || 0);
+              const label =
+                total > 0 ? `${malicious}/${total} detections` : "Report";
+              return `[${label}](${entry.permalink})`;
+            }
+            if (entry.status === "queued") {
+              return `[Scan queued](${entry.permalink})`;
+            }
+            if (entry.status === "skipped_size") {
+              return `[Check hash](${entry.permalink})`;
+            }
+            return `[View on VT](${entry.permalink})`;
+          }
+
+          const hasVtRows = vt.enabled && Object.keys(vt.results || {}).length > 0;
+          const tableHeader = hasVtRows
+            ? "| Artifact | Size | SHA-256 | VirusTotal |\n| :--- | ---: | :--- | :--- |"
+            : "| Artifact | Size | SHA-256 |\n| :--- | ---: | :--- |";
+
+          const tableRows = manifest.artifacts.map((artifact) => {
+            if (hasVtRows) {
+              return `| \`${artifact.name}\` | ${formatMiB(artifact.size)} | \`${artifact.sha256}\` | ${formatVtCell(artifact.name)} |`;
+            }
+            return `| \`${artifact.name}\` | ${formatMiB(artifact.size)} | \`${artifact.sha256}\` |`;
+          });
+
+          const tableMd = [tableHeader, ...tableRows].join("\n");
+
+          const verificationBlock = [
+            "<!-- zeddeck-verification-start -->",
+            "## Checksums & Verification",
+            "",
+            "Download `SHA256SUMS.txt` from this release to verify installer integrity before running:",
+            "",
+            tableMd,
+            "",
+            "```powershell",
+            "# Windows (PowerShell)",
+            "Get-FileHash .\\ZedDeck_*_x64_en-US.msi -Algorithm SHA256",
+            "```",
+            "",
+            "```bash",
+            "# macOS",
+            "shasum -a 256 ZedDeck_*.dmg",
+            "",
+            "# Linux",
+            "sha256sum -c SHA256SUMS.txt --ignore-missing",
+            "```",
+            "",
+            "> **Unsigned Open-Source Builds (v1.0):** ZedDeck is 100% open-source and compiled directly in GitHub Actions without commercial EV code-signing certificates yet. On **Windows**, prefer the `.msi` installer alongside the NSIS `.exe` (click **More info -> Run anyway** if SmartScreen prompts for an unknown publisher). On **macOS**, open **System Settings -> Privacy & Security -> Open Anyway** on first launch.",
+            "<!-- zeddeck-verification-end -->",
+          ].join("\n");
+
+          if (summaryPath) {
+            const summaryLines = [
+              `## Release Verification Summary (${manifest.tagName})`,
+              "",
+              `- **Checksums:** Uploaded \`SHA256SUMS.txt\` (${manifest.artifacts.length} artifacts)`,
+              `- **VirusTotal v3:** ${vt.enabled ? "Enabled (see table links below)" : "Skipped (`VIRUSTOTAL_API_KEY` not configured)"}`,
+              "",
+              tableMd,
+              "",
+            ];
+            fs.appendFileSync(summaryPath, `${summaryLines.join("\n")}\n`, "utf8");
+          }
+
+          const apiHeaders = {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "zeddeck-release-workflow",
+          };
+
+          async function main() {
+            const releaseUrl = `https://api.github.com/repos/${repoSlug}/releases/${releaseId}`;
+            const getRes = await fetch(releaseUrl, { headers: apiHeaders });
+            if (!getRes.ok) {
+              throw new Error(`Failed to fetch draft release (${getRes.status}).`);
+            }
+            const release = await getRes.json();
+            const currentBody = (release.body || "").trimEnd();
+            const markerRe =
+              /<!-- zeddeck-verification-start -->[\s\S]*?<!-- zeddeck-verification-end -->/;
+
+            const nextBody = markerRe.test(currentBody)
+              ? currentBody.replace(markerRe, verificationBlock)
+              : currentBody.length > 0
+                ? `${currentBody}\n\n${verificationBlock}\n`
+                : `${verificationBlock}\n`;
+
+            const patchRes = await fetch(releaseUrl, {
+              method: "PATCH",
+              headers: {
+                ...apiHeaders,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ body: nextBody }),
+            });
+            if (!patchRes.ok) {
+              throw new Error(`Failed to update draft release notes (${patchRes.status}).`);
+            }
+            console.log("Updated draft GitHub Release notes with verification section.");
+          }
+
+          main().catch((err) => {
+            console.error(err.message || err);
+            process.exit(1);
+          });
+          EOF
+
+      - name: Clean up temporary release workspace
+        if: always()
+        run: rm -rf "$WORK_DIR"
