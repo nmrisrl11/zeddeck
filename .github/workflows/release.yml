@@ -650,7 +650,7 @@ jobs:
             "sha256sum -c SHA256SUMS.txt --ignore-missing",
             "```",
             "",
-            "> **Unsigned Open-Source Builds (v1.0):** ZedDeck is 100% open-source and compiled directly in GitHub Actions without commercial EV code-signing certificates yet. On **Windows**, prefer the `.msi` installer alongside the NSIS `.exe` (click **More info -> Run anyway** if SmartScreen prompts for an unknown publisher). On **macOS**, open **System Settings -> Privacy & Security -> Open Anyway** on first launch.",
+            "> **Unsigned Open-Source Builds:** ZedDeck is 100% open-source and compiled directly in GitHub Actions without commercial EV code-signing certificates yet. On **Windows**, prefer the `.msi` installer alongside the NSIS `.exe` (click **More info -> Run anyway** if SmartScreen prompts for an unknown publisher). On **macOS**, open **System Settings -> Privacy & Security -> Open Anyway** on first launch.",
             "<!-- zeddeck-verification-end -->",
           ].join("\n");
 
