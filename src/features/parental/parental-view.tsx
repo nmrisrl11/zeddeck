@@ -9,10 +9,12 @@ import { ScheduledBlockingPanel } from "@/features/parental/scheduled-blocking/s
 import { SecurityUpnpPanel } from "@/features/parental/security-upnp/security-upnp-panel";
 import { UrlFilterPanel } from "@/features/parental/url-filter/url-filter-panel";
 import { formatCount } from "@/lib/formatters";
-import { useRouterStore } from "@/stores/router-store";
+import { type ParentalSubTab, useRouterStore } from "@/stores/router-store";
 
 export function ParentalView() {
 	const dashboard = useRouterStore((state) => state.dashboard);
+	const parentalTab = useRouterStore((state) => state.parentalTab);
+	const setParentalTab = useRouterStore((state) => state.setParentalTab);
 	const wlanRuleCount = useRouterStore((state) => state.wlanMacFilter?.rules.length ?? 0);
 	const scheduledRuleCount = useRouterStore(
 		(state) => state.dashboard?.parentalControls.length ?? 0,
@@ -35,7 +37,11 @@ export function ParentalView() {
 
 	return (
 		<section aria-label="Access control" className="space-y-4">
-			<Tabs defaultValue="wlan-mac" className="gap-4">
+			<Tabs
+				value={parentalTab}
+				onValueChange={(value) => setParentalTab(value as ParentalSubTab)}
+				className="gap-4"
+			>
 				<TabsList className="w-fit max-w-full flex-wrap justify-start gap-1 rounded-xl p-1">
 					<TabsTrigger value="wlan-mac" className="rounded-lg px-2 py-1.5 text-xs">
 						<WifiIcon className="size-3.5 shrink-0" aria-hidden="true" />

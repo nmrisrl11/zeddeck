@@ -40,6 +40,11 @@ export default defineConfig(() => ({
 							priority: 20,
 						},
 						{
+							name: "vendor-cmdk",
+							test: /[\\/]node_modules[\\/]cmdk[\\/]/,
+							priority: 20,
+						},
+						{
 							name: "feature-parental",
 							test: /[\\/]src[\\/]features[\\/]parental[\\/]/,
 							priority: 10,

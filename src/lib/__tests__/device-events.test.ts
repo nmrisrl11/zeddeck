@@ -295,4 +295,71 @@ describe("Local backup export & validated import", () => {
 		const huge = parseAndValidateLocalBackup(" ".repeat(300_000));
 		expect(huge.valid).toBe(false);
 	});
+
+	it("round-trips optional notification preferences in v1 backups and rejects malformed notification prefs", () => {
+		const backup = createLocalBackup({
+			deviceLabels: {},
+			knownMacs: [],
+			preferences: {
+				theme: "dark",
+				pollingIntervalMs: 15_000,
+				minimizeToTray: false,
+				unknownDeviceAlerts: true,
+				wanAlerts: true,
+				autoCheckUpdates: false,
+				notifications: {
+					soundEnabled: true,
+					soundVolume: "high",
+					soundStyle: "soft",
+					notifyUnknownDevice: true,
+					notifyWan: true,
+					notifyPonLos: true,
+					notifyAppUpdate: false,
+					notifySyncError: true,
+					notifyDeviceActivity: true,
+				},
+			},
+			exportedAt: "2026-01-01T00:00:00.000Z",
+		});
+
+		const validated = parseAndValidateLocalBackup(serializeLocalBackup(backup));
+		expect(validated.valid).toBe(true);
+		if (validated.valid) {
+			expect(validated.value.preferences.notifications).toEqual({
+				soundEnabled: true,
+				soundVolume: "high",
+				soundStyle: "soft",
+				notifyUnknownDevice: true,
+				notifyWan: true,
+				notifyPonLos: true,
+				notifyAppUpdate: false,
+				notifySyncError: true,
+				notifyDeviceActivity: true,
+			});
+		}
+
+		// Invalid notification soundStyle is rejected
+		const invalidStyle = parseAndValidateLocalBackup(
+			JSON.stringify({
+				...backup,
+				preferences: {
+					...backup.preferences,
+					notifications: { ...backup.preferences.notifications, soundStyle: "retro" },
+				},
+			}),
+		);
+		expect(invalidStyle.valid).toBe(false);
+
+		// Secret field nested inside notifications is rejected
+		const secretInNotifications = parseAndValidateLocalBackup(
+			JSON.stringify({
+				...backup,
+				preferences: {
+					...backup.preferences,
+					notifications: { ...backup.preferences.notifications, password: "leaked" },
+				},
+			}),
+		);
+		expect(secretInNotifications.valid).toBe(false);
+	});
 });

@@ -1,12 +1,12 @@
 import { memo, useEffect, useId, useState } from "react";
-import { RefreshCwIcon } from "lucide-react";
+import { AlertCircleIcon, RefreshCwIcon } from "lucide-react";
 
 import { StatusPill } from "@/components/layout/status-pill";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatLastSynced } from "@/lib/formatters";
+import { formatLastSynced, getRouterErrorGuidance } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 
@@ -23,17 +23,46 @@ const LastSyncedText = memo(function LastSyncedText({
 		if (lastSyncedAt === null) {
 			return;
 		}
-		const intervalId = window.setInterval(() => {
-			setNowMs(Date.now());
-		}, 10_000);
+
+		let timerId: number | null = null;
+
+		const stopTimer = (): void => {
+			if (timerId !== null) {
+				window.clearInterval(timerId);
+				timerId = null;
+			}
+		};
+
+		const startTimer = (): void => {
+			stopTimer();
+			if (document.visibilityState !== "hidden") {
+				timerId = window.setInterval(() => {
+					setNowMs(Date.now());
+				}, 10_000);
+			}
+		};
+
+		const handleVisibilityChange = (): void => {
+			if (document.visibilityState === "hidden") {
+				stopTimer();
+			} else {
+				setNowMs(Date.now());
+				startTimer();
+			}
+		};
+
+		startTimer();
+		document.addEventListener("visibilitychange", handleVisibilityChange);
+
 		return () => {
-			window.clearInterval(intervalId);
+			stopTimer();
+			document.removeEventListener("visibilitychange", handleVisibilityChange);
 		};
 	}, [lastSyncedAt]);
 
 	const label =
 		lastSyncedAt !== null
-			? `Updated ${formatLastSynced(lastSyncedAt, nowMs)}`
+			? `Updated ${formatLastSynced(lastSyncedAt, Math.max(nowMs, lastSyncedAt * 1000))}`
 			: isRefreshing
 				? "Initial sync…"
 				: "Not synced yet";
@@ -51,7 +80,7 @@ const LastSyncedText = memo(function LastSyncedText({
 export function GatewaySyncDock() {
 	const autoRefreshId = useId();
 	const isRefreshing = useRouterStore((state) => state.isRefreshing);
-	const hasRefreshError = useRouterStore((state) => state.refreshError !== null);
+	const refreshError = useRouterStore((state) => state.refreshError);
 	const autoRefresh = useRouterStore((state) => state.autoRefresh);
 	const pollingIntervalMs = useRouterStore((state) => state.pollingIntervalMs);
 	const setAutoRefresh = useRouterStore((state) => state.setAutoRefresh);
@@ -67,6 +96,7 @@ export function GatewaySyncDock() {
 		}
 		return "";
 	});
+	const errorGuidance = refreshError ? getRouterErrorGuidance(refreshError) : null;
 
 	return (
 		<div className="rounded-lg border border-sidebar-border bg-card/60 p-2.5">
@@ -74,9 +104,33 @@ export function GatewaySyncDock() {
 				<StatusPill
 					gatewayUrl={gatewayUrl}
 					isRefreshing={isRefreshing}
-					hasError={hasRefreshError}
+					hasError={refreshError !== null}
 				/>
 				<LastSyncedText lastSyncedAt={lastSyncedAt} isRefreshing={isRefreshing} />
+
+				{errorGuidance ? (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<button
+								type="button"
+								disabled={isRefreshing}
+								onClick={() => {
+									void refreshDashboard({ force: true });
+								}}
+								aria-label={`${errorGuidance.title}. Retry router sync`}
+								className="mt-1.5 flex w-full items-center gap-1.5 rounded-md border border-destructive/25 bg-destructive/10 px-2 py-1 text-left text-[11px] font-medium text-destructive-text transition-[color,background-color,border-color,transform] duration-150 ease-out outline-none hover:border-destructive/40 hover:bg-destructive/15 focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60 motion-reduce:active:scale-100"
+							>
+								<AlertCircleIcon className="size-3 shrink-0" aria-hidden="true" />
+								<span className="min-w-0 flex-1 truncate">{errorGuidance.title}</span>
+								<span className="shrink-0 font-mono text-[10px]">Retry</span>
+							</button>
+						</TooltipTrigger>
+						<TooltipContent side="right" align="center" sideOffset={8} className="max-w-64">
+							<p className="font-medium">{errorGuidance.title}</p>
+							<p className="mt-0.5 font-normal opacity-90">{errorGuidance.description}</p>
+						</TooltipContent>
+					</Tooltip>
+				) : null}
 			</div>
 
 			<div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-sidebar-border pt-2">

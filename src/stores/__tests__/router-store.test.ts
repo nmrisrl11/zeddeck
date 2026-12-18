@@ -91,6 +91,7 @@ vi.mock("@/lib/tauri-api", async (importOriginal) => {
 import { readKnownMacs, writeKnownMacs } from "@/hooks/use-unknown-device-alerts";
 import { writeDeviceEvents } from "@/lib/device-events";
 import { setDeviceLabel } from "@/lib/device-labels";
+import { DEFAULT_NOTIFICATION_PREFS, NOTIFICATIONS_STORAGE_KEY } from "@/lib/notifications";
 import { clearDemoStorage, setStorageScope } from "@/lib/storage-scope";
 import { RouterApiError } from "@/lib/tauri-api";
 import {
@@ -266,9 +267,20 @@ beforeEach(async () => {
 		minimizeToTray: false,
 		unknownDeviceAlerts: false,
 		wanAlertsEnabled: false,
-		wanAlert: null,
 		autoCheckUpdates: false,
 		deviceEvents: [],
+		notifications: [],
+		notificationPrefs: {
+			...DEFAULT_NOTIFICATION_PREFS,
+			notifyUnknownDevice: false,
+			notifyWan: false,
+		},
+		devicesTab: "connected",
+		wifiTab: "networks",
+		parentalTab: "wlan-mac",
+		systemTab: "general",
+		inspectedDeviceMac: null,
+		globalSearchOpen: false,
 	});
 	window.localStorage.clear();
 });
@@ -531,7 +543,7 @@ describe("useRouterStore", () => {
 		try {
 			await useRouterStore.getState().connectSaved();
 			expect(useRouterStore.getState().telemetryHistory.cpuHistory).toEqual([12]);
-			expect(useRouterStore.getState().wanAlert).toBeNull();
+			expect(useRouterStore.getState().notifications).toEqual([]);
 			expect(useRouterStore.getState().deviceEvents).toEqual([]);
 
 			// Next poll: WAN drops offline, LAN counters increase, new device joins
@@ -566,14 +578,14 @@ describe("useRouterStore", () => {
 			expect(useRouterStore.getState().telemetryHistory.lanRxBpsHistory).toEqual([1_000]);
 			expect(useRouterStore.getState().deviceEvents).toHaveLength(1);
 			expect(useRouterStore.getState().deviceEvents[0]?.type).toBe("joined");
-			expect(useRouterStore.getState().wanAlert?.status).toBe("offline");
+			expect(useRouterStore.getState().notifications[0]?.type).toBe("wan_offline");
 
 			// Next poll: WAN recovers online
 			now += 10_000;
 			mockApi.fetchDashboardState.mockResolvedValueOnce(sampleDashboard);
 			mockApi.getNetworkTelemetry.mockResolvedValueOnce(sampleTelemetry);
 			await useRouterStore.getState().refreshDashboard({ force: true });
-			expect(useRouterStore.getState().wanAlert?.status).toBe("restored");
+			expect(useRouterStore.getState().notifications[0]?.type).toBe("wan_restored");
 		} finally {
 			nowSpy.mockRestore();
 		}
@@ -792,7 +804,13 @@ describe("useRouterStore", () => {
 		setDeviceLabel("AA:BB:CC:DD:EE:01", "Real Work Laptop");
 		writeKnownMacs(["AA:BB:CC:DD:EE:01"]);
 		useRouterStore.getState().setPollingIntervalMs(30_000);
-		await useRouterStore.getState().setUnknownDeviceAlerts(true);
+		await useRouterStore.getState().setUnknownDeviceAlerts(false);
+		useRouterStore.getState().pushNotification({
+			id: "live-notif-1",
+			type: "sync_error",
+			title: "Live sync warning",
+			description: "Temporary timeout",
+		});
 		useRouterStore.getState().rehydrateScopedState();
 
 		await useRouterStore.getState().connect({
@@ -810,7 +828,8 @@ describe("useRouterStore", () => {
 		useRouterStore.getState().rehydrateScopedState();
 		expect(useRouterStore.getState().deviceEvents).toEqual([]);
 		expect(useRouterStore.getState().pollingIntervalMs).toBe(15_000);
-		expect(useRouterStore.getState().unknownDeviceAlerts).toBe(false);
+		expect(useRouterStore.getState().unknownDeviceAlerts).toBe(true);
+		expect(useRouterStore.getState().notifications).toEqual([]);
 
 		const demoEvents = [
 			{
@@ -884,14 +903,15 @@ describe("useRouterStore", () => {
 		expect(restored.isRefreshing).toBe(false);
 		expect(restored.deviceEvents).toEqual([liveEvent]);
 		expect(restored.pollingIntervalMs).toBe(30_000);
-		expect(restored.unknownDeviceAlerts).toBe(true);
-		expect(restored.recentUnknownDevices).toEqual([]);
-		expect(restored.wanAlert).toBeNull();
+		expect(restored.unknownDeviceAlerts).toBe(false);
+		expect(restored.notificationPrefs.notifyUnknownDevice).toBe(false);
+		expect(restored.notifications.map((n) => n.id)).toEqual(["live-notif-1"]);
 		expect(restored.telemetryHistory.cpuHistory).toEqual([]);
 		expect(restored.savedProfilesLoaded).toBe(false);
 		expect(Array.from(readKnownMacs())).toEqual(["AA:BB:CC:DD:EE:01"]);
 		expect(window.localStorage.getItem("zeddeck.deviceEvents.v1")).not.toContain("demo-evt");
 		expect(window.localStorage.getItem("zeddeck.deviceLabels.v1")).not.toContain("Demo Phone");
+		expect(window.localStorage.getItem(NOTIFICATIONS_STORAGE_KEY)).toContain("live-notif-1");
 	});
 
 	it("loads PON optical info, caches unsupportedPrivilege across silent refreshes, and resets on disconnect/rehydrate", async () => {
@@ -1282,7 +1302,7 @@ describe("useRouterStore", () => {
 		expect(useRouterStore.getState().ddnsStatus).toBe("idle");
 	});
 
-	it("deduplicates auxiliary refreshes, preserves equal PON optical references, and bounds recentUnknownDevices", async () => {
+	it("deduplicates auxiliary refreshes, preserves equal PON optical references, and dedups unknown-device notifications", async () => {
 		setupHealthyConnectMocks();
 		await useRouterStore.getState().connectSaved();
 		vi.clearAllMocks();
@@ -1326,13 +1346,186 @@ describe("useRouterStore", () => {
 		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
 		expect(useRouterStore.getState().ponOpticalInfo).toBe(firstRef);
 
-		// 3. recentUnknownDevices is capped to prevent unbounded growth in long-running sessions
-		const manyDevices = Array.from({ length: 65 }, (_, idx) => ({
+		// 3. Unknown-device MAC dedup avoids duplicate notifications until resetKnownDevices()
+		await useRouterStore.getState().setUnknownDeviceAlerts(true);
+		useRouterStore.getState().clearNotifications();
+		const intruder = {
 			...sampleDashboard.devices[0],
-			id: `dev-cap-${idx}`,
-			macAddress: `AA:BB:CC:00:00:${idx.toString(16).padStart(2, "0").toUpperCase()}`,
-		}));
-		useRouterStore.getState().recordUnknownDevices(manyDevices);
-		expect(useRouterStore.getState().recentUnknownDevices).toHaveLength(50);
+			id: "dev-intruder",
+			hostname: "guest-phone",
+			macAddress: "AA:BB:CC:00:00:FF",
+		};
+		useRouterStore.getState().recordUnknownDevices([intruder]);
+		useRouterStore.getState().recordUnknownDevices([intruder]);
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "unknown_device"),
+		).toHaveLength(1);
+
+		useRouterStore.getState().resetKnownDevices();
+		useRouterStore.getState().recordUnknownDevices([intruder]);
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "unknown_device"),
+		).toHaveLength(2);
+	});
+
+	it("supports deep-link navigateToTarget, Global Search toggle, and all 6 notification triggers with dedup", async () => {
+		setupHealthyConnectMocks();
+		useRouterStore.getState().updateNotificationPrefs({
+			notifyUnknownDevice: true,
+			notifyWan: true,
+			notifyPonLos: true,
+			notifyAppUpdate: true,
+			notifySyncError: true,
+			notifyDeviceActivity: true,
+		});
+		expect(useRouterStore.getState().unknownDeviceAlerts).toBe(true);
+		expect(useRouterStore.getState().wanAlertsEnabled).toBe(true);
+
+		// Deep-link navigation and Global Search state
+		useRouterStore.getState().toggleGlobalSearch();
+		expect(useRouterStore.getState().globalSearchOpen).toBe(true);
+		useRouterStore.getState().setGlobalSearchOpen(false);
+		expect(useRouterStore.getState().globalSearchOpen).toBe(false);
+
+		useRouterStore.getState().navigateToTarget({
+			view: "devices",
+			tab: "connected",
+			deviceMac: "aa:bb:cc:dd:ee:01",
+		});
+		expect(useRouterStore.getState().activeView).toBe("devices");
+		expect(useRouterStore.getState().devicesTab).toBe("connected");
+		expect(useRouterStore.getState().inspectedDeviceMac).toBe("AA:BB:CC:DD:EE:01");
+
+		useRouterStore.getState().navigateToTarget({ view: "parental", tab: "security-upnp" });
+		expect(useRouterStore.getState().activeView).toBe("parental");
+		expect(useRouterStore.getState().parentalTab).toBe("security-upnp");
+		expect(useRouterStore.getState().inspectedDeviceMac).toBeNull();
+
+		useRouterStore.getState().navigateToTarget({ view: "wifi", tab: "scanner" });
+		expect(useRouterStore.getState().wifiTab).toBe("scanner");
+
+		useRouterStore.getState().navigateToTarget({ view: "system", tab: "updates-backup" });
+		expect(useRouterStore.getState().systemTab).toBe("updates-backup");
+
+		await useRouterStore.getState().connectSaved();
+		useRouterStore.getState().clearNotifications();
+
+		// 1. Unknown device trigger
+		useRouterStore.getState().recordUnknownDevices([sampleDashboard.devices[0]]);
+		expect(useRouterStore.getState().notifications.some((n) => n.type === "unknown_device")).toBe(
+			true,
+		);
+
+		// 2. WAN offline & restored + 3. Device activity (joined) trigger
+		mockApi.fetchDashboardState.mockResolvedValueOnce({
+			...sampleDashboard,
+			devices: [
+				...sampleDashboard.devices,
+				{
+					...sampleDashboard.devices[0],
+					id: "dev-3",
+					hostname: "new-tablet",
+					ipAddress: "192.168.1.77",
+					macAddress: "AA:BB:CC:DD:EE:03",
+				},
+			],
+		});
+		mockApi.getNetworkTelemetry.mockResolvedValueOnce({
+			...sampleTelemetry,
+			wanConnections: [{ ...sampleTelemetry.wanConnections[0], status: "Disconnected" }],
+		});
+		await useRouterStore.getState().refreshDashboard({ force: true });
+		expect(useRouterStore.getState().notifications.some((n) => n.type === "wan_offline")).toBe(
+			true,
+		);
+		expect(useRouterStore.getState().notifications.some((n) => n.type === "device_joined")).toBe(
+			true,
+		);
+
+		// 4. App update trigger deduped per latestVersion
+		const updatePayload = {
+			configured: true,
+			updateAvailable: true,
+			currentVersion: "1.0.0",
+			latestVersion: "1.2.0",
+			releaseNotes: "New release",
+			pubDate: "2026-12-18T00:00:00Z",
+			message: "Update 1.2.0 ready",
+		};
+		mockApi.checkForAppUpdate.mockResolvedValueOnce(updatePayload);
+		mockApi.checkForAppUpdate.mockResolvedValueOnce(updatePayload);
+		await useRouterStore.getState().checkForAppUpdate();
+		await useRouterStore.getState().checkForAppUpdate();
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "app_update"),
+		).toHaveLength(1);
+
+		// 5. PON LOS rising edge deduped until cleared
+		const losOn: PonOpticalInfo = {
+			rxPowerDbm: -40,
+			txPowerDbm: 0,
+			temperatureC: 45,
+			voltageMv: 3250,
+			biasCurrentMa: 10,
+			losActive: true,
+			onuId: 1,
+			regStatusCode: 2,
+			ponUptimeSeconds: 0,
+		};
+		mockApi.getPonOpticalInfo.mockResolvedValueOnce(losOn);
+		mockApi.getPonOpticalInfo.mockResolvedValueOnce(losOn);
+		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "pon_los"),
+		).toHaveLength(1);
+
+		// Clear LOS, then rise again -> fires once more
+		mockApi.getPonOpticalInfo.mockResolvedValueOnce({ ...losOn, losActive: false });
+		mockApi.getPonOpticalInfo.mockResolvedValueOnce(losOn);
+		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "pon_los"),
+		).toHaveLength(2);
+
+		// 6. Sync error deduped while active, cleared after a successful refresh
+		mockApi.fetchDashboardState.mockRejectedValueOnce(
+			new RouterApiError("unreachable", "Gateway timed out"),
+		);
+		mockApi.fetchDashboardState.mockRejectedValueOnce(
+			new RouterApiError("unreachable", "Gateway timed out"),
+		);
+		await useRouterStore.getState().refreshDashboard({ force: true });
+		await useRouterStore.getState().refreshDashboard({ force: true });
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "sync_error"),
+		).toHaveLength(1);
+
+		// Successful refresh clears dedup key so a future error notifies again
+		mockApi.fetchDashboardState.mockResolvedValueOnce(sampleDashboard);
+		mockApi.getNetworkTelemetry.mockResolvedValueOnce(sampleTelemetry);
+		await useRouterStore.getState().refreshDashboard({ force: true });
+		expect(useRouterStore.getState().notifications.some((n) => n.type === "wan_restored")).toBe(
+			true,
+		);
+
+		mockApi.fetchDashboardState.mockRejectedValueOnce(
+			new RouterApiError("unreachable", "Gateway timed out"),
+		);
+		await useRouterStore.getState().refreshDashboard({ force: true });
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "sync_error"),
+		).toHaveLength(2);
+
+		// Mark read & mark all read
+		const firstId = useRouterStore.getState().notifications[0]?.id;
+		expect(firstId).toBeTruthy();
+		if (firstId) {
+			useRouterStore.getState().markNotificationRead(firstId);
+			expect(useRouterStore.getState().notifications[0]?.read).toBe(true);
+		}
+		useRouterStore.getState().markAllNotificationsRead();
+		expect(useRouterStore.getState().notifications.every((n) => n.read)).toBe(true);
 	});
 });

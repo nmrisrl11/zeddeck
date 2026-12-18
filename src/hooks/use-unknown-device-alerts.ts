@@ -53,13 +53,16 @@ function getServerStorageScope(): StorageScope {
  *   store is empty), silently seeds all currently connected MAC addresses.
  * - On subsequent snapshots within the session, any brand-new MAC addresses are
  *   added to `zeddeck.knownMacs.v1`. When `unknownDeviceAlerts` is enabled, they
- *   are recorded in the router store for the in-app banner and trigger a native
- *   OS desktop notification (via Rust IPC in Tauri, falling back to browser Notification).
+ *   are recorded in the Notification Center (with optional sound cue) and trigger
+ *   a native OS desktop notification (via Rust IPC in Tauri, falling back to
+ *   browser Notification).
  */
 export function useUnknownDeviceAlerts(): void {
 	const isConnected = useRouterStore((state) => state.connection.status === "connected");
 	const dashboard = useRouterStore((state) => state.dashboard);
-	const unknownDeviceAlerts = useRouterStore((state) => state.unknownDeviceAlerts);
+	const unknownDeviceAlerts = useRouterStore(
+		(state) => state.unknownDeviceAlerts && state.notificationPrefs.notifyUnknownDevice,
+	);
 	const recordUnknownDevices = useRouterStore((state) => state.recordUnknownDevices);
 	const storageScope = useSyncExternalStore(
 		subscribeStorageScope,

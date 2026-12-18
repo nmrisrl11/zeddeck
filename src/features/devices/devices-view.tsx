@@ -31,7 +31,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { exportDevicesToCsv, exportDevicesToJson } from "@/lib/device-events";
 import { getDeviceLabel, normalizeMac, useDeviceLabels } from "@/lib/device-labels";
 import { formatCount, getRouterErrorGuidance } from "@/lib/formatters";
-import { useRouterStore } from "@/stores/router-store";
+import { type DevicesSubTab, useRouterStore } from "@/stores/router-store";
 import type {
 	ConnectedDevice,
 	ParentalControlRule,
@@ -68,10 +68,13 @@ export function DevicesView() {
 	const dhcpStatus = useRouterStore((s) => s.dhcpStatus);
 	const refreshDhcpState = useRouterStore((s) => s.refreshDhcpState);
 	const saveDhcpStaticLease = useRouterStore((s) => s.saveDhcpStaticLease);
+	const devicesTab = useRouterStore((s) => s.devicesTab);
+	const setDevicesTab = useRouterStore((s) => s.setDevicesTab);
+	const inspectedDeviceMac = useRouterStore((s) => s.inspectedDeviceMac);
+	const setInspectedDeviceMac = useRouterStore((s) => s.setInspectedDeviceMac);
 
 	const { labels, setLabel } = useDeviceLabels();
 	const { copiedKey, copy } = useCopyToClipboard();
-	const [activeTab, setActiveTab] = useState<"connected" | "dhcp">("connected");
 	const [searchQuery, setSearchQuery] = useState("");
 	const [blockTarget, setBlockTarget] = useState<QuickBlockTarget | null>(null);
 	const [inspectedDeviceId, setInspectedDeviceId] = useState<string | null>(null);
@@ -117,9 +120,13 @@ export function DevicesView() {
 		[labels, allWlanRulesByMac],
 	);
 
-	const handleInspectDevice = useCallback((deviceId: string) => {
-		setInspectedDeviceId(deviceId);
-	}, []);
+	const handleInspectDevice = useCallback(
+		(deviceId: string) => {
+			setInspectedDeviceMac(null);
+			setInspectedDeviceId(deviceId);
+		},
+		[setInspectedDeviceMac],
+	);
 
 	const handleReserveDeviceIp = useCallback(
 		(device: ConnectedDevice, nickname: string | undefined) => {
@@ -174,10 +181,16 @@ export function DevicesView() {
 		setStatusAnnouncement(`Exported ${formatDeviceCount(filteredDevices.length)} as JSON.`);
 	}, [filteredDevices, labels]);
 
-	const inspectedDevice = useMemo(
-		() => (inspectedDeviceId ? (devices.find((d) => d.id === inspectedDeviceId) ?? null) : null),
-		[devices, inspectedDeviceId],
-	);
+	const inspectedDevice = useMemo(() => {
+		if (inspectedDeviceMac) {
+			const targetMac = normalizeMac(inspectedDeviceMac);
+			const matched = devices.find((d) => normalizeMac(d.macAddress) === targetMac);
+			if (matched) {
+				return matched;
+			}
+		}
+		return inspectedDeviceId ? (devices.find((d) => d.id === inspectedDeviceId) ?? null) : null;
+	}, [devices, inspectedDeviceId, inspectedDeviceMac]);
 	const inspectedNormalizedMac = inspectedDevice ? normalizeMac(inspectedDevice.macAddress) : "";
 	const wolErrorGuidance = wolError ? getRouterErrorGuidance(wolError) : null;
 	const hasActiveFilters = searchQuery.trim().length > 0 || deviceBandFilter !== "all";
@@ -188,8 +201,8 @@ export function DevicesView() {
 	return (
 		<section aria-label="Devices" className="space-y-4">
 			<Tabs
-				value={activeTab}
-				onValueChange={(value) => setActiveTab(value as "connected" | "dhcp")}
+				value={devicesTab}
+				onValueChange={(value) => setDevicesTab(value as DevicesSubTab)}
 				className="gap-4"
 			>
 				<TabsList className="w-fit max-w-full flex-wrap justify-start gap-1 rounded-xl p-1">
@@ -322,7 +335,14 @@ export function DevicesView() {
 				nickname={inspectedDevice ? getDeviceLabel(labels, inspectedDevice.macAddress) : undefined}
 				parentalRule={inspectedDevice ? rulesByMac.get(inspectedNormalizedMac) : undefined}
 				wlanBanRules={inspectedDevice ? activeWlanBanByMac.get(inspectedNormalizedMac) : undefined}
-				onOpenChange={(nextOpen) => !nextOpen && setInspectedDeviceId(null)}
+				onOpenChange={(nextOpen) => {
+					if (!nextOpen) {
+						setInspectedDeviceId(null);
+						if (inspectedDeviceMac !== null) {
+							setInspectedDeviceMac(null);
+						}
+					}
+				}}
 				onToggleBlock={handleToggleBlock}
 				onSendWakeOnLan={sendWakeOnLan}
 				onReserveIp={dhcpStatus !== "unsupported" ? handleReserveDeviceIp : undefined}

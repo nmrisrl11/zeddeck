@@ -19,8 +19,12 @@ export interface UseKeyboardShortcutsOptions {
 	readonly onSelectView: (view: NavView) => void;
 	/** Triggers a router refresh (`Ctrl/Cmd+R`). */
 	readonly onRefresh: () => void;
-	/** Optional custom search focus handler (`/` or `Ctrl/Cmd+K`). */
+	/** Optional custom search focus handler (`/` or legacy `Ctrl/Cmd+K` fallback). */
 	readonly onFocusSearch?: () => void;
+	/** Toggles the Global Search command palette (`Ctrl/Cmd+K`, and `/` when no local searchbox is mounted). */
+	readonly onToggleGlobalSearch?: () => void;
+	/** Indicates whether Global Search is currently open so `Ctrl/Cmd+K` can toggle it closed. */
+	readonly isGlobalSearchOpen?: boolean;
 	/** Minimum interval in ms between consecutive `Ctrl/Cmd+R` refresh invocations. */
 	readonly refreshThrottleMs?: number;
 }
@@ -77,12 +81,13 @@ function focusActiveSearchInput(): boolean {
 
 /**
  * Global desktop keyboard shortcuts while connected to the router:
- * - `/` or `Ctrl/Cmd+K`: focus the search input (switches to Devices if none is mounted)
+ * - `Ctrl/Cmd+K`: toggle Global Search (even while the Global Search dialog itself is open)
+ * - `/`: focus a mounted local search input if present, otherwise open Global Search
  * - `Ctrl/Cmd+R`: prevent WebView reload and trigger a throttled router refresh
  * - `1`–`5`: switch between Overview, Devices, Wi-Fi, Access Control, and System
  *
  * Strictly ignores keystrokes when focus is in an editable field (`<input>`,
- * `<textarea>`, `<select>`, `[contenteditable]`) or while any modal dialog
+ * `<textarea>`, `<select>`, `[contenteditable]`) or while any other modal dialog
  * (`[role="dialog"]` / `[role="alertdialog"]`) is open.
  */
 export function useKeyboardShortcuts({
@@ -90,6 +95,8 @@ export function useKeyboardShortcuts({
 	onSelectView,
 	onRefresh,
 	onFocusSearch,
+	onToggleGlobalSearch,
+	isGlobalSearchOpen = false,
 	refreshThrottleMs = DEFAULT_REFRESH_SHORTCUT_THROTTLE_MS,
 }: UseKeyboardShortcutsOptions): void {
 	const lastRefreshAtRef = useRef<number>(0);
@@ -106,6 +113,19 @@ export function useKeyboardShortcuts({
 				return;
 			}
 
+			const hasPrimaryModifier = event.ctrlKey || event.metaKey;
+			const key = event.key;
+			const lowerKey = key.toLowerCase();
+			const isCmdKShortcut =
+				hasPrimaryModifier && !event.altKey && !event.shiftKey && lowerKey === "k";
+
+			// Ctrl/Cmd+K toggles Global Search even while the Global Search dialog itself is open.
+			if (isCmdKShortcut && onToggleGlobalSearch && isGlobalSearchOpen) {
+				event.preventDefault();
+				onToggleGlobalSearch();
+				return;
+			}
+
 			if (
 				isDialogOpen() ||
 				isEditableElement(event.target) ||
@@ -114,9 +134,12 @@ export function useKeyboardShortcuts({
 				return;
 			}
 
-			const hasPrimaryModifier = event.ctrlKey || event.metaKey;
-			const key = event.key;
-			const lowerKey = key.toLowerCase();
+			// Ctrl/Cmd+K -> open Global Search when no modal or editable element is active
+			if (isCmdKShortcut && onToggleGlobalSearch) {
+				event.preventDefault();
+				onToggleGlobalSearch();
+				return;
+			}
 
 			// Ctrl/Cmd+R -> throttled router refresh (prevent full WebView reload)
 			if (hasPrimaryModifier && !event.altKey && !event.shiftKey && lowerKey === "r") {
@@ -130,10 +153,8 @@ export function useKeyboardShortcuts({
 				return;
 			}
 
-			// `/` or Ctrl/Cmd+K -> focus search input
+			// `/` (or legacy Ctrl/Cmd+K without Global Search) -> focus local searchbox, else open Global Search
 			const isSlashShortcut = key === "/" && !hasPrimaryModifier && !event.altKey;
-			const isCmdKShortcut =
-				hasPrimaryModifier && !event.altKey && !event.shiftKey && lowerKey === "k";
 
 			if (isSlashShortcut || isCmdKShortcut) {
 				event.preventDefault();
@@ -142,6 +163,10 @@ export function useKeyboardShortcuts({
 					return;
 				}
 				if (!focusActiveSearchInput()) {
+					if (onToggleGlobalSearch) {
+						onToggleGlobalSearch();
+						return;
+					}
 					onSelectView("devices");
 					if (pendingFocusFrame !== null) {
 						window.cancelAnimationFrame(pendingFocusFrame);
@@ -171,5 +196,13 @@ export function useKeyboardShortcuts({
 				window.cancelAnimationFrame(pendingFocusFrame);
 			}
 		};
-	}, [enabled, onSelectView, onRefresh, onFocusSearch, refreshThrottleMs]);
+	}, [
+		enabled,
+		onSelectView,
+		onRefresh,
+		onFocusSearch,
+		onToggleGlobalSearch,
+		isGlobalSearchOpen,
+		refreshThrottleMs,
+	]);
 }

@@ -97,13 +97,15 @@ function mockNotificationClass(permission: NotificationPermission): ReturnType<t
 
 beforeEach(() => {
 	clearKnownMacs();
+	window.localStorage.clear();
 	vi.clearAllMocks();
 	mockTauriApi.isTauriRuntime.mockReturnValue(false);
+	useRouterStore.getState().rehydrateScopedState();
+	useRouterStore.getState().clearNotifications();
 	useRouterStore.setState({
 		connection: { status: "idle" },
 		dashboard: null,
 		unknownDeviceAlerts: true,
-		recentUnknownDevices: [],
 	});
 });
 
@@ -143,13 +145,12 @@ describe("useUnknownDeviceAlerts", () => {
 			connection: { status: "connected", info: sampleInfo },
 			dashboard: makeDashboard([existingDevice], 1_700_000_000),
 			unknownDeviceAlerts: true,
-			recentUnknownDevices: [],
 		});
 
 		renderHook(() => useUnknownDeviceAlerts());
 
 		// Initial connect seeds silently without raising a false alert
-		expect(useRouterStore.getState().recentUnknownDevices).toEqual([]);
+		expect(useRouterStore.getState().notifications).toEqual([]);
 		expect(notificationSpy).not.toHaveBeenCalled();
 		expect(Array.from(readKnownMacs())).toEqual(["AA:BB:CC:DD:EE:01"]);
 
@@ -168,7 +169,16 @@ describe("useUnknownDeviceAlerts", () => {
 			});
 		});
 
-		expect(useRouterStore.getState().recentUnknownDevices).toEqual([intruderDevice]);
+		const unknownNotifications = useRouterStore
+			.getState()
+			.notifications.filter((n) => n.type === "unknown_device");
+		expect(unknownNotifications).toHaveLength(1);
+		expect(unknownNotifications[0]?.description).toContain("UnknownPhone");
+		expect(unknownNotifications[0]?.target).toEqual({
+			view: "devices",
+			tab: "connected",
+			deviceMac: "AA:BB:CC:DD:EE:99",
+		});
 		expect(Array.from(readKnownMacs())).toEqual(["AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:99"]);
 		expect(notificationSpy).toHaveBeenCalledTimes(1);
 		expect(notificationSpy).toHaveBeenCalledWith(
@@ -188,7 +198,6 @@ describe("useUnknownDeviceAlerts", () => {
 			connection: { status: "connected", info: sampleInfo },
 			dashboard: makeDashboard([initialDevice], 1_700_000_000),
 			unknownDeviceAlerts: false,
-			recentUnknownDevices: [],
 		});
 
 		renderHook(() => useUnknownDeviceAlerts());
@@ -202,7 +211,7 @@ describe("useUnknownDeviceAlerts", () => {
 			});
 		});
 
-		expect(useRouterStore.getState().recentUnknownDevices).toEqual([]);
+		expect(useRouterStore.getState().notifications).toEqual([]);
 		expect(notificationSpy).not.toHaveBeenCalled();
 		expect(Array.from(readKnownMacs())).toEqual(["AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"]);
 	});
@@ -215,7 +224,6 @@ describe("useUnknownDeviceAlerts", () => {
 			connection: { status: "connected", info: sampleInfo },
 			dashboard: makeDashboard([deviceA], 1_700_000_000),
 			unknownDeviceAlerts: true,
-			recentUnknownDevices: [],
 		});
 
 		renderHook(() => useUnknownDeviceAlerts());
@@ -226,7 +234,9 @@ describe("useUnknownDeviceAlerts", () => {
 				dashboard: makeDashboard([deviceA, deviceB], 1_700_000_010),
 			});
 		});
-		expect(useRouterStore.getState().recentUnknownDevices).toEqual([deviceB]);
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "unknown_device"),
+		).toHaveLength(1);
 
 		// DeviceB leaves, then user clicks resetKnownDevices() to re-baseline to currently connected devices ([deviceA])
 		act(() => {
@@ -236,7 +246,6 @@ describe("useUnknownDeviceAlerts", () => {
 			useRouterStore.getState().resetKnownDevices();
 		});
 
-		expect(useRouterStore.getState().recentUnknownDevices).toEqual([]);
 		expect(Array.from(readKnownMacs())).toEqual(["AA:BB:CC:DD:EE:01"]);
 
 		// DeviceB returns after re-baseline -> detected as unknown again
@@ -245,7 +254,9 @@ describe("useUnknownDeviceAlerts", () => {
 				dashboard: makeDashboard([deviceA, deviceB], 1_700_000_030),
 			});
 		});
-		expect(useRouterStore.getState().recentUnknownDevices).toEqual([deviceB]);
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "unknown_device"),
+		).toHaveLength(2);
 	});
 
 	it("uses Rust sendNativeNotification IPC inside Tauri runtime and falls back to browser Notification on failure", async () => {

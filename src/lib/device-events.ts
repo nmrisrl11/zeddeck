@@ -8,6 +8,11 @@
 
 import { getDeviceLabel, normalizeMac } from "@/lib/device-labels";
 import {
+	sanitizeNotificationPrefs,
+	validateNotificationPrefs,
+	type NotificationPreferences,
+} from "@/lib/notifications";
+import {
 	getScopedStorageItem,
 	removeScopedStorageItem,
 	setScopedStorageItem,
@@ -88,6 +93,7 @@ export interface LocalBackupPreferences {
 	readonly unknownDeviceAlerts: boolean;
 	readonly wanAlerts: boolean;
 	readonly autoCheckUpdates: boolean;
+	readonly notifications?: NotificationPreferences;
 }
 
 export interface ZedDeckLocalBackup {
@@ -513,6 +519,9 @@ export function createLocalBackup(input: CreateLocalBackupInput): ZedDeckLocalBa
 			unknownDeviceAlerts: Boolean(input.preferences.unknownDeviceAlerts),
 			wanAlerts: Boolean(input.preferences.wanAlerts),
 			autoCheckUpdates: Boolean(input.preferences.autoCheckUpdates),
+			...(input.preferences.notifications !== undefined
+				? { notifications: sanitizeNotificationPrefs(input.preferences.notifications) }
+				: {}),
 		},
 	};
 }
@@ -671,6 +680,15 @@ export function parseAndValidateLocalBackup(rawJson: string): ValidationResult<Z
 		};
 	}
 
+	let validatedNotifications: NotificationPreferences | undefined;
+	if (prefs.notifications !== undefined) {
+		const notificationCheck = validateNotificationPrefs(prefs.notifications);
+		if (!notificationCheck.valid) {
+			return notificationCheck;
+		}
+		validatedNotifications = notificationCheck.value;
+	}
+
 	const exportedAt =
 		typeof parsed.exportedAt === "string" && sanitizeShortText(parsed.exportedAt, 64).length > 0
 			? sanitizeShortText(parsed.exportedAt, 64)
@@ -690,6 +708,7 @@ export function parseAndValidateLocalBackup(rawJson: string): ValidationResult<Z
 				unknownDeviceAlerts: prefs.unknownDeviceAlerts,
 				wanAlerts: prefs.wanAlerts,
 				autoCheckUpdates: prefs.autoCheckUpdates,
+				...(validatedNotifications !== undefined ? { notifications: validatedNotifications } : {}),
 			},
 		},
 	};

@@ -171,4 +171,59 @@ describe("useKeyboardShortcuts", () => {
 		expect(onFocusSearch).not.toHaveBeenCalled();
 		expect(onRefresh).not.toHaveBeenCalled();
 	});
+
+	it("toggles Global Search on Ctrl/Cmd+K (including while open) and uses / for local searchbox or Global Search fallback", () => {
+		const onSelectView = vi.fn();
+		const onRefresh = vi.fn();
+		const onToggleGlobalSearch = vi.fn();
+
+		const { rerender } = renderHook(
+			({ isGlobalSearchOpen }) =>
+				useKeyboardShortcuts({
+					enabled: true,
+					onSelectView,
+					onRefresh,
+					onToggleGlobalSearch,
+					isGlobalSearchOpen,
+				}),
+			{ initialProps: { isGlobalSearchOpen: false } },
+		);
+
+		// Ctrl+K opens Global Search
+		const openEvent = dispatchKey(window, "k", { ctrlKey: true });
+		expect(openEvent.defaultPrevented).toBe(true);
+		expect(onToggleGlobalSearch).toHaveBeenCalledTimes(1);
+
+		// `/` with no mounted local searchbox opens Global Search
+		const slashFallback = dispatchKey(window, "/");
+		expect(slashFallback.defaultPrevented).toBe(true);
+		expect(onToggleGlobalSearch).toHaveBeenCalledTimes(2);
+
+		// `/` with a mounted local searchbox focuses it instead of opening Global Search
+		const localSearch = document.createElement("input");
+		localSearch.setAttribute("role", "searchbox");
+		document.body.appendChild(localSearch);
+		dispatchKey(window, "/");
+		expect(document.activeElement).toBe(localSearch);
+		expect(onToggleGlobalSearch).toHaveBeenCalledTimes(2);
+		localSearch.blur();
+		localSearch.remove();
+
+		// While another modal dialog is open (isGlobalSearchOpen: false), Ctrl+K is ignored
+		const otherDialog = document.createElement("div");
+		otherDialog.setAttribute("role", "dialog");
+		const dialogInput = document.createElement("input");
+		otherDialog.appendChild(dialogInput);
+		document.body.appendChild(otherDialog);
+		dialogInput.focus();
+
+		dispatchKey(dialogInput, "k", { ctrlKey: true });
+		expect(onToggleGlobalSearch).toHaveBeenCalledTimes(2);
+
+		// When Global Search itself is open (isGlobalSearchOpen: true), Ctrl/Cmd+K toggles it closed even from inside its input
+		rerender({ isGlobalSearchOpen: true });
+		const closeEvent = dispatchKey(dialogInput, "k", { metaKey: true });
+		expect(closeEvent.defaultPrevented).toBe(true);
+		expect(onToggleGlobalSearch).toHaveBeenCalledTimes(3);
+	});
 });

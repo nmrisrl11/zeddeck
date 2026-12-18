@@ -18,6 +18,38 @@ import {
 	type PollingIntervalMs,
 } from "@/lib/device-events";
 import { normalizeMac, refreshDeviceLabels } from "@/lib/device-labels";
+import type {
+	DevicesSubTab,
+	NavigationTarget,
+	NavView,
+	ParentalSubTab,
+	SystemSubTab,
+	WifiSubTab,
+} from "@/lib/global-search";
+import {
+	playNotificationSound,
+	unlockNotificationAudio,
+	type SoundCue,
+} from "@/lib/notification-sound";
+import {
+	appendNotification,
+	createNotification,
+	DEFAULT_NOTIFICATION_PREFS,
+	getNotificationCategory,
+	getNotificationSoundCue,
+	isNotificationCategoryEnabled,
+	markAllNotificationsAsRead,
+	markNotificationReadById,
+	NOTIFICATION_PREFS_STORAGE_KEY,
+	readNotificationPrefs,
+	readNotifications,
+	sanitizeNotificationPrefs,
+	writeNotificationPrefs,
+	writeNotifications,
+	type AppNotification,
+	type NewNotificationInput,
+	type NotificationPreferences,
+} from "@/lib/notifications";
 import { getScopedStorageItem, setScopedStorageItem } from "@/lib/storage-scope";
 import {
 	checkForAppUpdate as checkForAppUpdateApi,
@@ -134,11 +166,16 @@ import type {
 	WlanMacFilterState,
 } from "@/types/router";
 
-export type NavView = "overview" | "devices" | "wifi" | "parental" | "system";
+export type { DevicesSubTab, NavigationTarget, NavView, ParentalSubTab, SystemSubTab, WifiSubTab };
 export type DeviceBandFilter = "all" | DeviceInterface;
 export type FeatureLoadStatus = "idle" | "loading" | "ready" | "unsupported" | "error";
 export type PortForwardingStatus = FeatureLoadStatus;
 export type PonOpticalStatus = FeatureLoadStatus;
+
+export interface PushNotificationOptions {
+	readonly playSound?: boolean;
+	readonly ignoreCategoryFilter?: boolean;
+}
 
 export interface RefreshFeatureOptions {
 	readonly force?: boolean;
@@ -147,19 +184,13 @@ export interface RefreshFeatureOptions {
 
 export type RefreshPonOpticalOptions = RefreshFeatureOptions;
 
-export interface WanAlertBanner {
-	readonly status: "offline" | "restored";
-	readonly wanName: string;
-	readonly timestamp: number;
-}
-
 export interface RefreshDashboardOptions {
 	readonly force?: boolean;
 }
 
 const DEFAULT_POLLING_INTERVAL_MS: PollingIntervalMs = 15_000;
 export const REFRESH_THROTTLE_MS = 1_500;
-const MAX_RECENT_UNKNOWN_DEVICES = 50;
+const MAX_NOTIFIED_UNKNOWN_MACS = 500;
 
 /**
  * Non-sensitive desktop preference storage keys (scoped via `storage-scope.ts`:
@@ -198,6 +229,35 @@ function readPollingIntervalPref(): PollingIntervalMs {
 
 function writePollingIntervalPref(value: PollingIntervalMs): void {
 	setScopedStorageItem(PREF_POLLING_INTERVAL_MS_KEY, String(value));
+}
+
+function readSyncedNotificationPrefs(): NotificationPreferences {
+	const rawPrefs = getScopedStorageItem(NOTIFICATION_PREFS_STORAGE_KEY);
+	if (rawPrefs !== null) {
+		return readNotificationPrefs();
+	}
+
+	const legacyUnknown = getScopedStorageItem(PREF_UNKNOWN_DEVICE_ALERTS_KEY);
+	const legacyWan = getScopedStorageItem(PREF_WAN_ALERTS_KEY);
+
+	return {
+		...DEFAULT_NOTIFICATION_PREFS,
+		...(legacyUnknown === "true" || legacyUnknown === "false"
+			? { notifyUnknownDevice: legacyUnknown === "true" }
+			: {}),
+		...(legacyWan === "true" || legacyWan === "false" ? { notifyWan: legacyWan === "true" } : {}),
+	};
+}
+
+function formatInterfaceActivityLabel(iface: DeviceInterface): string {
+	switch (iface) {
+		case "wifi_5g":
+			return "5 GHz Wi-Fi";
+		case "wifi_24g":
+			return "2.4 GHz Wi-Fi";
+		case "lan":
+			return "LAN";
+	}
 }
 
 function toLegacySavedProfile(store: SavedProfilesStore): SavedProfile | null {
@@ -326,6 +386,14 @@ export interface RouterStoreState {
 	savedProfiles: SavedProfilesStore;
 	savedProfilesLoaded: boolean;
 	activeView: NavView;
+	devicesTab: DevicesSubTab;
+	wifiTab: WifiSubTab;
+	parentalTab: ParentalSubTab;
+	systemTab: SystemSubTab;
+	inspectedDeviceMac: string | null;
+	globalSearchOpen: boolean;
+	notifications: AppNotification[];
+	notificationPrefs: NotificationPreferences;
 	deviceBandFilter: DeviceBandFilter;
 	isRefreshing: boolean;
 	autoRefresh: boolean;
@@ -334,7 +402,6 @@ export interface RouterStoreState {
 	minimizeToTray: boolean;
 	unknownDeviceAlerts: boolean;
 	wanAlertsEnabled: boolean;
-	wanAlert: WanAlertBanner | null;
 	autoCheckUpdates: boolean;
 	autostartEnabled: boolean;
 	notificationStatus: NotificationStatus | null;
@@ -345,7 +412,6 @@ export interface RouterStoreState {
 	diagnosticResult: DiagnosticResult | null;
 	isRunningDiagnostic: boolean;
 	diagnosticError: RouterErrorPayload | null;
-	recentUnknownDevices: ConnectedDevice[];
 }
 
 export interface RouterStoreActions {
@@ -410,6 +476,26 @@ export interface RouterStoreActions {
 	rebootRouter: () => Promise<RouterErrorPayload | null>;
 	forgetSavedProfile: () => Promise<void>;
 	setActiveView: (view: NavView) => void;
+	setDevicesTab: (tab: DevicesSubTab) => void;
+	setWifiTab: (tab: WifiSubTab) => void;
+	setParentalTab: (tab: ParentalSubTab) => void;
+	setSystemTab: (tab: SystemSubTab) => void;
+	setInspectedDeviceMac: (mac: string | null) => void;
+	navigateToTarget: (target: NavigationTarget) => void;
+	setGlobalSearchOpen: (open: boolean) => void;
+	toggleGlobalSearch: () => void;
+	pushNotification: (
+		input: NewNotificationInput,
+		options?: PushNotificationOptions,
+	) => AppNotification | null;
+	markNotificationRead: (id: string) => void;
+	markAllNotificationsRead: () => void;
+	clearNotifications: () => void;
+	updateNotificationPrefs: (patch: Partial<NotificationPreferences>) => void;
+	playNotificationSoundPreview: (
+		cue?: SoundCue,
+		overrides?: Partial<Pick<NotificationPreferences, "soundStyle" | "soundVolume">>,
+	) => boolean;
 	setDeviceBandFilter: (filter: DeviceBandFilter) => void;
 	openDevicesWithBand: (filter: DeviceBandFilter) => void;
 	setAutoRefresh: (enabled: boolean) => void;
@@ -417,7 +503,6 @@ export interface RouterStoreActions {
 	setMinimizeToTray: (enabled: boolean) => Promise<void>;
 	setUnknownDeviceAlerts: (enabled: boolean) => Promise<void>;
 	setWanAlertsEnabled: (enabled: boolean) => Promise<void>;
-	dismissWanAlert: () => void;
 	setAutoCheckUpdates: (enabled: boolean) => void;
 	loadAutostartEnabled: () => Promise<void>;
 	setAutostartEnabled: (enabled: boolean) => Promise<RouterErrorPayload | null>;
@@ -426,7 +511,6 @@ export interface RouterStoreActions {
 	installAppUpdate: () => Promise<RouterErrorPayload | null>;
 	applyLocalBackupPreferences: (preferences: LocalBackupPreferences) => Promise<void>;
 	recordUnknownDevices: (devices: ConnectedDevice[]) => void;
-	dismissUnknownDevices: () => void;
 	resetKnownDevices: () => void;
 	clearDeviceActivityEvents: () => void;
 	rehydrateScopedState: () => void;
@@ -483,6 +567,10 @@ let lastDdnsRefreshStartedAt = 0;
 let activeDdnsPromise: Promise<RouterErrorPayload | null> | null = null;
 let prevSessionDevices: readonly ConnectedDevice[] | null = null;
 let lastWanOnline: boolean | null = null;
+let lastPonLosActive: boolean | null = null;
+let lastNotifiedSyncErrorKey: string | null = null;
+let notifiedUpdateVersion: string | null = null;
+const notifiedUnknownMacs = new Set<string>();
 
 function createEmptySessionSlice() {
 	return {
@@ -534,11 +622,9 @@ function createEmptySessionSlice() {
 		nearbyScanError: null,
 		isRefreshing: false,
 		refreshError: null,
-		wanAlert: null,
 		diagnosticResult: null,
 		isRunningDiagnostic: false,
 		diagnosticError: null,
-		recentUnknownDevices: [] as ConnectedDevice[],
 	};
 }
 
@@ -581,6 +667,9 @@ function bumpAllSessionCounters(): void {
 	activeDdnsPromise = null;
 	prevSessionDevices = null;
 	lastWanOnline = null;
+	lastPonLosActive = null;
+	lastNotifiedSyncErrorKey = null;
+	notifiedUnknownMacs.clear();
 }
 
 export const useRouterStore = create<RouterStore>((set, get) => {
@@ -588,14 +677,31 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		bumpAllSessionCounters();
 		set({
 			...createEmptySessionSlice(),
+			inspectedDeviceMac: null,
+			globalSearchOpen: false,
 			connection: { status: "error", error },
+		});
+	}
+
+	function notifySyncError(error: RouterErrorPayload): void {
+		const errorKey = `${error.code}:${error.message}`;
+		if (lastNotifiedSyncErrorKey === errorKey) {
+			return;
+		}
+		lastNotifiedSyncErrorKey = errorKey;
+		get().pushNotification({
+			type: "sync_error",
+			title: "Router sync failed",
+			description: error.message || "Could not refresh router status.",
+			detail: error.code,
+			target: { view: "overview" },
 		});
 	}
 
 	function applyTelemetryUpdate(networkTelemetry: NetworkTelemetry): void {
 		const now = Date.now();
 		const { online, wanName } = evaluateWanOnlineState(networkTelemetry);
-		let nextWanAlert: WanAlertBanner | null | undefined;
+		let wanNotification: NewNotificationInput | null = null;
 
 		if (online !== null) {
 			if (lastWanOnline === null) {
@@ -603,22 +709,34 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			} else if (lastWanOnline && !online) {
 				lastWanOnline = false;
 				if (get().wanAlertsEnabled) {
-					nextWanAlert = { status: "offline", wanName, timestamp: now };
 					void sendDesktopNotification(
 						"WAN internet disconnected",
 						`${wanName} lost its internet connection.`,
 						"zeddeck-wan-alert",
 					);
+					wanNotification = {
+						type: "wan_offline",
+						title: "WAN internet disconnected",
+						description: `${wanName} lost its internet connection.`,
+						timestamp: now,
+						target: { view: "overview" },
+					};
 				}
 			} else if (!lastWanOnline && online) {
 				lastWanOnline = true;
 				if (get().wanAlertsEnabled) {
-					nextWanAlert = { status: "restored", wanName, timestamp: now };
 					void sendDesktopNotification(
 						"WAN internet restored",
 						`${wanName} is back online.`,
 						"zeddeck-wan-alert",
 					);
+					wanNotification = {
+						type: "wan_restored",
+						title: "WAN internet restored",
+						description: `${wanName} is back online.`,
+						timestamp: now,
+						target: { view: "overview" },
+					};
 				}
 			}
 		}
@@ -629,8 +747,11 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				timestampMs: now,
 				lanPorts: networkTelemetry.lanPorts,
 			}),
-			...(nextWanAlert !== undefined ? { wanAlert: nextWanAlert } : {}),
 		}));
+
+		if (wanNotification) {
+			get().pushNotification(wanNotification);
+		}
 	}
 
 	function applyDashboardTelemetryAndEvents(
@@ -638,13 +759,16 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		options: { isInitialConnect: boolean },
 	): void {
 		const now = Date.now();
+		lastNotifiedSyncErrorKey = null;
 		let nextDeviceEvents: DeviceActivityEvent[] | undefined;
+		let observedDiffEvents: DeviceActivityEvent[] = [];
 
 		if (options.isInitialConnect || prevSessionDevices === null) {
 			prevSessionDevices = dashboard.devices;
 		} else {
 			const diffEvents = diffConnectedDevices(prevSessionDevices, dashboard.devices, now);
 			prevSessionDevices = dashboard.devices;
+			observedDiffEvents = diffEvents;
 			if (diffEvents.length > 0) {
 				const merged = appendDeviceEvents(get().deviceEvents, diffEvents);
 				writeDeviceEvents(merged);
@@ -664,6 +788,51 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			}),
 			...(nextDeviceEvents !== undefined ? { deviceEvents: nextDeviceEvents } : {}),
 		}));
+
+		if (observedDiffEvents.length > 0 && get().notificationPrefs.notifyDeviceActivity) {
+			for (const event of observedDiffEvents) {
+				const deviceName = event.hostname.trim() || event.macAddress;
+				if (event.type === "joined") {
+					get().pushNotification({
+						id: event.id,
+						type: "device_joined",
+						title: "Device connected",
+						description: `${deviceName} joined on ${formatInterfaceActivityLabel(event.interface)}.`,
+						detail: [event.ipAddress, event.macAddress].filter(Boolean).join(" · "),
+						timestamp: event.timestamp,
+						target: {
+							view: "devices",
+							tab: "connected",
+							deviceMac: event.macAddress,
+						},
+					});
+				} else if (event.type === "left") {
+					get().pushNotification({
+						id: event.id,
+						type: "device_left",
+						title: "Device disconnected",
+						description: `${deviceName} left the network.`,
+						detail: [event.ipAddress, event.macAddress].filter(Boolean).join(" · "),
+						timestamp: event.timestamp,
+						target: { view: "devices", tab: "connected" },
+					});
+				} else {
+					get().pushNotification({
+						id: event.id,
+						type: "device_ip_changed",
+						title: "Device IP changed",
+						description: `${deviceName} moved from ${event.previousIp ?? "previous IP"} to ${event.ipAddress}.`,
+						detail: event.macAddress,
+						timestamp: event.timestamp,
+						target: {
+							view: "devices",
+							tab: "connected",
+							deviceMac: event.macAddress,
+						},
+					});
+				}
+			}
+		}
 	}
 
 	async function fetchProfilesWithFallback(): Promise<{
@@ -832,6 +1001,12 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		set({
 			connection: { status: "connected", info },
 			activeView: "overview",
+			devicesTab: "connected",
+			wifiTab: "networks",
+			parentalTab: "wlan-mac",
+			systemTab: "general",
+			inspectedDeviceMac: null,
+			globalSearchOpen: false,
 			deviceBandFilter: "all",
 			isRefreshing: true,
 			refreshError: null,
@@ -875,7 +1050,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			isRefreshing: false,
 			refreshError: error,
 		});
+		notifySyncError(error);
 	}
+
+	const initialNotificationPrefs = readSyncedNotificationPrefs();
 
 	return {
 		...createEmptySessionSlice(),
@@ -886,12 +1064,20 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		savedProfiles: { activeProfileId: null, profiles: [] },
 		savedProfilesLoaded: false,
 		activeView: "overview",
+		devicesTab: "connected",
+		wifiTab: "networks",
+		parentalTab: "wlan-mac",
+		systemTab: "general",
+		inspectedDeviceMac: null,
+		globalSearchOpen: false,
+		notifications: readNotifications(),
+		notificationPrefs: initialNotificationPrefs,
 		deviceBandFilter: "all",
 		autoRefresh: true,
 		pollingIntervalMs: readPollingIntervalPref(),
 		minimizeToTray: readBooleanPref(PREF_MINIMIZE_TO_TRAY_KEY, false),
-		unknownDeviceAlerts: readBooleanPref(PREF_UNKNOWN_DEVICE_ALERTS_KEY, false),
-		wanAlertsEnabled: readBooleanPref(PREF_WAN_ALERTS_KEY, false),
+		unknownDeviceAlerts: initialNotificationPrefs.notifyUnknownDevice,
+		wanAlertsEnabled: initialNotificationPrefs.notifyWan,
 		autoCheckUpdates: readBooleanPref(PREF_AUTO_CHECK_UPDATES_KEY, false),
 		autostartEnabled: false,
 		notificationStatus: null,
@@ -959,6 +1145,12 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				...createEmptySessionSlice(),
 				connection: { status: "idle" },
 				activeView: "overview",
+				devicesTab: "connected",
+				wifiTab: "networks",
+				parentalTab: "wlan-mac",
+				systemTab: "general",
+				inspectedDeviceMac: null,
+				globalSearchOpen: false,
 				deviceBandFilter: "all",
 			});
 
@@ -1017,6 +1209,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						isRefreshing: false,
 						refreshError: error,
 					});
+					notifySyncError(error);
 				} finally {
 					if (seq === refreshSeq) {
 						activeRefreshPromise = null;
@@ -2093,6 +2286,8 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				try {
 					const ponOpticalInfo = await getPonOpticalInfo();
 					if (epoch === sessionEpoch && seq === ponOpticalSeq) {
+						const wasLosActive = lastPonLosActive === true;
+						lastPonLosActive = ponOpticalInfo.losActive;
 						set((state) => ({
 							ponOpticalInfo: isSamePonOpticalInfo(state.ponOpticalInfo, ponOpticalInfo)
 								? state.ponOpticalInfo
@@ -2101,6 +2296,17 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 							isRefreshingPonOptical: false,
 							ponOpticalError: null,
 						}));
+						if (!wasLosActive && ponOpticalInfo.losActive) {
+							get().pushNotification({
+								type: "pon_los",
+								title: "Fiber optical signal lost (LOS)",
+								description: "The ONT reported Loss of Signal on the GPON fiber line.",
+								...(ponOpticalInfo.rxPowerDbm !== null
+									? { detail: `RX power: ${ponOpticalInfo.rxPowerDbm.toFixed(2)} dBm` }
+									: {}),
+								target: { view: "overview" },
+							});
+						}
 					}
 				} catch (err: unknown) {
 					if (epoch !== sessionEpoch || seq !== ponOpticalSeq) {
@@ -2206,6 +2412,12 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				...createEmptySessionSlice(),
 				connection: { status: "idle" },
 				activeView: "overview",
+				devicesTab: "connected",
+				wifiTab: "networks",
+				parentalTab: "wlan-mac",
+				systemTab: "general",
+				inspectedDeviceMac: null,
+				globalSearchOpen: false,
 				deviceBandFilter: "all",
 			});
 
@@ -2237,12 +2449,164 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			set({ activeView: view });
 		},
 
+		setDevicesTab: (tab) => {
+			set({ devicesTab: tab });
+		},
+
+		setWifiTab: (tab) => {
+			set({ wifiTab: tab });
+		},
+
+		setParentalTab: (tab) => {
+			set({ parentalTab: tab });
+		},
+
+		setSystemTab: (tab) => {
+			set({ systemTab: tab });
+		},
+
+		setInspectedDeviceMac: (mac) => {
+			const normalized = mac ? normalizeMac(mac) : "";
+			set({ inspectedDeviceMac: normalized.length > 0 ? normalized : null });
+		},
+
+		navigateToTarget: (target) => {
+			switch (target.view) {
+				case "overview":
+					set({ activeView: "overview", inspectedDeviceMac: null });
+					return;
+				case "devices": {
+					const normalizedMac = target.deviceMac ? normalizeMac(target.deviceMac) : "";
+					if (normalizedMac.length > 0) {
+						set({
+							activeView: "devices",
+							devicesTab: target.tab ?? "connected",
+							deviceBandFilter: target.bandFilter ?? "all",
+							inspectedDeviceMac: normalizedMac,
+						});
+						return;
+					}
+					set((state) => ({
+						activeView: "devices",
+						devicesTab: target.tab ?? state.devicesTab,
+						...(target.bandFilter !== undefined ? { deviceBandFilter: target.bandFilter } : {}),
+						inspectedDeviceMac: null,
+					}));
+					return;
+				}
+				case "wifi":
+					set((state) => ({
+						activeView: "wifi",
+						wifiTab: target.tab ?? state.wifiTab,
+						inspectedDeviceMac: null,
+					}));
+					return;
+				case "parental":
+					set((state) => ({
+						activeView: "parental",
+						parentalTab: target.tab ?? state.parentalTab,
+						inspectedDeviceMac: null,
+					}));
+					return;
+				case "system":
+					set((state) => ({
+						activeView: "system",
+						systemTab: target.tab ?? state.systemTab,
+						inspectedDeviceMac: null,
+					}));
+					return;
+			}
+		},
+
+		setGlobalSearchOpen: (open) => {
+			set({ globalSearchOpen: open });
+		},
+
+		toggleGlobalSearch: () => {
+			set((state) => ({ globalSearchOpen: !state.globalSearchOpen }));
+		},
+
+		pushNotification: (input, options) => {
+			const prefs = get().notificationPrefs;
+			const category = getNotificationCategory(input.type);
+			if (!options?.ignoreCategoryFilter && !isNotificationCategoryEnabled(category, prefs)) {
+				return null;
+			}
+
+			const notification = createNotification(input);
+			const next = appendNotification(get().notifications, notification);
+			writeNotifications(next);
+			set({ notifications: next });
+
+			if ((options?.playSound ?? true) && prefs.soundEnabled) {
+				playNotificationSound(getNotificationSoundCue(notification.type), {
+					style: prefs.soundStyle,
+					volume: prefs.soundVolume,
+				});
+			}
+
+			return notification;
+		},
+
+		markNotificationRead: (id) => {
+			const next = markNotificationReadById(get().notifications, id);
+			writeNotifications(next);
+			set({ notifications: next });
+		},
+
+		markAllNotificationsRead: () => {
+			const next = markAllNotificationsAsRead(get().notifications);
+			writeNotifications(next);
+			set({ notifications: next });
+		},
+
+		clearNotifications: () => {
+			writeNotifications([]);
+			set({ notifications: [] });
+		},
+
+		updateNotificationPrefs: (patch) => {
+			const nextPrefs = sanitizeNotificationPrefs({
+				...get().notificationPrefs,
+				...patch,
+			});
+			writeNotificationPrefs(nextPrefs);
+			writeBooleanPref(PREF_UNKNOWN_DEVICE_ALERTS_KEY, nextPrefs.notifyUnknownDevice);
+			writeBooleanPref(PREF_WAN_ALERTS_KEY, nextPrefs.notifyWan);
+			if (!nextPrefs.notifyUnknownDevice) {
+				notifiedUnknownMacs.clear();
+			}
+			set({
+				notificationPrefs: nextPrefs,
+				unknownDeviceAlerts: nextPrefs.notifyUnknownDevice,
+				wanAlertsEnabled: nextPrefs.notifyWan,
+			});
+			if (patch.notifyUnknownDevice === true || patch.notifyWan === true) {
+				void requestNotificationPermission();
+			}
+		},
+
+		playNotificationSoundPreview: (cue = "info", overrides) => {
+			const prefs = get().notificationPrefs;
+			unlockNotificationAudio();
+			return playNotificationSound(cue, {
+				style: overrides?.soundStyle ?? prefs.soundStyle,
+				volume: overrides?.soundVolume ?? prefs.soundVolume,
+				bypassThrottle: true,
+			});
+		},
+
 		setDeviceBandFilter: (filter) => {
 			set({ deviceBandFilter: filter });
 		},
 
 		openDevicesWithBand: (filter) => {
-			set({ deviceBandFilter: filter, activeView: "devices" });
+			set({
+				deviceBandFilter: filter,
+				activeView: "devices",
+				devicesTab: "connected",
+				inspectedDeviceMac: null,
+			});
 		},
 
 		setAutoRefresh: (enabled) => {
@@ -2269,10 +2633,18 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		setUnknownDeviceAlerts: async (enabled) => {
 			writeBooleanPref(PREF_UNKNOWN_DEVICE_ALERTS_KEY, enabled);
-			set((state) => ({
+			const nextPrefs: NotificationPreferences = {
+				...get().notificationPrefs,
+				notifyUnknownDevice: enabled,
+			};
+			writeNotificationPrefs(nextPrefs);
+			if (!enabled) {
+				notifiedUnknownMacs.clear();
+			}
+			set({
 				unknownDeviceAlerts: enabled,
-				recentUnknownDevices: enabled ? state.recentUnknownDevices : [],
-			}));
+				notificationPrefs: nextPrefs,
+			});
 			if (enabled) {
 				await requestNotificationPermission();
 			}
@@ -2280,17 +2652,18 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		setWanAlertsEnabled: async (enabled) => {
 			writeBooleanPref(PREF_WAN_ALERTS_KEY, enabled);
-			set((state) => ({
+			const nextPrefs: NotificationPreferences = {
+				...get().notificationPrefs,
+				notifyWan: enabled,
+			};
+			writeNotificationPrefs(nextPrefs);
+			set({
 				wanAlertsEnabled: enabled,
-				wanAlert: enabled ? state.wanAlert : null,
-			}));
+				notificationPrefs: nextPrefs,
+			});
 			if (enabled) {
 				await requestNotificationPermission();
 			}
-		},
-
-		dismissWanAlert: () => {
-			set({ wanAlert: null });
 		},
 
 		setAutoCheckUpdates: (enabled) => {
@@ -2338,6 +2711,20 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						isCheckingUpdates: false,
 						updateError: null,
 					});
+					if (status.updateAvailable && status.latestVersion) {
+						const latestVersion = status.latestVersion.trim();
+						if (latestVersion.length > 0 && notifiedUpdateVersion !== latestVersion) {
+							notifiedUpdateVersion = latestVersion;
+							get().pushNotification({
+								id: `app-update-${latestVersion}`,
+								type: "app_update",
+								title: `ZedDeck ${latestVersion} available`,
+								description: status.message || `Version ${latestVersion} is ready to install.`,
+								detail: `Current: v${status.currentVersion}`,
+								target: { view: "system", tab: "updates-backup" },
+							});
+						}
+					}
 				}
 				return null;
 			} catch (err: unknown) {
@@ -2369,41 +2756,67 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			get().setPollingIntervalMs(preferences.pollingIntervalMs);
 			get().setAutoCheckUpdates(preferences.autoCheckUpdates);
 			await get().setMinimizeToTray(preferences.minimizeToTray);
+			if (preferences.notifications !== undefined) {
+				get().updateNotificationPrefs({
+					...preferences.notifications,
+					notifyUnknownDevice: preferences.unknownDeviceAlerts,
+					notifyWan: preferences.wanAlerts,
+				});
+			}
 			await get().setUnknownDeviceAlerts(preferences.unknownDeviceAlerts);
 			await get().setWanAlertsEnabled(preferences.wanAlerts);
 		},
 
 		recordUnknownDevices: (devices) => {
-			if (devices.length === 0) {
+			if (devices.length === 0 || !get().unknownDeviceAlerts) {
 				return;
 			}
-			set((state) => {
-				const existingMacs = new Set(
-					state.recentUnknownDevices.map((device) => normalizeMac(device.macAddress)),
-				);
-				const additions: ConnectedDevice[] = [];
-				for (const device of devices) {
-					const mac = normalizeMac(device.macAddress);
-					if (mac.length === 0 || existingMacs.has(mac)) {
-						continue;
+			const additions: ConnectedDevice[] = [];
+			for (const device of devices) {
+				const mac = normalizeMac(device.macAddress);
+				if (mac.length === 0 || notifiedUnknownMacs.has(mac)) {
+					continue;
+				}
+				if (notifiedUnknownMacs.size >= MAX_NOTIFIED_UNKNOWN_MACS) {
+					const oldest = notifiedUnknownMacs.values().next().value;
+					if (oldest !== undefined) {
+						notifiedUnknownMacs.delete(oldest);
 					}
-					existingMacs.add(mac);
-					additions.push(device);
 				}
-				if (additions.length === 0) {
-					return state;
-				}
-				return {
-					recentUnknownDevices: [...additions, ...state.recentUnknownDevices].slice(
-						0,
-						MAX_RECENT_UNKNOWN_DEVICES,
-					),
-				};
-			});
-		},
+				notifiedUnknownMacs.add(mac);
+				additions.push(device);
+			}
+			if (additions.length === 0) {
+				return;
+			}
 
-		dismissUnknownDevices: () => {
-			set({ recentUnknownDevices: [] });
+			const first = additions[0];
+			const firstName = first.hostname.trim() || first.macAddress;
+			if (additions.length === 1) {
+				const detailParts = [
+					first.ipAddress.trim(),
+					first.ssidName?.trim() || first.lanPort?.trim() || "",
+				].filter(Boolean);
+				get().pushNotification({
+					type: "unknown_device",
+					title: "New device joined your network",
+					description: `${firstName} (${first.macAddress})`,
+					...(detailParts.length > 0 ? { detail: detailParts.join(" · ") } : {}),
+					target: {
+						view: "devices",
+						tab: "connected",
+						deviceMac: normalizeMac(first.macAddress),
+					},
+				});
+			} else {
+				get().pushNotification({
+					type: "unknown_device",
+					title: `${additions.length} new devices joined your network`,
+					description: `${firstName} and ${additions.length - 1} more`,
+					detail: additions.map((d) => d.macAddress).join(", "),
+					target: { view: "devices", tab: "connected" },
+				});
+			}
 		},
 
 		resetKnownDevices: () => {
@@ -2413,7 +2826,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			} else {
 				clearKnownMacs();
 			}
-			set({ recentUnknownDevices: [] });
+			notifiedUnknownMacs.clear();
 		},
 
 		clearDeviceActivityEvents: () => {
@@ -2425,14 +2838,20 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			bumpAllSessionCounters();
 			++profileSeq;
 			++updateCheckSeq;
+			notifiedUpdateVersion = null;
 			refreshDeviceLabels();
+			const syncedNotificationPrefs = readSyncedNotificationPrefs();
 			set({
 				deviceEvents: readDeviceEvents(),
+				notifications: readNotifications(),
+				notificationPrefs: syncedNotificationPrefs,
 				pollingIntervalMs: readPollingIntervalPref(),
 				minimizeToTray: readBooleanPref(PREF_MINIMIZE_TO_TRAY_KEY, false),
-				unknownDeviceAlerts: readBooleanPref(PREF_UNKNOWN_DEVICE_ALERTS_KEY, false),
-				wanAlertsEnabled: readBooleanPref(PREF_WAN_ALERTS_KEY, false),
+				unknownDeviceAlerts: syncedNotificationPrefs.notifyUnknownDevice,
+				wanAlertsEnabled: syncedNotificationPrefs.notifyWan,
 				autoCheckUpdates: readBooleanPref(PREF_AUTO_CHECK_UPDATES_KEY, false),
+				inspectedDeviceMac: null,
+				globalSearchOpen: false,
 				telemetryHistory: createTelemetryHistory(),
 				portForwardingRules: [],
 				portForwardingStatus: "idle",
@@ -2475,8 +2894,6 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				isScanningNearby: false,
 				isRunningDiagnostic: false,
 				isCheckingUpdates: false,
-				wanAlert: null,
-				recentUnknownDevices: [],
 				savedProfile: null,
 				savedProfileLoaded: false,
 				savedProfiles: { activeProfileId: null, profiles: [] },
@@ -2485,6 +2902,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		},
 
 		clearError: () => {
+			lastNotifiedSyncErrorKey = null;
 			if (get().connection.status === "error") {
 				set({ connection: { status: "idle" }, refreshError: null });
 				return;
