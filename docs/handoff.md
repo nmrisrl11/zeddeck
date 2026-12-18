@@ -1,9 +1,9 @@
 # ZEDDECK — Session Handoff
 
-> Live project context snapshot for **`zeddeck`** (`v1.0.0` publicly launched; `main` holds **`v1.1.0`** work — Full Group 2 ZTE F670L Suite, Global Search `Ctrl/Cmd+K`, Monochrome Notification Center Dropdown, Synthetic Web Audio Notification Sounds, Branded Windows WiX/NSIS Installers, macOS `--bundles dmg,app` Signed Updater, Arrow-Free Scrollbars, 4-Tab Dev Simulator, and Full Privacy/Security/History/Dead-Code Audit).
+> Live project context snapshot for **`zeddeck`** (`v1.0.0` publicly launched; **`v1.1.0` release prepared on `main`** — Full Group 2 ZTE F670L Suite, Global Search `Ctrl/Cmd+K`, Monochrome Notification Center Dropdown, Synthetic Web Audio Notification Sounds, refreshed `v1.1.0` showcase screenshots/assets, Branded Windows WiX/NSIS Installers, macOS `--bundles dmg,app` Signed Updater, Arrow-Free Scrollbars, 4-Tab Dev Simulator, and Full Privacy/Security/History/Dead-Code Audit).
 >
 > **Updated:** 2026-12-19  
-> **Version:** `1.0.0` (intentionally held at `1.0.0`; bumping to `1.1.0` in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json` & tagging `v1.1.0` deferred until ready)  
+> **Version:** `1.1.0` (bumped across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`; ready to tag & publish `v1.1.0`)  
 > **Git State:** `main` (`https://github.com/nmrisrl11/zeddeck.git`, public)  
 > **Target Router (`v1.0` / `v1.1`):** PLDT ZTE F670L (`https://192.168.1.1`, ZTE copyright `2008–2023`)
 
@@ -49,13 +49,13 @@
 
 ---
 
-## 4. Immediate Next Steps (Deferred `v1.1.0` Release & Post-`v1.1` Roadmap)
+## 4. Immediate Next Steps (`v1.1.0` Publish & Post-`v1.1` Roadmap)
 
-1. **Deferred `v1.1.0` Release (Version Held at `1.0.0` Until Ready):**
-   - **Refresh visual assets before releasing:** Re-capture and update `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` whenever cutting a new version (`v1.1.0` and future releases) so all README/release visuals match the real updated app UI and look (TopBar Global Search + monochrome Notification Center bell, banner-free layout, and **System → General → Notifications & Sound**).
-   - Bump version `1.0.0` → `1.1.0` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`, commit, and push to `origin/main` (confirm all 5 CI jobs / `ci-pass` green).
+1. **Publish `v1.1.0` Release & Verify Auto-Updater:**
+   - Commit and push the `1.1.0` release commit (version bump, refreshed `docs/assets/screenshots/*.webp` & cover assets, and synced docs) to `origin/main` and confirm all 5 CI jobs / `ci-pass` are green.
    - Tag and push `v1.1.0` (`git tag v1.1.0 && git push origin v1.1.0`) to trigger `.github/workflows/release.yml`, review the draft GitHub Release (Windows branded WiX `.msi` & NSIS `.exe`, macOS `.dmg` + signed `.app.tar.gz`, Linux `.deb`/`.AppImage`, signed `latest.json`, `SHA256SUMS.txt`, and optional VirusTotal links), and publish.
    - Live-test the in-app minisign-verified auto-updater from an installed `v1.0.0` desktop build (**System → Updates & Backup → Check for updates** → upgrade to `v1.1.0`).
+   - **Recurring release checklist:** Re-capture and refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` before cutting every future version release so README and GitHub Release visuals always match the shipped UI.
 2. **Post-`v1.1` Roadmap ([docs/roadmap.md](roadmap.md)):**
    - **Phase 2 — Multi-Router Adapters (`v1.2`):** ZTE family (`F660`/`F670`/`F680`/`F6600P`), Huawei (`HG8145V5`/EchoLife), and FiberHome (`AN5506`/`HG6245D`) behind `RouterAdapter` with auto-detection.
    - **Phase 3 — OS Code Signing & Notarization (`v2.0`):** Windows Authenticode + macOS Apple Developer notarization on top of the minisign-verified updater pipeline.

@@ -1,12 +1,12 @@
 # ZEDDECK — Post-MVP Roadmap
 
-> Planned enhancements after **ZedDeck v1.0.0** for ZTE F670L routers.
+> Planned enhancements after **ZedDeck v1.1.0** for ZTE F670L and multi-vendor GPON routers.
 >
-> **v1.x Scope vs. Multi-Router Extensibility:** **v1.0.0** (current released tag) and upcoming **v1.1.0** (complete on `main`; version intentionally held at `1.0.0` until release) ship `ZteF670lAdapter` targeting the PLDT ZTE F670L, while the Rust `RouterAdapter` trait (`src-tauri/src/adapters/mod.rs`) strictly isolates all model-specific HTTP endpoints, crypto, and XML parsing so **v1.2** ZTE/Huawei/FiberHome adapters plug in without frontend changes.
+> **v1.x Scope vs. Multi-Router Extensibility:** **`v1.0.0`** and **`v1.1.0`** ship `ZteF670lAdapter` targeting the PLDT ZTE F670L, while the Rust `RouterAdapter` trait (`src-tauri/src/adapters/mod.rs`) strictly isolates all model-specific HTTP endpoints, crypto, and XML parsing so **v1.2** ZTE/Huawei/FiberHome adapters plug in without frontend changes.
 >
 > **Shipped in `v1.0.0` (Group 1 + Port Forwarding):** **WLAN MAC Filtering**, **Scheduled Parental Controls**, **Port Forwarding & Automatic `adminpldt` (`/PLDTadminLogin`) Superadmin Login**, **Wi-Fi Radio, Sleep Schedule & Band Steering Tuning**, **Per-SSID VAP Isolation & Max Clients**, **Nearby Wi-Fi Scanner**, **Offline Wi-Fi QR Code Share**, **WAN & Ethernet Port Telemetry + Local CPU/Memory/LAN/Wi-Fi Sparklines**, **Rich Device Details, Wake-on-LAN, Activity Log & CSV/JSON/Local Backup Export**, **Multi-Router Saved Profiles**, **Local Host Network Diagnostics**, **Admin Account Password Change (`accountMgr`)**, **Cross-Platform System Tray + Launch at OS Login**, **Native OS Toast Notifications (`tauri-plugin-notification`)**, **Unknown-Device & WAN Outage Alerts**, **Configurable Auto-Refresh & Keyboard Shortcuts**, **Privacy-First User-Triggered / Opt-In Signed Updates (`tauri-plugin-updater` + core `app.request_restart()`)**, **Dark & Light Mode**, and **Cross-Platform OS Keychain Support (Windows, macOS, Linux)**.
 >
-> **Complete on `main` — Slated for `v1.1.0` (Complete Group 2 ZTE F670L Suite + Global Search, Notification Center & Synthetic Sounds):** All **8 implementable Group 2 ZTE F670L capabilities** (Read-Only Fiber / PON Optical Signal Telemetry, DHCP Pool/LAN DNS & Static Leases, Manual Wi-Fi Channel/Width/TX Power, Firewall Level/Anti-DoS/DMZ/UPnP IGD/DDNS, URL Filtering, Router-Side Ping/Traceroute & Router System Logs) plus **Global Search (`Ctrl/Cmd+K`)**, **Monochrome Notification Center Dropdown**, and **Synthetic Web Audio Notification Sounds** are complete and verified on `main`, awaiting the deferred `1.1.0` version bump and tag.
+> **Shipping in `v1.1.0` (Complete Group 2 ZTE F670L Suite + Global Search, Notification Center & Synthetic Sounds):** All **8 implementable Group 2 ZTE F670L capabilities** (Read-Only Fiber / PON Optical Signal Telemetry, DHCP Pool/LAN DNS & Static Leases, Manual Wi-Fi Channel/Width/TX Power, Firewall Level/Anti-DoS/DMZ/UPnP IGD/DDNS, URL Filtering, Router-Side Ping/Traceroute & Router System Logs) plus **Global Search (`Ctrl/Cmd+K`)**, **Monochrome Notification Center Dropdown**, and **Synthetic Web Audio Notification Sounds**.
 
 ---
 
@@ -14,7 +14,7 @@
 
 The following categories remain **strictly out of scope** in ZedDeck to protect users from losing internet service, bricking hardware, or compromising local-first privacy:
 
-- **ISP WAN / PON / VLAN / Bridge / TR-069 / VoIP Mutations:** Mutating ISP provisioning stays strictly excluded to prevent accidental loss of fiber internet, IPTV, or voice service. Read-only WAN status telemetry (`v1.0.0`) and read-only optical/PON fiber signal telemetry (complete on `main`, slated for `v1.1.0`) are supported.
+- **ISP WAN / PON / VLAN / Bridge / TR-069 / VoIP Mutations:** Mutating ISP provisioning stays strictly excluded to prevent accidental loss of fiber internet, IPTV, or voice service. Read-only WAN status telemetry (`v1.0.0`) and read-only optical/PON fiber signal telemetry (`v1.1.0`) are supported.
 - **Firmware Flashing & Image Uploads:** High brick risk; firmware updates belong strictly to official ISP or vendor recovery paths.
 - **Factory Reset:** Destructive wipe of router and ISP/LAN configuration.
 - **Telnet / SSH Unlock Exploits & Privilege-Escalation Workarounds:** ZedDeck communicates exclusively via standard web-panel HTTP/XML endpoints under the user's own credentials.
@@ -22,9 +22,9 @@ The following categories remain **strictly out of scope** in ZedDeck to protect 
 
 ---
 
-## Phase 1 — Group 2 ZTE F670L Capture Suite (Complete on `main` — Slated for `v1.1.0`)
+## Phase 1 — Group 2 ZTE F670L Capture Suite & Desktop UX (`v1.1.0` — Complete)
 
-All **8 implementable Group 2 ZTE F670L capabilities** have been live-captured, fixture-tested, and completed on `main` for the upcoming **`v1.1.0`** release (version intentionally held at `1.0.0` until release; see Sections 3 & 5 of [docs/zte-protocol.md](zte-protocol.md)):
+All **8 implementable Group 2 ZTE F670L capabilities** have been live-captured, fixture-tested, and shipped in **`v1.1.0`** (alongside Global Search, the monochrome Notification Center dropdown, and synthetic Web Audio notification sounds; see Sections 3 & 5 of [docs/zte-protocol.md](zte-protocol.md)):
 
 - [x] **Read-Only Fiber / PON Optical Signal Telemetry (`ponopticalinfo` / `optical_info_lua.lua`)**
 - [x] **DHCP Pool / LAN DNS View & Static IP Leases (`lanMgrIpv4`, incl. 1-click Reserve IP)**

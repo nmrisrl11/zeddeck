@@ -19,8 +19,8 @@ Read the relevant blueprint before implementing any feature or changing protocol
 | `docs/zte-protocol.md`                    | ZTE F670L HTTP/XML protocol spec (`login_token`, SHA-256 auth, `_sessionTOKEN`, `menuView`/`menuData` endpoints)                                     |
 | `docs/security.md`                        | Local-only privacy guarantees, hardened CSP, RFC1918 + `.no_proxy()` TLS scoping, OS keychain, mutation guards & minisign updater key setup/rotation |
 | `docs/mvp.md`                             | v1.0 MVP scope, user flows, out-of-scope boundaries, and acceptance criteria                                                                         |
-| `docs/implementation-plan.md`             | Phased build checklist from Phase 0 (scaffold) through Phase 7 (`v1.1.0` readiness)                                                                  |
-| `docs/roadmap.md`                         | Post-v1.0 roadmap (Group 2 ZTE F670L complete on `main` for `v1.1.0`; next: `v1.2` multi-router adapters & `v2.0` OS code signing/notarization)      |
+| `docs/implementation-plan.md`             | Phased build checklist from Phase 0 (scaffold) through Phase 7 (`v1.1.0` release)                                                                    |
+| `docs/roadmap.md`                         | Post-v1.1 roadmap (Group 2 ZTE F670L & v1.1.0 UX complete; next: `v1.2` multi-router adapters & `v2.0` OS code signing/notarization)                 |
 | `docs/references.md`                      | Open-source ZTE protocol references, Tauri v2 patterns, and desktop network utility UX inspirations                                                  |
 | `docs/handoff.md`                         | Live session handoff snapshot (verified environment, completed work, preferences, and immediate next step)                                           |
 | `docs/TODO.local.md`                      | Personal local checklist (gitignored via `*.local.md`)                                                                                               |

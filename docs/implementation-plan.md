@@ -1,6 +1,6 @@
 # ZEDDECK — Implementation Plan
 
-> Phased build checklist for **ZedDeck** from project scaffold through UI/UX redesign, `v1.0.0` public launch, and `v1.1.0` readiness.
+> Phased build checklist for **ZedDeck** from project scaffold through UI/UX redesign, `v1.0.0` public launch, and `v1.1.0` release.
 
 ---
 
@@ -90,7 +90,7 @@
 
 ---
 
-## Phase 7 — `v1.1.0` Readiness: Group 2 ZTE F670L Suite, Release Packaging & Pre-Release Audit (Complete on `main`, Version Held at `1.0.0`)
+## Phase 7 — `v1.1.0` Release: Group 2 ZTE F670L Suite, Global Search & Notifications, Visual Refresh & Packaging
 
 - [x] Complete all **8 implementable Group 2 ZTE F670L capabilities** (`61` Tauri IPC commands, `46` `RouterAdapter` methods, `29` anonymized XML fixtures):
   - Read-only **Fiber / PON Optical Signal Health** (`optical_info_lua.lua`), **DHCP Pool / LAN DNS & Static Leases** (`lanMgrIpv4`, incl. 1-click Reserve IP from Device Details), **Manual Wi-Fi RF Channel, Width (`Auto`/`20MHz`/`40MHz`/`80MHz`) & TX Power (`20%`–`100%`)** (`wlan_wlanbasicadconf_lua.lua` with Auto + 5 GHz Skip DFS), **Firewall Level (`Low`/`Medium`/`High`), Anti-DoS (`1..=65535`), DMZ Host, UPnP IGD & Dynamic DNS (`ddns` with `setEncode` password encryption, never echoed)**, **URL Filtering** (`filterCriteria` `Disabled`/`Black List`/`White List`), and **Router-Side Ping / Traceroute (`networkDiag`, 15s bounded poll / 16 KB cap) & Router System Logs (`logMgr`, sanitized 500 lines / 64 KB cap)** — all gracefully gated with calm privilege notices on standard `admin`.
@@ -100,7 +100,7 @@
 - [x] Complete full pre-release **Performance, Privacy/Security, History, Dead-Code & Documentation Audit**:
   - Eliminated 10 redundant router HTTP GETs via `get_primed_menu_data_pair()`, added full Group 2 Zustand in-flight deduplication/throttling, broke sole circular import (`src/lib/unknown-device-alerts.ts`), pruned unused standalone `get_parental_controls` IPC command (`62` → `61`) & dead `<main>` banner store state (`notifiedUnknownMacs` bounded private `Set`), paused `LastSyncedText` 10s interval when hidden in tray, deleted gitignored live router captures (`docs/zte-*.local.json`), stripped personal local paths from tracked docs, verified zero leaked secrets across all commits/fixtures/assets, and synchronized all documentation.
   - Verified full suite: **139/139** Rust unit tests, **180/180** Vitest frontend unit tests (**23 test files**), **40/40** Playwright E2E tests (**6 spec files**), `typecheck`, `oxlint`, `tailwind-lint`, `oxfmt`, `build` (0 warnings), `cargo fmt --check`, `cargo check --tests`, and `cargo clippy --all-targets -- -D warnings`.
-- [ ] **Before cutting `v1.1.0` (and future releases):** Refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` so README and release visuals match the latest app UI and look (TopBar Global Search + monochrome Notification Center bell, banner-free layout, and **System → General → Notifications & Sound**).
-- [ ] When ready to cut `v1.1.0`: bump version from `1.0.0` to `1.1.0` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`.
+- [x] Refresh `docs/assets/screenshots/*.webp` (and verify/refresh `docs/assets/cover-*.webp`) for `v1.1.0` so README and release visuals match the latest app UI (TopBar Global Search + monochrome Notification Center bell, banner-free layout, and **System → General → Notifications & Sound**). _(Repeat this visual asset refresh before cutting every future version release.)_
+- [x] Bump version from `1.0.0` to `1.1.0` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`.
 - [ ] Tag and push `v1.1.0` (`git tag v1.1.0 && git push origin v1.1.0`) to build and publish signed cross-platform GitHub Release bundles, `latest.json`, and `SHA256SUMS.txt`.
 - [ ] Live-test the in-app minisign-verified auto-updater upgrading an installed `v1.0.0` build to `v1.1.0`.
