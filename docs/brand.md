@@ -66,8 +66,8 @@ ZedDeck should feel:
 | Saved Profile CTA           | `Quick Connect`                                                                                            |
 | Manual Connect CTA          | `Sign in to Router`                                                                                        |
 | Remember Credentials Toggle | `Save credentials in Windows Credential Manager` (OS-aware on macOS / Linux)                               |
-| Status Pill (Connected)     | `Connected · 192.168.1.1`                                                                                  |
-| Status Pill (Offline/Error) | `Router unreachable`                                                                                       |
+| Status Pill (Connected)     | `192.168.1.1` · `Connected`                                                                                |
+| Status Pill (Syncing/Error) | `192.168.1.1` · `Syncing…` / `Sync issue`                                                                  |
 | Devices Empty Search        | `No connected devices match your filter.`                                                                  |
 | Wi-Fi Save Confirmation     | `Saving Wi-Fi changes will briefly disconnect wireless devices while the router applies the new settings.` |
 | Reboot Confirmation         | `Restart router now? Internet and Wi-Fi will be unavailable for about 1–2 minutes.`                        |

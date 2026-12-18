@@ -44,7 +44,7 @@ Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certi
   - Non-sensitive WebView `localStorage` keys:
     - `zeddeck.theme.v1` — `"dark" | "light"` UI theme preference (`src/hooks/use-theme.ts` & `index.html`).
     - `zeddeck.deviceLabels.v1` — custom local device nicknames keyed by MAC address (`src/lib/device-labels.ts`).
-    - `zeddeck.knownMacs.v1` — non-sensitive baseline of seen MAC addresses for Unknown-Device Alerts (`src/hooks/use-unknown-device-alerts.ts`).
+    - `zeddeck.knownMacs.v1` — non-sensitive baseline of seen MAC addresses for Unknown-Device Alerts (`src/lib/unknown-device-alerts.ts`).
     - `zeddeck.deviceEvents.v1` — bounded local device join/leave/IP-change activity log (capped at 100 events, `src/lib/device-events.ts`).
     - `zeddeck.pref.minimizeToTray.v1` & `zeddeck.pref.unknownDeviceAlerts.v1` — tray and new-device alert preference toggles (`src/stores/router-store.ts`).
     - `zeddeck.pref.pollingIntervalMs.v1` — auto-refresh polling cadence (`10_000 | 15_000 | 30_000 | 60_000`, default `15_000`, `src/stores/router-store.ts`).
@@ -53,7 +53,7 @@ Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certi
 - **Never store or expose secrets in the frontend:**
   - Never write the router password to `localStorage`, `sessionStorage`, `profiles.json`, backup JSON, or plaintext files.
   - When auto-connecting via saved credentials (`connect_saved_router` or `connect_saved_profile`), Rust reads the password from the OS keychain directly and **never returns the password back to the WebView**.
-- **Log & `Debug` Redaction:** Never print `Password`, `NewPassword`, `KeyPassphrase`, `login_token`, `_sessionTOKEN`, `_sessionTmpToken`, `encode`, or `Set-Cookie` / `SID` values in logs, `Debug` output (including redacted `Debug` on `AppState`, `ZteXmlDocument`, `AccountUserRaw`, `ConnectRouterPayload`, `SaveRouterProfilePayload`, `WifiNetwork`, `WifiUpdatePayload`, `AdminPasswordPayload`, and `DdnsUpdatePayload`), or serialized `RouterError` messages. `DdnsConfig` never returns a stored DDNS password back to the WebView (exposing only a boolean `hasPassword` indicator).
+- **Log & `Debug` Redaction:** Never print `Password`, `NewPassword`, `KeyPassphrase`, `login_token`, `_sessionTOKEN`, `_sessionTmpToken`, `encode`, or `Set-Cookie` / `SID` values in logs, `Debug` output (including custom redacted `Debug` on all 15 sensitive Rust structs: `AppState`, `ActiveSession`, `SessionInner`, `ZteF670lAdapter`, `LoginEntryResponse`, `ZteXmlDocument`, `AccountUserRaw`, `BandSteeringSlotRaw`, `DdnsConfigRaw`, `ConnectRouterPayload`, `SaveRouterProfilePayload`, `WifiNetwork`, `WifiUpdatePayload`, `AdminPasswordPayload`, and `DdnsUpdatePayload`), or serialized `RouterError` messages. `DdnsConfig` never returns a stored DDNS password back to the WebView (exposing only a boolean `hasPassword` indicator).
 
 ---
 
@@ -91,7 +91,7 @@ Changing router settings can temporarily disconnect or lock out the user's own d
 
 ---
 
-## 5. Desktop Utilities, Local Networking & Privacy-First Updates (Implemented in v1.0)
+## 5. Desktop Utilities, Local Networking & Privacy-First Updates (Implemented)
 
 1. **Privacy-First In-App Desktop Updates (`src-tauri/src/updater.rs` & `.github/workflows/release.yml`):**
    - **Explicit Consent Only (Zero Surprise Phoning Home):** Update checks (`check_for_app_update`) run strictly when **user-triggered ("Check for updates")** or behind the explicit **opt-in** preference `zeddeck.pref.autoCheckUpdates.v1` (**default `false`**). Rust never schedules or runs automatic update checks on boot.

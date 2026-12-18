@@ -1,6 +1,8 @@
 # ZEDDECK — v1.0 MVP Specification
 
-> Core user flow, desktop features, supported vs. deferred scope boundaries, and acceptance criteria for **ZedDeck v1.0** targeting the **PLDT ZTE F670L** router on **Windows, macOS, and Linux**.
+> Core user flow, desktop features, supported vs. deferred scope boundaries, and acceptance criteria for **ZedDeck v1.x** targeting the **PLDT ZTE F670L** router on **Windows, macOS, and Linux**.
+>
+> **Release Scope Note:** **`v1.0.0`** is the current published release tag (Group 1 + Port Forwarding + `/PLDTadminLogin`). All **8 Group 2 ZTE F670L capabilities** (Fiber / PON Optical Signal, DHCP Pool & Static Leases, Manual Wi-Fi RF Channel/Width/TX Power, Firewall/Anti-DoS/DMZ/UPnP/DDNS, URL Filtering, Router-Side Ping/Traceroute, and Router System Logs) are complete and verified on `main` and slated for **`v1.1.0`** (package version intentionally held at `1.0.0` until release).
 
 ---
 
@@ -40,23 +42,23 @@
 
 ## 2. Supported vs. Deferred Scope Boundaries
 
-### Supported in v1.0
+### Supported (`v1.0.0` Released + Group 2 Complete on `main`, Slated for `v1.1.0`)
 
-- **Overview & WAN/LAN/PON Telemetry:** Live device counts, router uptime/CPU/memory with rolling sparklines, WAN IPv4/IPv6/Gateway/DNS/uptime + WAN Outage Alerts, read-only **Fiber / PON Optical Signal Health** (`optical_info_lua.lua`, `adminpldt`, gracefully handled on `admin`), `LAN1`–`LAN4` link speed & RX/TX counters, and live local LAN/Wi-Fi RX/TX throughput sparklines
-- **Connected Devices & DHCP:** Wi-Fi/LAN monitoring, debounced search (`/` / `Ctrl+K`), band filter, CSV/JSON export, Copy IP/MAC, rich **Device Details** dialog with 1-click **Reserve IP**, **Wake-on-LAN** magic packets, local **Device Activity Log**, local nicknames, unified quick Block/Unblock, and **DHCP Pool/DNS & Static Leases** (`lanMgrIpv4`)
-- **Wi-Fi Management:** SSID, WPA2/WPA3 password with verified encryption, Enable/Hide SSID, per-SSID **Client Isolation & Max Clients (`1–64`)**, **100% Local Offline Wi-Fi QR Code** (+ PNG export), **2.4G/5G Radio Power**, **Manual Wi-Fi RF Channel (incl. Auto & 5 GHz Skip DFS), Channel Width & TX Power**, **Wi-Fi Radio Sleep Schedule**, **Band Steering + RSSI/Load-Balance Tuning**, **AP Isolation**, **WPS**, **Auto Channel Scan**, and **Nearby Wi-Fi Scanner**
-- **Access Control & Security:** Per-SSID **WLAN MAC Filtering** (`No Filter` / `Black List` / `White List` + rules), **Scheduled Parental Controls** (24/7 or custom schedules), **Port Forwarding** (`firewall_portforwarding_lua.lua`), **URL Filtering** (`filterCriteria` blacklist/whitelist + rules), and **Security & UPnP** (**Firewall Level & Anti-DoS**, **DMZ Host**, **UPnP IGD**, and **Dynamic DNS (DDNS)** with encrypted write-only password — superadmin `adminpldt`, handled gracefully on standard `admin`)
-- **Router Admin, Diagnostics, Logs & System:** Automatic `/PLDTadminLogin` login for superadmin **`adminpldt`**, **Multi-Router Saved Profiles**, **Admin Account Password Change** (`accountMgr` with OS keychain sync), **Local Host Diagnostics** (Gateway Latency, Ping, DNS, Traceroute) + **Router-Side Ping / Traceroute (`networkDiag`)**, **Router System Logs (`logMgr`)**, **Local JSON Backup Export/Import**, auto-relogin on timeout, clean logout on exit, and **Reboot Router** (superadmin accounts)
+- **Overview & WAN/LAN/PON Telemetry:** Live device counts, router uptime/CPU/memory with rolling sparklines, WAN IPv4/IPv6/Gateway/DNS/uptime + WAN Outage Alerts, `LAN1`–`LAN4` link speed & RX/TX counters, and live local LAN/Wi-Fi RX/TX throughput sparklines (`v1.0.0`); plus read-only **Fiber / PON Optical Signal Health** (`optical_info_lua.lua`, `adminpldt`, gracefully handled on `admin` — complete on `main` for `v1.1.0`)
+- **Connected Devices & DHCP:** Wi-Fi/LAN monitoring, debounced search (`/` / `Ctrl+K`), band filter, CSV/JSON export, Copy IP/MAC, rich **Device Details** dialog, **Wake-on-LAN** magic packets, local **Device Activity Log**, local nicknames, and unified quick Block/Unblock (`v1.0.0`); plus **DHCP Pool/DNS & Static Leases** (`lanMgrIpv4`) with 1-click **Reserve IP** (complete on `main` for `v1.1.0`)
+- **Wi-Fi Management:** SSID, WPA2/WPA3 password with verified encryption, Enable/Hide SSID, per-SSID **Client Isolation & Max Clients (`1–64`)**, **100% Local Offline Wi-Fi QR Code** (+ PNG export), **2.4G/5G Radio Power**, **Wi-Fi Radio Sleep Schedule**, **Band Steering + RSSI/Load-Balance Tuning**, **AP Isolation**, **WPS**, **Auto Channel Scan**, and **Nearby Wi-Fi Scanner** (`v1.0.0`); plus **Manual Wi-Fi RF Channel (incl. Auto & 5 GHz Skip DFS), Channel Width & TX Power** (complete on `main` for `v1.1.0`)
+- **Access Control & Security:** Per-SSID **WLAN MAC Filtering** (`No Filter` / `Black List` / `White List` + rules), **Scheduled Parental Controls** (24/7 or custom schedules), and **Port Forwarding** (`firewall_portforwarding_lua.lua`) (`v1.0.0`); plus **URL Filtering** (`filterCriteria` blacklist/whitelist + rules) and **Security & UPnP** (**Firewall Level & Anti-DoS**, **DMZ Host**, **UPnP IGD**, and **Dynamic DNS (DDNS)** with encrypted write-only password — superadmin `adminpldt`, handled gracefully on standard `admin`, complete on `main` for `v1.1.0`)
+- **Router Admin, Diagnostics, Logs & System:** Automatic `/PLDTadminLogin` login for superadmin **`adminpldt`**, **Multi-Router Saved Profiles**, **Admin Account Password Change** (`accountMgr` with OS keychain sync), **Local Host Diagnostics** (Gateway Latency, Ping, DNS, Traceroute), **Local JSON Backup Export/Import**, auto-relogin on timeout, clean logout on exit, and **Reboot Router** (superadmin accounts) (`v1.0.0`); plus **Router-Side Ping / Traceroute (`networkDiag`)** and **Router System Logs (`logMgr`)** (complete on `main` for `v1.1.0`)
 - **Desktop Utility & Craft:** **Dark & Light Mode** (persisted locally with zero-FOUC boot), **Cross-Platform System Tray** with live connected-device count, minimize-to-tray & **Launch at OS Login (`--minimized`)**, **Native OS Toast Notifications** (`tauri-plugin-notification`), **Configurable Auto-Refresh**, **Keyboard Shortcuts**, **Privacy-First User-Triggered / Opt-In Signed Updates** (`tauri-plugin-updater` + core `app.request_restart()`), and **Cross-Platform OS Keychain** (Windows, macOS, Linux)
 
 ### Deferred — Intentionally Excluded for Safety
 
-- **ISP WAN / PON / VLAN / Bridge / TR-069 / VoIP mutations, firmware flashing, factory reset & Telnet/SSH unlock exploits** — excluded to prevent accidental loss of fiber provisioning/voice service or hardware damage (read-only WAN status and read-only optical/PON signal telemetry are supported in v1.0).
+- **ISP WAN / PON / VLAN / Bridge / TR-069 / VoIP mutations, firmware flashing, factory reset & Telnet/SSH unlock exploits** — excluded to prevent accidental loss of fiber provisioning/voice service or hardware damage (read-only WAN status is in `v1.0.0`; read-only optical/PON signal telemetry is complete on `main` for `v1.1.0`).
 
-### Deferred — Planned for Post-v1.0 Releases ([docs/roadmap.md](roadmap.md))
+### Deferred — Planned for Post-v1.1 Releases ([docs/roadmap.md](roadmap.md))
 
-- **Multi-router adapters (v1.2):** `v1.0` ships `ZteF670lAdapter` covering all 8 implementable Group 2 ZTE F670L capabilities (live `wan_internetstatus_lua.lua` captures confirmed PLDT F670L firmware does not expose native WAN interface RX/TX byte counters), while `RouterAdapter` isolates all protocol logic so v1.2 ZTE / Huawei / FiberHome adapters plug in without frontend changes
-- **OS Code Signing & Notarization (v2.0):** Windows Authenticode and macOS Apple Developer signing/notarization on top of v1.0's minisign-verified updater pipeline
+- **Multi-router adapters (v1.2):** `v1.x` ships `ZteF670lAdapter` (with all 8 implementable Group 2 ZTE F670L capabilities complete on `main` for `v1.1.0`; live `wan_internetstatus_lua.lua` captures confirmed PLDT F670L firmware does not expose native WAN interface RX/TX byte counters), while `RouterAdapter` isolates all protocol logic so v1.2 ZTE / Huawei / FiberHome adapters plug in without frontend changes
+- **OS Code Signing & Notarization (v2.0):** Windows Authenticode and macOS Apple Developer signing/notarization on top of v1.x's minisign-verified updater pipeline
 
 ---
 
