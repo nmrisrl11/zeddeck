@@ -1,11 +1,12 @@
 import { useId } from "react";
-import { PlayIcon, RotateCcwIcon } from "lucide-react";
+import { PlayIcon, RotateCcwIcon, SearchIcon } from "lucide-react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { navigateDemoTo, type ViewSubTabLabel } from "@/dev/actions/navigation";
+import { openDemoGlobalSearch } from "@/dev/actions/notification-actions";
 import {
 	applyConnectPreset,
 	ensureDemoConnected,
@@ -15,7 +16,6 @@ import {
 	useDevAutoNavigate,
 } from "@/dev/actions/session-actions";
 import {
-	setDevForceNextMutationError,
 	setDevMockLatency,
 	setDevPassthroughNativeNotification,
 	setDevPrivilegeMode,
@@ -45,10 +45,15 @@ const QUICK_SUBTABS: readonly {
 	readonly subTab: ViewSubTabLabel;
 }[] = [
 	{ label: "Devices → DHCP", view: "devices", subTab: "DHCP" },
-	{ label: "Port Forwarding", view: "parental", subTab: "Port Forwarding" },
-	{ label: "URL Filter", view: "parental", subTab: "URL Filter" },
-	{ label: "Security", view: "parental", subTab: "Security" },
+	{ label: "Wi-Fi → Radio", view: "wifi", subTab: "Radio & Advanced" },
+	{ label: "Wi-Fi → Scan", view: "wifi", subTab: "Nearby Scan" },
+	{ label: "Access → Schedules", view: "parental", subTab: "Schedules" },
+	{ label: "Access → Port Fwd", view: "parental", subTab: "Port Forwarding" },
+	{ label: "Access → URL Filter", view: "parental", subTab: "URL Filter" },
+	{ label: "Access → Security", view: "parental", subTab: "Security" },
+	{ label: "System → Diagnostics", view: "system", subTab: "Diagnostics" },
 	{ label: "System → Logs", view: "system", subTab: "Logs" },
+	{ label: "System → Updates", view: "system", subTab: "Updates & Backup" },
 ];
 
 const LATENCIES: readonly MockLatencyMs[] = [0, 400, 1500];
@@ -72,7 +77,6 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 	const isConnected = useRouterStore((state) => state.connection.status === "connected");
 	const setActiveView = useRouterStore((state) => state.setActiveView);
 	const autoNavId = useId();
-	const forceErrId = useId();
 	const passthroughId = useId();
 
 	function handleExit(): void {
@@ -128,7 +132,7 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 					</Button>
 				</div>
 				<div className="flex items-center justify-between gap-2 pt-1">
-					<label htmlFor={autoNavId} className="text-xs text-muted-foreground">
+					<label htmlFor={autoNavId} className="min-w-0 text-xs text-muted-foreground">
 						Auto-focus affected view
 					</label>
 					<Switch
@@ -191,7 +195,7 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 				</div>
 			</SimSection>
 
-			<SimSection title="Quick View & Theme">
+			<SimSection title="Quick Navigation & Tools">
 				<div className="flex flex-wrap gap-1.5">
 					{VIEWS.map((view) => (
 						<Button
@@ -226,16 +230,19 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 						</Button>
 					))}
 				</div>
-				<div className="flex items-center justify-between gap-2 pt-1">
-					<span className="text-xs text-muted-foreground">Console Theme</span>
+				<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+					<Button type="button" size="xs" variant="outline" onClick={() => openDemoGlobalSearch()}>
+						<SearchIcon className="size-3" aria-hidden="true" />
+						<span>Open Global Search</span>
+					</Button>
 					<ThemeToggle variant="segmented" size="sm" />
 				</div>
 			</SimSection>
 
 			<SimSection title="Mock IPC Controls">
-				<div className="flex items-center justify-between gap-2">
+				<div className="flex flex-wrap items-center justify-between gap-2">
 					<span className="text-xs text-muted-foreground">IPC Latency</span>
-					<div className="flex items-center gap-1">
+					<div className="flex flex-wrap items-center gap-1">
 						{LATENCIES.map((ms) => (
 							<Button
 								key={ms}
@@ -251,9 +258,9 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 					</div>
 				</div>
 
-				<div className="flex items-center justify-between gap-2 pt-1">
+				<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
 					<span className="text-xs text-muted-foreground">Account Privilege</span>
-					<div className="flex items-center gap-1">
+					<div className="flex flex-wrap items-center gap-1">
 						{PRIVILEGE_MODES.map((item) => (
 							<Button
 								key={item.id}
@@ -269,25 +276,13 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 					</div>
 				</div>
 
-				<div className="flex items-center justify-between gap-2 pt-1">
-					<label htmlFor={forceErrId} className="text-xs text-foreground">
-						Force Next Mutation Error
-					</label>
-					<Switch
-						id={forceErrId}
-						size="sm"
-						checked={mock.forceNextMutationError}
-						onCheckedChange={setDevForceNextMutationError}
-					/>
-				</div>
-
 				{mock.hasRealTauri ? (
 					<div className="flex items-center justify-between gap-2 pt-1">
-						<div className="flex items-center gap-1.5">
-							<label htmlFor={passthroughId} className="text-xs text-foreground">
+						<div className="flex min-w-0 items-center gap-1.5">
+							<label htmlFor={passthroughId} className="truncate text-xs text-foreground">
 								Real OS Toast Passthrough
 							</label>
-							<Badge variant="outline" className="font-mono text-[10px]">
+							<Badge variant="outline" className="shrink-0 font-mono text-[10px]">
 								Tauri
 							</Badge>
 						</div>

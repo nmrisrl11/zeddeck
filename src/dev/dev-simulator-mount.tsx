@@ -37,7 +37,7 @@ class DevSimulatorErrorBoundary extends Component<{ children: ReactNode }, DevEr
 				<button
 					type="button"
 					onClick={() => this.setState({ hasError: false })}
-					className="fixed top-3 right-46 z-50 inline-flex h-8 items-center gap-1.5 rounded-full border border-destructive/40 bg-card/95 px-2.5 font-mono text-[11px] font-medium text-destructive-text shadow-xs"
+					className="fixed right-4 bottom-12 z-50 inline-flex h-8 items-center gap-1.5 rounded-full border border-destructive/40 bg-card px-2.5 font-mono text-[11px] font-medium text-destructive-text shadow-xs"
 				>
 					<RotateCcwIcon className="size-3 shrink-0" aria-hidden="true" />
 					<span>DEV RESET</span>
@@ -126,12 +126,12 @@ function DevSimulatorController() {
 							: "Toggle Dev Simulator (Ctrl+Shift+D)"
 					}
 					className={cn(
-						"fixed top-3 right-46 z-50 inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 font-mono text-[11px] font-medium shadow-xs backdrop-blur-xs transition-[color,background-color,border-color,transform] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.97] motion-reduce:active:scale-100",
+						"fixed right-4 bottom-12 z-50 inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 font-mono text-[11px] font-medium shadow-xs transition-[color,background-color,border-color,transform] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.97] motion-reduce:active:scale-100",
 						isDemoActive
 							? "border-status-warning/40 bg-status-warning/15 text-foreground hover:border-status-warning/60 hover:bg-status-warning/20"
 							: open
 								? "border-foreground/25 bg-accent text-foreground"
-								: "border-border bg-card/95 text-muted-foreground hover:border-foreground/25 hover:bg-accent hover:text-foreground",
+								: "border-border bg-card text-muted-foreground hover:border-foreground/25 hover:bg-accent hover:text-foreground",
 					)}
 				>
 					<span

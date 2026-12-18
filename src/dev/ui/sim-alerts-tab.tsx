@@ -1,37 +1,20 @@
 import { useId, useState } from "react";
 import { BellRingIcon } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { applyWorstCaseStressPreset } from "@/dev/actions/group2-actions";
-import {
-	applyNotificationStatusPreset,
-	applyRefreshErrorBanner,
-	applyUnknownDeviceBanner,
-	applyWanBanner,
-	injectSyntheticDeviceEvent,
-} from "@/dev/actions/session-actions";
 import {
 	invokeRealNativeNotification,
 	setDevForceNextMutationError,
 	useDevIpcMock,
 } from "@/dev/ipc/mock";
-import type { NotificationPresetId } from "@/dev/scenarios/session";
+import { SimNotificationControls } from "@/dev/ui/sim-notification-controls";
 import { SimSection } from "@/dev/ui/sim-section";
 import { sendDesktopNotification } from "@/hooks/use-unknown-device-alerts";
-import { useRouterStore } from "@/stores/router-store";
-
-const PERMISSION_PRESETS: readonly { id: NotificationPresetId; label: string }[] = [
-	{ id: "granted", label: "granted" },
-	{ id: "denied", label: "denied" },
-	{ id: "prompt", label: "prompt" },
-	{ id: "unsupported", label: "unsupported" },
-];
 
 export function SimAlertsTab() {
 	const mock = useDevIpcMock();
-	const notificationStatus = useRouterStore((state) => state.notificationStatus);
 	const [toastFeedback, setToastFeedback] = useState<string | null>(null);
 	const faultId = useId();
 
@@ -63,105 +46,11 @@ export function SimAlertsTab() {
 		}
 	}
 
-	const activePermission =
-		notificationStatus === null
-			? "unset"
-			: !notificationStatus.supported
-				? "unsupported"
-				: notificationStatus.permission;
-
 	return (
 		<div className="space-y-3">
-			<SimSection title="Unknown-Device Banner">
-				<div className="flex flex-wrap gap-1.5">
-					<Button
-						type="button"
-						size="xs"
-						variant="outline"
-						onClick={() => applyUnknownDeviceBanner(1)}
-					>
-						1 Unknown Device
-					</Button>
-					<Button
-						type="button"
-						size="xs"
-						variant="outline"
-						onClick={() => applyUnknownDeviceBanner(3)}
-					>
-						3 Unknown Devices
-					</Button>
-					<Button
-						type="button"
-						size="xs"
-						variant="secondary"
-						onClick={() => applyUnknownDeviceBanner(0)}
-					>
-						Clear
-					</Button>
-				</div>
-			</SimSection>
+			<SimNotificationControls />
 
-			<SimSection title="WAN Status Banner">
-				<div className="flex flex-wrap gap-1.5">
-					<Button
-						type="button"
-						size="xs"
-						variant="outline"
-						onClick={() => applyWanBanner("offline")}
-					>
-						WAN Offline
-					</Button>
-					<Button
-						type="button"
-						size="xs"
-						variant="outline"
-						onClick={() => applyWanBanner("restored")}
-					>
-						WAN Restored
-					</Button>
-					<Button
-						type="button"
-						size="xs"
-						variant="secondary"
-						onClick={() => applyWanBanner("clear")}
-					>
-						Dismiss
-					</Button>
-				</div>
-			</SimSection>
-
-			<SimSection title="Sync / Refresh Error Banner">
-				<div className="flex flex-wrap gap-1.5">
-					<Button
-						type="button"
-						size="xs"
-						variant="outline"
-						onClick={() => applyRefreshErrorBanner("sessionExpired")}
-						className="font-mono text-[11px]"
-					>
-						SessionTimeout
-					</Button>
-					<Button
-						type="button"
-						size="xs"
-						variant="outline"
-						onClick={() => applyRefreshErrorBanner("unreachable")}
-						className="font-mono text-[11px]"
-					>
-						RouterUnreachable
-					</Button>
-					<Button
-						type="button"
-						size="xs"
-						variant="secondary"
-						onClick={() => applyRefreshErrorBanner("clear")}
-					>
-						Clear
-					</Button>
-				</div>
-			</SimSection>
-
-			<SimSection title="Worst-Case Stress & Fault Injection">
+			<SimSection title="Stress & Fault Injection">
 				<div className="space-y-2">
 					<Button
 						type="button"
@@ -172,7 +61,7 @@ export function SimAlertsTab() {
 						Worst-Case / Break-UI (All Views)
 					</Button>
 					<div className="flex items-center justify-between gap-2">
-						<label htmlFor={faultId} className="text-xs text-foreground">
+						<label htmlFor={faultId} className="min-w-0 text-xs text-foreground">
 							Force Next Mutation Error
 						</label>
 						<Switch
@@ -201,55 +90,6 @@ export function SimAlertsTab() {
 							Fire Real Rust Toast
 						</Button>
 					) : null}
-				</div>
-			</SimSection>
-
-			<SimSection title="Notification Permission" hint={activePermission}>
-				<div className="flex flex-wrap gap-1.5">
-					{PERMISSION_PRESETS.map((preset) => (
-						<Button
-							key={preset.id}
-							type="button"
-							size="xs"
-							variant={activePermission === preset.id ? "default" : "outline"}
-							onClick={() => applyNotificationStatusPreset(preset.id)}
-							className="font-mono text-[11px]"
-						>
-							{preset.label}
-						</Button>
-					))}
-				</div>
-			</SimSection>
-
-			<SimSection title="Inject Device Activity Event">
-				<div className="flex flex-wrap items-center gap-1.5">
-					<Button
-						type="button"
-						size="xs"
-						variant="outline"
-						onClick={() => injectSyntheticDeviceEvent("joined")}
-					>
-						+ joined
-					</Button>
-					<Button
-						type="button"
-						size="xs"
-						variant="outline"
-						onClick={() => injectSyntheticDeviceEvent("left")}
-					>
-						+ left
-					</Button>
-					<Button
-						type="button"
-						size="xs"
-						variant="outline"
-						onClick={() => injectSyntheticDeviceEvent("ip_changed")}
-					>
-						+ ip_changed
-					</Button>
-					<Badge variant="outline" className="ml-auto font-mono text-[10px]">
-						Devices log
-					</Badge>
 				</div>
 			</SimSection>
 		</div>

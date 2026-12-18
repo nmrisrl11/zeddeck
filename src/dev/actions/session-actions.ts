@@ -7,7 +7,6 @@ import { registerDemoDisconnectHook } from "@/dev/ipc/handlers";
 import { getDevIpcMockSnapshot, installDevIpcMock, uninstallDevIpcMock } from "@/dev/ipc/mock";
 import { resetDevWave2State } from "@/dev/ipc/wave2-handlers";
 import { createDiagnosticPreset, type DiagnosticPresetId } from "@/dev/scenarios/diagnostics";
-import { createSyntheticDeviceEvent, UNKNOWN_SAMPLE_DEVICES } from "@/dev/scenarios/events";
 import {
 	buildDemoSessionSlice,
 	CONNECT_ERROR_PRESETS,
@@ -20,13 +19,12 @@ import {
 	type NotificationPresetId,
 	type UpdaterPresetId,
 } from "@/dev/scenarios/session";
-import { appendDeviceEvents, type DeviceEventType, writeDeviceEvents } from "@/lib/device-events";
+import { writeDeviceEvents } from "@/lib/device-events";
 import { clearDemoStorage, setStorageScope } from "@/lib/storage-scope";
 import { useRouterStore } from "@/stores/router-store";
 
 export { focusAffectedView, setDevAutoNavigate, useDevAutoNavigate };
 
-let eventSeq = 1;
 let savedAutoRefreshBeforeSim: boolean | null = null;
 
 /**
@@ -165,8 +163,6 @@ export function exitDemoSession(): void {
 		nearbyScanError: null,
 		isRefreshing: false,
 		refreshError: null,
-		wanAlert: null,
-		recentUnknownDevices: [],
 		diagnosticResult: null,
 		isRunningDiagnostic: false,
 		diagnosticError: null,
@@ -224,44 +220,6 @@ export function applyConnectPreset(
 	});
 }
 
-export function applyUnknownDeviceBanner(count: 0 | 1 | 3): void {
-	if (!ensureDemoConnected()) return;
-	useRouterStore.setState({
-		recentUnknownDevices:
-			count === 0 ? [] : UNKNOWN_SAMPLE_DEVICES.slice(0, count).map((d) => ({ ...d })),
-	});
-}
-
-export function applyWanBanner(status: "offline" | "restored" | "clear"): void {
-	if (!ensureDemoConnected()) return;
-	useRouterStore.setState({
-		wanAlert:
-			status === "clear"
-				? null
-				: { status, wanName: "1_INTERNET_R_VID_1030", timestamp: Date.now() },
-	});
-}
-
-export function applyRefreshErrorBanner(kind: "sessionExpired" | "unreachable" | "clear"): void {
-	if (!ensureDemoConnected()) return;
-	if (kind === "clear") {
-		useRouterStore.setState({ refreshError: null });
-		return;
-	}
-	useRouterStore.setState({
-		refreshError:
-			kind === "sessionExpired"
-				? {
-						code: "sessionExpired",
-						message: "Simulated session timeout while dashboard stays mounted.",
-					}
-				: {
-						code: "unreachable",
-						message: "Simulated gateway unreachable during background poll.",
-					},
-	});
-}
-
 export function applyNotificationStatusPreset(preset: NotificationPresetId): void {
 	if (!ensureDemoConnected()) return;
 	const current = useRouterStore.getState();
@@ -271,18 +229,14 @@ export function applyNotificationStatusPreset(preset: NotificationPresetId): voi
 		!current.wanAlertsEnabled;
 	useRouterStore.setState({
 		notificationStatus: { ...NOTIFICATION_STATUS_PRESETS[preset] },
-		...(ensureAlertVisible ? { unknownDeviceAlerts: true } : {}),
+		...(ensureAlertVisible
+			? {
+					unknownDeviceAlerts: true,
+					notificationPrefs: { ...current.notificationPrefs, notifyUnknownDevice: true },
+				}
+			: {}),
 	});
 	focusAffectedView("system", "General");
-}
-
-export function injectSyntheticDeviceEvent(type: DeviceEventType): void {
-	if (!ensureDemoConnected()) return;
-	const evt = createSyntheticDeviceEvent(type, Date.now(), eventSeq++);
-	const merged = appendDeviceEvents(useRouterStore.getState().deviceEvents, [evt]);
-	writeDeviceEvents(merged);
-	useRouterStore.setState({ deviceEvents: merged });
-	focusAffectedView("devices");
 }
 
 export function applyUpdaterPreset(preset: UpdaterPresetId): void {

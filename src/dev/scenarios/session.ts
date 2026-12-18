@@ -239,8 +239,6 @@ export function buildDemoSessionSlice(now: number = Date.now()): Partial<RouterS
 		savedProfilesLoaded: true,
 		isRefreshing: false,
 		refreshError: null,
-		wanAlert: null,
-		recentUnknownDevices: [],
 		notificationStatus: { ...NOTIFICATION_STATUS_PRESETS.granted },
 		appUpdateStatus: { ...UPDATER_STATUS_PRESETS.upToDate },
 		isCheckingUpdates: false,

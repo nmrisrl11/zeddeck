@@ -28,6 +28,9 @@ describe("DevSimulatorMount live vs. demo visibility", () => {
 
 		const devPill = screen.getByRole("button", { name: /Open Dev Simulator \(Ctrl\+Shift\+D\)/i });
 		expect(devPill).toHaveTextContent("DEV");
+		expect(devPill.className).toContain("bottom-12");
+		expect(devPill.className).toContain("right-4");
+		expect(devPill.className).not.toContain("top-3");
 
 		// Open drawer via Ctrl+Shift+D
 		fireEvent.keyDown(window, { key: "d", ctrlKey: true, shiftKey: true });

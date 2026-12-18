@@ -62,7 +62,7 @@ export function DevSimulatorDrawer({
 	return (
 		<aside
 			aria-label="ZedDeck Dev Simulator"
-			className="fixed top-14 right-3 z-50 flex h-[min(640px,calc(100dvh-6.25rem))] w-105 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
+			className="fixed right-4 bottom-22 z-50 flex h-[min(600px,calc(100dvh-9.5rem))] w-105 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
 		>
 			<header className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3.5 py-2.5">
 				<div className="flex min-w-0 items-center gap-2">
@@ -107,9 +107,9 @@ export function DevSimulatorDrawer({
 					role="status"
 					className="flex shrink-0 items-center justify-between gap-2 border-b border-status-warning/25 bg-status-warning/10 px-3.5 py-2"
 				>
-					<div className="min-w-0">
-						<p className="text-xs font-semibold text-foreground">Demo Session — Sandbox</p>
-						<p className="text-[11px] text-muted-foreground">
+					<div className="min-w-0 flex-1">
+						<p className="truncate text-xs font-semibold text-foreground">Demo Session — Sandbox</p>
+						<p className="truncate text-[11px] text-muted-foreground">
 							Mock IPC active · isolated from live local data
 						</p>
 					</div>
@@ -149,7 +149,7 @@ export function DevSimulatorDrawer({
 				</div>
 
 				<ScrollArea className="min-h-0 flex-1 overflow-hidden">
-					<div className="p-3.5">
+					<div className="min-w-0 py-3.5 pr-4 pl-3.5">
 						<TabsContent value="session" className="mt-0">
 							<SimSessionTab onStopTicker={onStopTicker} />
 						</TabsContent>
@@ -171,9 +171,9 @@ export function DevSimulatorDrawer({
 				</ScrollArea>
 			</Tabs>
 
-			<footer className="flex shrink-0 items-center justify-between border-t border-border bg-card/70 px-3.5 py-1.5 font-mono text-[10px] text-muted-foreground">
-				<span>DEV-ONLY · stripped from dist/</span>
-				<span>Ctrl+Shift+D</span>
+			<footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card/70 px-3.5 py-1.5 font-mono text-[10px] text-muted-foreground">
+				<span className="min-w-0 truncate">DEV-ONLY · stripped from dist/</span>
+				<span className="shrink-0">Ctrl+Shift+D</span>
 			</footer>
 		</aside>
 	);

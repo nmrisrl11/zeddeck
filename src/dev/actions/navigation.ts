@@ -1,6 +1,14 @@
 import { useSyncExternalStore } from "react";
 
-import { type NavView, useRouterStore } from "@/stores/router-store";
+import {
+	type DevicesSubTab,
+	type NavigationTarget,
+	type NavView,
+	type ParentalSubTab,
+	type SystemSubTab,
+	useRouterStore,
+	type WifiSubTab,
+} from "@/stores/router-store";
 
 export type DevicesSubTabLabel = "Connected Devices" | "DHCP";
 export type WifiSubTabLabel = "Networks" | "Radio & Advanced" | "Nearby Scan";
@@ -16,6 +24,32 @@ export type ViewSubTabLabel =
 	| WifiSubTabLabel
 	| SystemSubTabLabel
 	| ParentalSubTabLabel;
+
+const DEVICES_TAB_MAP: Readonly<Record<DevicesSubTabLabel, DevicesSubTab>> = {
+	"Connected Devices": "connected",
+	DHCP: "dhcp",
+};
+
+const WIFI_TAB_MAP: Readonly<Record<WifiSubTabLabel, WifiSubTab>> = {
+	Networks: "networks",
+	"Radio & Advanced": "advanced",
+	"Nearby Scan": "scanner",
+};
+
+const PARENTAL_TAB_MAP: Readonly<Record<ParentalSubTabLabel, ParentalSubTab>> = {
+	"MAC Filter": "wlan-mac",
+	Schedules: "scheduled",
+	"Port Forwarding": "port-forwarding",
+	"URL Filter": "url-filter",
+	Security: "security-upnp",
+};
+
+const SYSTEM_TAB_MAP: Readonly<Record<SystemSubTabLabel, SystemSubTab>> = {
+	General: "general",
+	Diagnostics: "diagnostics",
+	Logs: "logs",
+	"Updates & Backup": "updates-backup",
+};
 
 let autoNavigateEnabled = true;
 const prefListeners = new Set<() => void>();
@@ -47,39 +81,41 @@ export function useDevAutoNavigate(): boolean {
 	return useSyncExternalStore(subscribePrefs, getAutoNavigateSnapshot, getAutoNavigateSnapshot);
 }
 
-function activateSubTab(tabLabel: ViewSubTabLabel): void {
-	if (typeof document === "undefined" || typeof window === "undefined") return;
-	const needle = tabLabel.toLowerCase();
-	const tryActivate = () => {
-		const main = document.querySelector("main");
-		if (!main) return;
-		const tabs = main.querySelectorAll<HTMLElement>('[role="tab"]');
-		for (const tab of tabs) {
-			const text = tab.textContent?.trim().toLowerCase() ?? "";
-			if (text.startsWith(needle) || text.includes(needle)) {
-				if (tab.getAttribute("data-state") !== "active") {
-					tab.dispatchEvent(
-						new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }),
-					);
-					tab.click();
-				}
-				return;
-			}
+function resolveNavigationTarget(view: NavView, subTab?: ViewSubTabLabel): NavigationTarget {
+	switch (view) {
+		case "overview":
+			return { view: "overview" };
+		case "devices": {
+			const tab =
+				subTab && subTab in DEVICES_TAB_MAP
+					? DEVICES_TAB_MAP[subTab as DevicesSubTabLabel]
+					: undefined;
+			return tab ? { view: "devices", tab } : { view: "devices" };
 		}
-	};
-	window.requestAnimationFrame(() => {
-		tryActivate();
-		window.requestAnimationFrame(tryActivate);
-	});
+		case "wifi": {
+			const tab =
+				subTab && subTab in WIFI_TAB_MAP ? WIFI_TAB_MAP[subTab as WifiSubTabLabel] : undefined;
+			return tab ? { view: "wifi", tab } : { view: "wifi" };
+		}
+		case "parental": {
+			const tab =
+				subTab && subTab in PARENTAL_TAB_MAP
+					? PARENTAL_TAB_MAP[subTab as ParentalSubTabLabel]
+					: undefined;
+			return tab ? { view: "parental", tab } : { view: "parental" };
+		}
+		case "system": {
+			const tab =
+				subTab && subTab in SYSTEM_TAB_MAP
+					? SYSTEM_TAB_MAP[subTab as SystemSubTabLabel]
+					: undefined;
+			return tab ? { view: "system", tab } : { view: "system" };
+		}
+	}
 }
 
 export function navigateDemoTo(view: NavView, subTab?: ViewSubTabLabel): void {
-	if (useRouterStore.getState().activeView !== view) {
-		useRouterStore.setState({ activeView: view });
-	}
-	if (subTab) {
-		activateSubTab(subTab);
-	}
+	useRouterStore.getState().navigateToTarget(resolveNavigationTarget(view, subTab));
 }
 
 export function focusAffectedView(view: NavView, subTab?: ViewSubTabLabel): void {

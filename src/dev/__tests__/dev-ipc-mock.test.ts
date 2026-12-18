@@ -11,6 +11,7 @@ import {
 	applyWifiRfSimAction,
 	applyWorstCaseStressPreset,
 } from "@/dev/actions/group2-actions";
+import { triggerSyntheticNotification } from "@/dev/actions/notification-actions";
 import {
 	applyConnectPreset,
 	applyDiagnosticPreset,
@@ -18,7 +19,6 @@ import {
 	applyUpdaterPreset,
 	enterDemoSession,
 	exitDemoSession,
-	injectSyntheticDeviceEvent,
 	setDevAutoNavigate,
 } from "@/dev/actions/session-actions";
 import {
@@ -811,7 +811,7 @@ describe("dev IPC mock shim, sim actions & live/demo isolation", () => {
 			true,
 		);
 
-		injectSyntheticDeviceEvent("joined");
+		triggerSyntheticNotification("device_joined");
 		applyDevicePreset("worstCase");
 		setDeviceLabel("02:00:00:00:DD:99", "Demo Only Label");
 		writeKnownMacs(["02:00:00:00:DD:99"]);

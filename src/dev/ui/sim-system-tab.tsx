@@ -5,11 +5,12 @@ import { Switch } from "@/components/ui/switch";
 import { applyRouterDiagSimAction, applyRouterLogsSimAction } from "@/dev/actions/group2-actions";
 import {
 	applyDiagnosticPreset,
+	applyNotificationStatusPreset,
 	applyUpdaterPreset,
 	ensureDemoConnected,
 } from "@/dev/actions/session-actions";
 import type { DiagnosticPresetId } from "@/dev/scenarios/diagnostics";
-import type { UpdaterPresetId } from "@/dev/scenarios/session";
+import type { NotificationPresetId, UpdaterPresetId } from "@/dev/scenarios/session";
 import { SimSection } from "@/dev/ui/sim-section";
 import { ALLOWED_POLLING_INTERVALS_MS } from "@/lib/device-events";
 import { useRouterStore } from "@/stores/router-store";
@@ -33,15 +34,29 @@ const DIAGNOSTIC_ITEMS: readonly { id: DiagnosticPresetId; label: string }[] = [
 	{ id: "clear", label: "Clear" },
 ];
 
+const PERMISSION_PRESETS: readonly { id: NotificationPresetId; label: string }[] = [
+	{ id: "granted", label: "granted" },
+	{ id: "denied", label: "denied" },
+	{ id: "prompt", label: "prompt" },
+	{ id: "unsupported", label: "unsupported" },
+];
+
 export function SimSystemTab() {
 	const autostartEnabled = useRouterStore((state) => state.autostartEnabled);
-	const wanAlertsEnabled = useRouterStore((state) => state.wanAlertsEnabled);
-	const unknownDeviceAlerts = useRouterStore((state) => state.unknownDeviceAlerts);
+	const notificationPrefs = useRouterStore((state) => state.notificationPrefs);
+	const notificationStatus = useRouterStore((state) => state.notificationStatus);
 	const autoCheckUpdates = useRouterStore((state) => state.autoCheckUpdates);
 	const pollingIntervalMs = useRouterStore((state) => state.pollingIntervalMs);
 	const routerDiagUnsupported = useRouterStore((state) => state.routerDiagnosticUnsupported);
 	const routerLogsStatus = useRouterStore((state) => state.routerLogsStatus);
 	const baseId = useId();
+
+	const activePermission =
+		notificationStatus === null
+			? "unset"
+			: !notificationStatus.supported
+				? "unsupported"
+				: notificationStatus.permission;
 
 	function handleCyclePolling(): void {
 		if (!ensureDemoConnected()) return;
@@ -145,6 +160,23 @@ export function SimSystemTab() {
 				</div>
 			</SimSection>
 
+			<SimSection title="OS Notification Permission" hint={activePermission}>
+				<div className="flex flex-wrap gap-1.5">
+					{PERMISSION_PRESETS.map((preset) => (
+						<Button
+							key={preset.id}
+							type="button"
+							size="xs"
+							variant={activePermission === preset.id ? "default" : "outline"}
+							onClick={() => applyNotificationStatusPreset(preset.id)}
+							className="font-mono text-[11px]"
+						>
+							{preset.label}
+						</Button>
+					))}
+				</div>
+			</SimSection>
+
 			<SimSection title="Preferences Quick Overrides">
 				<div className="space-y-2">
 					<div className="flex items-center justify-between gap-2">
@@ -163,13 +195,28 @@ export function SimSystemTab() {
 					</div>
 
 					<div className="flex items-center justify-between gap-2">
+						<label htmlFor={`${baseId}-sound`} className="font-mono text-xs text-foreground">
+							soundEnabled
+						</label>
+						<Switch
+							id={`${baseId}-sound`}
+							size="sm"
+							checked={notificationPrefs.soundEnabled}
+							onCheckedChange={(checked) => {
+								if (!ensureDemoConnected()) return;
+								useRouterStore.getState().updateNotificationPrefs({ soundEnabled: checked });
+							}}
+						/>
+					</div>
+
+					<div className="flex items-center justify-between gap-2">
 						<label htmlFor={`${baseId}-wan`} className="font-mono text-xs text-foreground">
-							wanAlertsEnabled
+							notifyWan
 						</label>
 						<Switch
 							id={`${baseId}-wan`}
 							size="sm"
-							checked={wanAlertsEnabled}
+							checked={notificationPrefs.notifyWan}
 							onCheckedChange={(checked) => {
 								if (!ensureDemoConnected()) return;
 								void useRouterStore.getState().setWanAlertsEnabled(checked);
@@ -179,15 +226,32 @@ export function SimSystemTab() {
 
 					<div className="flex items-center justify-between gap-2">
 						<label htmlFor={`${baseId}-unknown`} className="font-mono text-xs text-foreground">
-							unknownDeviceAlerts
+							notifyUnknownDevice
 						</label>
 						<Switch
 							id={`${baseId}-unknown`}
 							size="sm"
-							checked={unknownDeviceAlerts}
+							checked={notificationPrefs.notifyUnknownDevice}
 							onCheckedChange={(checked) => {
 								if (!ensureDemoConnected()) return;
 								void useRouterStore.getState().setUnknownDeviceAlerts(checked);
+							}}
+						/>
+					</div>
+
+					<div className="flex items-center justify-between gap-2">
+						<label htmlFor={`${baseId}-activity`} className="font-mono text-xs text-foreground">
+							notifyDeviceActivity
+						</label>
+						<Switch
+							id={`${baseId}-activity`}
+							size="sm"
+							checked={notificationPrefs.notifyDeviceActivity}
+							onCheckedChange={(checked) => {
+								if (!ensureDemoConnected()) return;
+								useRouterStore
+									.getState()
+									.updateNotificationPrefs({ notifyDeviceActivity: checked });
 							}}
 						/>
 					</div>
@@ -207,9 +271,9 @@ export function SimSystemTab() {
 						/>
 					</div>
 
-					<div className="flex items-center justify-between gap-2 pt-1">
+					<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
 						<span className="font-mono text-xs text-muted-foreground">pollingIntervalMs</span>
-						<div className="flex items-center gap-1">
+						<div className="flex flex-wrap items-center gap-1">
 							{ALLOWED_POLLING_INTERVALS_MS.map((ms) => (
 								<Button
 									key={ms}
