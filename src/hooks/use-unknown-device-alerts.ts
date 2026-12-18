@@ -6,7 +6,6 @@ import {
 	clearKnownMacs,
 	KNOWN_MACS_STORAGE_KEY,
 	readKnownMacs,
-	requestNotificationPermission,
 	sendDesktopNotification,
 	writeKnownMacs,
 } from "@/lib/unknown-device-alerts";
@@ -17,7 +16,6 @@ export {
 	clearKnownMacs,
 	KNOWN_MACS_STORAGE_KEY,
 	readKnownMacs,
-	requestNotificationPermission,
 	sendDesktopNotification,
 	writeKnownMacs,
 };

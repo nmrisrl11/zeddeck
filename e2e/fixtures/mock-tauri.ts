@@ -1065,9 +1065,6 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 					return undefined;
 				}
 
-				case "get_parental_controls":
-					return clone(state.parentalControls);
-
 				case "save_parental_control": {
 					const payload = args.payload as ParentalControlPayload;
 					if (payload.id === null) {

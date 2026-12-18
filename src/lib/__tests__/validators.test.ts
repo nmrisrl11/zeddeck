@@ -7,7 +7,6 @@ import {
 	getAdminPasswordChecks,
 	getUtf8ByteLength,
 	hasNonPrintableAscii,
-	MAX_DEVICE_NICKNAME_LENGTH,
 	MAX_USERNAME_LENGTH,
 	normalizeGatewayUrlInput,
 	stripControlChars,
@@ -15,9 +14,7 @@ import {
 	validateAdminPasswordChange,
 	validateBandSteeringConfig,
 	validateDdnsUpdatePayload,
-	validateDeviceNickname,
 	validateDhcpStaticLeasePayload,
-	validateDiagnosticCount,
 	validateDiagnosticTarget,
 	validateDmzPayload,
 	validateFirewallConfigPayload,
@@ -205,7 +202,7 @@ describe("validateGatewayUrl", () => {
 	});
 });
 
-describe("validateUsername & validateDeviceNickname", () => {
+describe("validateUsername", () => {
 	it("validates login usernames (1–64 chars, trimmed, no control chars)", () => {
 		expect(validateUsername("  admin  ")).toEqual({ valid: true, value: "admin" });
 		expect(validateUsername("a".repeat(MAX_USERNAME_LENGTH)).valid).toBe(true);
@@ -213,18 +210,6 @@ describe("validateUsername & validateDeviceNickname", () => {
 		expect(validateUsername("   ").valid).toBe(false);
 		expect(validateUsername("a".repeat(MAX_USERNAME_LENGTH + 1)).valid).toBe(false);
 		expect(validateUsername("admin\n1").valid).toBe(false);
-	});
-
-	it("validates device nicknames (0–32 chars, trimmed, no control chars)", () => {
-		expect(validateDeviceNickname("")).toEqual({ valid: true, value: "" });
-		expect(validateDeviceNickname("   ")).toEqual({ valid: true, value: "" });
-		expect(validateDeviceNickname("  Living Room TV  ")).toEqual({
-			valid: true,
-			value: "Living Room TV",
-		});
-		expect(validateDeviceNickname("x".repeat(MAX_DEVICE_NICKNAME_LENGTH)).valid).toBe(true);
-		expect(validateDeviceNickname("x".repeat(MAX_DEVICE_NICKNAME_LENGTH + 1)).valid).toBe(false);
-		expect(validateDeviceNickname("Desk\tPC").valid).toBe(false);
 	});
 });
 
@@ -763,7 +748,7 @@ describe("Group 1 validators (profile name, Wi-Fi schedule, maxClients, RSSI, di
 		).toBe(false);
 	});
 
-	it("validates diagnostic targets (rejecting flags/shell injection) and count caps", () => {
+	it("validates diagnostic targets (rejecting flags/shell injection)", () => {
 		expect(validateDiagnosticTarget("ping", "1.1.1.1")).toEqual({ valid: true, value: "1.1.1.1" });
 		expect(validateDiagnosticTarget("dnsLookup", "Example.COM")).toEqual({
 			valid: true,
@@ -786,14 +771,6 @@ describe("Group 1 validators (profile name, Wi-Fi schedule, maxClients, RSSI, di
 		expect(validateDiagnosticTarget("ping", "999.999.999.999").valid).toBe(false);
 		expect(validateDiagnosticTarget("ping", "bad\ntarget").valid).toBe(false);
 		expect(validateDiagnosticTarget("gatewayLatency", "https://8.8.8.8").valid).toBe(false);
-
-		// Count caps
-		expect(validateDiagnosticCount("ping", 4)).toEqual({ valid: true, value: 4 });
-		expect(validateDiagnosticCount("ping", 5).valid).toBe(false);
-		expect(validateDiagnosticCount("traceroute", 15)).toEqual({ valid: true, value: 15 });
-		expect(validateDiagnosticCount("traceroute", 16).valid).toBe(false);
-		expect(validateDiagnosticCount("gatewayLatency", 4)).toEqual({ valid: true, value: 4 });
-		expect(validateDiagnosticCount("gatewayLatency", 0).valid).toBe(false);
 	});
 });
 

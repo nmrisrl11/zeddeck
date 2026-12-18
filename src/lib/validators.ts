@@ -70,9 +70,6 @@ export const MAX_WIFI_MAX_CLIENTS = 64;
 export const MIN_BAND_STEERING_RSSI = -95;
 export const MAX_BAND_STEERING_RSSI = -30;
 export const MAX_DIAGNOSTIC_TARGET_LENGTH = 253;
-const MAX_PING_COUNT = 4;
-const MAX_TRACEROUTE_HOPS = 15;
-const MAX_GATEWAY_PROBES = 4;
 
 const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const BARE_IPV4_PORT_PATTERN = /^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?::(\d{1,5}))?$/;
@@ -340,26 +337,6 @@ export function validateUsername(input: string): ValidationResult<string> {
 		return {
 			valid: false,
 			error: `Username must be ${MAX_USERNAME_LENGTH} characters or fewer.`,
-		};
-	}
-
-	return { valid: true, value: trimmed };
-}
-
-/**
- * Validates a local device nickname (`0–32` characters after trimming, no control characters).
- * Empty string is valid and clears any saved nickname.
- */
-export function validateDeviceNickname(input: string): ValidationResult<string> {
-	if (CONTROL_CHAR_PATTERN.test(input)) {
-		return { valid: false, error: "Nickname cannot contain control characters." };
-	}
-
-	const trimmed = input.trim();
-	if (trimmed.length > MAX_DEVICE_NICKNAME_LENGTH) {
-		return {
-			valid: false,
-			error: `Nickname must be ${MAX_DEVICE_NICKNAME_LENGTH} characters or fewer.`,
 		};
 	}
 
@@ -1618,38 +1595,6 @@ export function validateDiagnosticTarget(
 		error:
 			"Enter a valid IPv4 address, IPv6 address, or hostname (letters, digits, dots, and hyphens only).",
 	};
-}
-
-/**
- * Validates the optional diagnostic count/hop limit against safety caps.
- */
-export function validateDiagnosticCount(
-	kind: DiagnosticKind,
-	count?: number | null,
-): ValidationResult<number | undefined> {
-	if (count === undefined || count === null) {
-		return { valid: true, value: undefined };
-	}
-
-	if (kind === "dnsLookup") {
-		return { valid: true, value: undefined };
-	}
-
-	const max =
-		kind === "traceroute"
-			? MAX_TRACEROUTE_HOPS
-			: kind === "gatewayLatency"
-				? MAX_GATEWAY_PROBES
-				: MAX_PING_COUNT;
-
-	if (!Number.isInteger(count) || count < 1 || count > max) {
-		return {
-			valid: false,
-			error: `Count must be a whole number between 1 and ${max}.`,
-		};
-	}
-
-	return { valid: true, value: count };
 }
 
 /**

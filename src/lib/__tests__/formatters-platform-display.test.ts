@@ -12,7 +12,7 @@ import {
 	formatUptime,
 	getRouterErrorGuidance,
 } from "@/lib/formatters";
-import { detectPlatform, getKeychainName, getPlatformLabel } from "@/lib/platform";
+import { detectPlatform, getKeychainName } from "@/lib/platform";
 import { ROUTER_ERROR_CODES } from "@/types/router";
 
 const originalUserAgentDescriptor = Object.getOwnPropertyDescriptor(window.navigator, "userAgent");
@@ -114,12 +114,11 @@ describe("formatUptime", () => {
 	});
 });
 
-describe("detectPlatform, getKeychainName, and getPlatformLabel", () => {
+describe("detectPlatform and getKeychainName", () => {
 	it("detects Windows, macOS, Linux, and unknown platforms from navigator metadata", () => {
 		mockNavigatorPlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Win32");
 		expect(detectPlatform()).toBe("windows");
 		expect(getKeychainName()).toBe("Windows Credential Manager");
-		expect(getPlatformLabel()).toBe("Windows");
 
 		mockNavigatorPlatform(
 			"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15",
@@ -127,18 +126,15 @@ describe("detectPlatform, getKeychainName, and getPlatformLabel", () => {
 		);
 		expect(detectPlatform()).toBe("macos");
 		expect(getKeychainName()).toBe("macOS Keychain");
-		expect(getPlatformLabel()).toBe("macOS");
 
 		mockNavigatorPlatform("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36", "Linux x86_64");
 		expect(detectPlatform()).toBe("linux");
 		expect(getKeychainName()).toBe("Linux Keyring");
-		expect(getPlatformLabel()).toBe("Linux");
 
 		// Android reports Linux in UA but must not be misclassified as desktop Linux
 		mockNavigatorPlatform("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36", "");
 		expect(detectPlatform()).toBe("unknown");
 		expect(getKeychainName()).toBe("OS Keychain");
-		expect(getPlatformLabel()).toBe("Desktop");
 	});
 
 	it("accepts explicit platform overrides", () => {
@@ -146,10 +142,6 @@ describe("detectPlatform, getKeychainName, and getPlatformLabel", () => {
 		expect(getKeychainName("macos")).toBe("macOS Keychain");
 		expect(getKeychainName("linux")).toBe("Linux Keyring");
 		expect(getKeychainName("unknown")).toBe("OS Keychain");
-		expect(getPlatformLabel("windows")).toBe("Windows");
-		expect(getPlatformLabel("macos")).toBe("macOS");
-		expect(getPlatformLabel("linux")).toBe("Linux");
-		expect(getPlatformLabel("unknown")).toBe("Desktop");
 	});
 });
 

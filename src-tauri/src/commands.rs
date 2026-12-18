@@ -14,9 +14,9 @@ use crate::error::RouterError;
 use crate::models::{
     AdminPasswordPayload, BandSteeringConfig, DashboardState, DdnsConfig, DdnsUpdatePayload,
     DhcpState, DhcpStaticLeasePayload, DmzPayload, FirewallConfigPayload, NearbyWifiNetwork,
-    NetworkTelemetry, ParentalControlPayload, ParentalControlRule, PonOpticalInfo,
-    PortForwardingPayload, PortForwardingRule, RouterDiagnosticRequest, RouterDiagnosticResult,
-    RouterInfo, RouterLogState, RouterSecurityState, RouterStatus, SavedProfile, UpnpConfigPayload,
+    NetworkTelemetry, ParentalControlPayload, PonOpticalInfo, PortForwardingPayload,
+    PortForwardingRule, RouterDiagnosticRequest, RouterDiagnosticResult, RouterInfo,
+    RouterLogState, RouterSecurityState, RouterStatus, SavedProfile, UpnpConfigPayload,
     UrlFilterPolicyPayload, UrlFilterRulePayload, UrlFilterState, WifiAdvancedSettings, WifiBand,
     WifiRadioRfConfig, WifiRadioRfPayload, WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode,
     WlanMacFilterRulePayload, WlanMacFilterState,
@@ -528,15 +528,6 @@ pub async fn fetch_dashboard_state(
         wifi,
         parental_controls,
     })
-}
-
-/// Lists MAC-based parental control / internet access rules configured on the router.
-#[tauri::command]
-pub async fn get_parental_controls(
-    state: State<'_, AppState>,
-) -> Result<Vec<ParentalControlRule>, RouterError> {
-    let adapter = state.active_adapter().await?;
-    adapter.get_parental_controls().await
 }
 
 /// Validates and creates or updates a parental control / MAC blocking rule on the router.

@@ -75,8 +75,6 @@ export function dispatchDevNetworkCommand(
 			useRouterStore.setState({ dashboard: { ...dash, wifi } });
 			return { handled: true };
 		}
-		case "get_parental_controls":
-			return { handled: true, result: clone(getCurrentDashboard().parentalControls) };
 		case "save_parental_control": {
 			const p = args.payload as ParentalControlPayload;
 			const dash = getCurrentDashboard();

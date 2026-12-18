@@ -58,19 +58,3 @@ export function getKeychainName(platform: DesktopPlatform = detectPlatform()): s
 			return "OS Keychain";
 	}
 }
-
-/**
- * Returns the human-readable desktop platform label.
- */
-export function getPlatformLabel(platform: DesktopPlatform = detectPlatform()): string {
-	switch (platform) {
-		case "windows":
-			return "Windows";
-		case "macos":
-			return "macOS";
-		case "linux":
-			return "Linux";
-		case "unknown":
-			return "Desktop";
-	}
-}

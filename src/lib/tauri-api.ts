@@ -19,7 +19,6 @@ import {
 	type NetworkTelemetry,
 	type NotificationStatus,
 	type ParentalControlPayload,
-	type ParentalControlRule,
 	type PonOpticalInfo,
 	type PortForwardingPayload,
 	type PortForwardingRule,
@@ -180,10 +179,6 @@ export function connectSavedProfile(profileId: string): Promise<RouterInfo> {
 
 export function fetchDashboardState(): Promise<DashboardState> {
 	return invokeRouter<DashboardState>("fetch_dashboard_state");
-}
-
-export function getParentalControls(): Promise<ParentalControlRule[]> {
-	return invokeRouter<ParentalControlRule[]>("get_parental_controls");
 }
 
 export function saveParentalControl(payload: ParentalControlPayload): Promise<void> {

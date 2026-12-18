@@ -8,7 +8,6 @@ import {
 	buildDefaultRuleName,
 	buildMacRuleMap,
 	clampUtf8Bytes,
-	countUtf8Bytes,
 	formatDaysMask,
 	formatRuleActionLabel,
 	formatRuleCount,
@@ -31,6 +30,7 @@ import {
 	isDeviceBlockedByAny,
 	partitionWlanPolicies,
 } from "@/features/parental/mac-filter/wlan-mac-helpers";
+import { getUtf8ByteLength } from "@/lib/validators";
 import type {
 	ParentalControlRule,
 	WifiNetwork,
@@ -111,12 +111,12 @@ describe("parental-schedule", () => {
 		// 11 CJK characters (33 bytes) clamped to 32 bytes -> 10 CJK chars (30 bytes)
 		const clampedCjk = clampUtf8Bytes("家长控制规则名称超长了", MAX_RULE_NAME_BYTES);
 		expect(clampedCjk).toBe("家长控制规则名称超长");
-		expect(countUtf8Bytes(clampedCjk)).toBeLessThanOrEqual(MAX_RULE_NAME_BYTES);
+		expect(getUtf8ByteLength(clampedCjk)).toBeLessThanOrEqual(MAX_RULE_NAME_BYTES);
 
 		// Emoji (4 bytes each): 9 emoji (36 bytes) -> 8 emoji (32 bytes)
 		const clampedEmoji = clampUtf8Bytes("📱".repeat(9), MAX_RULE_NAME_BYTES);
 		expect(clampedEmoji).toBe("📱".repeat(8));
-		expect(countUtf8Bytes(clampedEmoji)).toBe(32);
+		expect(getUtf8ByteLength(clampedEmoji)).toBe(32);
 
 		expect(
 			buildDefaultRuleName(
@@ -205,17 +205,17 @@ describe("wlan-mac-helpers", () => {
 		const longAscii = "A".repeat(40);
 		const pairedAscii = buildPairedRuleName(longAscii, "-A");
 		expect(pairedAscii).toBe(`${"A".repeat(30)}-A`);
-		expect(countUtf8Bytes(pairedAscii)).toBe(32);
+		expect(getUtf8ByteLength(pairedAscii)).toBe(32);
 
 		// 12 CJK chars = 36 bytes -> clamped to 30 bytes (10 CJK chars) + "-B" (2 bytes) = 32 bytes
 		const pairedCjk = buildPairedRuleName("家庭无线路由器过滤设备名", "-B");
 		expect(pairedCjk).toBe("家庭无线路由器过滤设-B");
-		expect(countUtf8Bytes(pairedCjk)).toBe(32);
+		expect(getUtf8ByteLength(pairedCjk)).toBe(32);
 
 		// 10 4-byte emoji = 40 bytes -> clamped to 28 bytes (7 emoji) + "-A" (2 bytes) = 30 bytes
 		const pairedEmoji = buildPairedRuleName("🎮".repeat(10), "-A");
 		expect(pairedEmoji).toBe(`${"🎮".repeat(7)}-A`);
-		expect(countUtf8Bytes(pairedEmoji)).toBeLessThanOrEqual(MAX_RULE_NAME_BYTES);
+		expect(getUtf8ByteLength(pairedEmoji)).toBeLessThanOrEqual(MAX_RULE_NAME_BYTES);
 	});
 
 	it("partitions WLAN policies, infers rule bands, and maps active ban rules cleanly", () => {

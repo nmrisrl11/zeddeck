@@ -1,10 +1,6 @@
 import { normalizeMac } from "@/lib/device-labels";
 import { formatCount } from "@/lib/formatters";
-import {
-	clampUtf8Bytes as clampUtf8BytesRaw,
-	getUtf8ByteLength,
-	MAX_RULE_NAME_BYTES,
-} from "@/lib/validators";
+import { clampUtf8Bytes as clampUtf8BytesRaw, MAX_RULE_NAME_BYTES } from "@/lib/validators";
 import type {
 	ConnectedDevice,
 	ParentalControlAction,
@@ -106,10 +102,6 @@ export function formatRuleActionLabel(action: ParentalControlAction): string {
 
 export function formatRuleCount(count: number): string {
 	return count === 1 ? "1 rule" : `${formatCount(count)} rules`;
-}
-
-export function countUtf8Bytes(input: string): number {
-	return getUtf8ByteLength(input);
 }
 
 /**

@@ -75,7 +75,6 @@ pub fn run() {
             commands::delete_router_profile,
             commands::clear_saved_profile,
             commands::fetch_dashboard_state,
-            commands::get_parental_controls,
             commands::save_parental_control,
             commands::delete_parental_control,
             commands::get_wlan_mac_filter_state,

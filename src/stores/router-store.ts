@@ -349,7 +349,6 @@ export interface RouterStoreState {
 }
 
 export interface RouterStoreActions {
-	loadSavedProfile: () => Promise<void>;
 	loadSavedProfiles: () => Promise<void>;
 	saveRouterProfile: (payload: SaveRouterProfilePayload) => Promise<RouterErrorPayload | null>;
 	deleteRouterProfile: (profileId: string) => Promise<RouterErrorPayload | null>;
@@ -398,7 +397,6 @@ export interface RouterStoreActions {
 	setWpsEnabled: (enabled: boolean) => Promise<RouterErrorPayload | null>;
 	triggerChannelRefresh: () => Promise<RouterErrorPayload | null>;
 	scanSurroundingWifi: (band: WifiBand) => Promise<RouterErrorPayload | null>;
-	refreshNetworkTelemetry: () => Promise<RouterErrorPayload | null>;
 	refreshPonOpticalInfo: (options?: RefreshPonOpticalOptions) => Promise<void>;
 	changeAdminPassword: (payload: AdminPasswordPayload) => Promise<RouterErrorPayload | null>;
 	saveParentalControl: (payload: ParentalControlPayload) => Promise<RouterErrorPayload | null>;
@@ -467,7 +465,6 @@ let lastRefreshStartedAt = 0;
 let activeRefreshPromise: Promise<void> | null = null;
 let activeWlanMacFilterPromise: Promise<RouterErrorPayload | null> | null = null;
 let activeWifiAdvancedPromise: Promise<RouterErrorPayload | null> | null = null;
-let activeTelemetryPromise: Promise<RouterErrorPayload | null> | null = null;
 let lastPortForwardingRefreshStartedAt = 0;
 let activePortForwardingPromise: Promise<RouterErrorPayload | null> | null = null;
 let lastPonOpticalRefreshStartedAt = 0;
@@ -566,7 +563,6 @@ function bumpAllSessionCounters(): void {
 	activeRefreshPromise = null;
 	activeWlanMacFilterPromise = null;
 	activeWifiAdvancedPromise = null;
-	activeTelemetryPromise = null;
 	lastPortForwardingRefreshStartedAt = 0;
 	activePortForwardingPromise = null;
 	lastPonOpticalRefreshStartedAt = 0;
@@ -903,32 +899,6 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		isCheckingUpdates: false,
 		isInstallingUpdate: false,
 		updateError: null,
-
-		loadSavedProfile: async () => {
-			const seq = ++profileSeq;
-			try {
-				const profile = await getSavedProfile();
-				if (seq !== profileSeq) {
-					return;
-				}
-				set({
-					savedProfile: profile,
-					savedProfileLoaded: true,
-					savedProfiles: fromLegacySavedProfile(profile),
-					savedProfilesLoaded: true,
-				});
-			} catch {
-				if (seq !== profileSeq) {
-					return;
-				}
-				set({
-					savedProfile: null,
-					savedProfileLoaded: true,
-					savedProfiles: { activeProfileId: null, profiles: [] },
-					savedProfilesLoaded: true,
-				});
-			}
-		},
 
 		loadSavedProfiles: async () => {
 			const seq = ++profileSeq;
@@ -2079,41 +2049,6 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				});
 				return error;
 			}
-		},
-
-		refreshNetworkTelemetry: async () => {
-			if (get().connection.status !== "connected") {
-				return null;
-			}
-			if (activeTelemetryPromise !== null) {
-				return activeTelemetryPromise;
-			}
-			const epoch = sessionEpoch;
-			const seq = ++telemetrySeq;
-
-			const task = (async (): Promise<RouterErrorPayload | null> => {
-				try {
-					const networkTelemetry = await getNetworkTelemetry();
-					if (epoch === sessionEpoch && seq === telemetrySeq) {
-						applyTelemetryUpdate(networkTelemetry);
-					}
-					return null;
-				} catch (err: unknown) {
-					const apiErr = parseRouterError(err);
-					const error = apiErr.toPayload();
-					if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
-						expireSession(error);
-					}
-					return error;
-				} finally {
-					if (seq === telemetrySeq) {
-						activeTelemetryPromise = null;
-					}
-				}
-			})();
-
-			activeTelemetryPromise = task;
-			return task;
 		},
 
 		refreshPonOpticalInfo: async (options) => {

@@ -1290,26 +1290,20 @@ describe("useRouterStore", () => {
 		// 1. Concurrent auxiliary refreshes coalesce into single in-flight IPC calls
 		const advDeferred = createDeferred<WifiAdvancedSettings>();
 		const macDeferred = createDeferred<WlanMacFilterState>();
-		const telDeferred = createDeferred<NetworkTelemetry>();
 		mockApi.getWifiAdvancedSettings.mockReturnValueOnce(advDeferred.promise);
 		mockApi.getWlanMacFilterState.mockReturnValueOnce(macDeferred.promise);
-		mockApi.getNetworkTelemetry.mockReturnValueOnce(telDeferred.promise);
 
 		const pAdv1 = useRouterStore.getState().refreshWifiAdvanced();
 		const pAdv2 = useRouterStore.getState().refreshWifiAdvanced();
 		const pMac1 = useRouterStore.getState().refreshWlanMacFilter();
 		const pMac2 = useRouterStore.getState().refreshWlanMacFilter();
-		const pTel1 = useRouterStore.getState().refreshNetworkTelemetry();
-		const pTel2 = useRouterStore.getState().refreshNetworkTelemetry();
 
 		expect(mockApi.getWifiAdvancedSettings).toHaveBeenCalledTimes(1);
 		expect(mockApi.getWlanMacFilterState).toHaveBeenCalledTimes(1);
-		expect(mockApi.getNetworkTelemetry).toHaveBeenCalledTimes(1);
 
 		advDeferred.resolve(sampleWifiAdvanced);
 		macDeferred.resolve(sampleMacFilter);
-		telDeferred.resolve(sampleTelemetry);
-		await Promise.all([pAdv1, pAdv2, pMac1, pMac2, pTel1, pTel2]);
+		await Promise.all([pAdv1, pAdv2, pMac1, pMac2]);
 
 		// 2. PON optical structural equality preserves previous reference on unchanged polls
 		const opticalSnapshot: PonOpticalInfo = {
