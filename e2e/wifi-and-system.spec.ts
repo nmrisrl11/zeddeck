@@ -300,6 +300,8 @@ test.describe("Wi-Fi management and System flows", () => {
 		expect(trayCalls[trayCalls.length - 1]?.args).toEqual({ enabled: true });
 
 		const alertsSwitch = page.getByRole("switch", { name: "Unknown-Device Alerts" });
+		await expect(alertsSwitch).toBeChecked();
+		await alertsSwitch.click();
 		await expect(alertsSwitch).not.toBeChecked();
 		await alertsSwitch.click();
 		await expect(alertsSwitch).toBeChecked();

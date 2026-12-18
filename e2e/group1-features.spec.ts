@@ -312,7 +312,10 @@ test.describe("Group 1 features — telemetry, devices, Wi-Fi, profiles, diagnos
 			{ command: "set_autostart_enabled", args: { enabled: true } },
 		]);
 
-		const wanAlertsSwitch = page.getByRole("switch", { name: "WAN Outage Alerts" });
+		const wanAlertsSwitch = page.getByRole("switch", { name: "WAN Outage & Recovery" });
+		await expect(wanAlertsSwitch).toBeChecked();
+		await wanAlertsSwitch.click();
+		await expect(wanAlertsSwitch).not.toBeChecked();
 		await wanAlertsSwitch.click();
 		await expect(wanAlertsSwitch).toBeChecked();
 

@@ -64,6 +64,7 @@ export interface MockTauriOptions {
 		RouterErrorCode,
 		"invalidCredentials" | "sessionLocked" | "unreachable"
 	>;
+	failDashboardOnCalls?: number[];
 	rebootUnsupported?: boolean;
 	portForwardingUnsupported?: boolean;
 	ponOpticalUnsupported?: boolean;
@@ -100,6 +101,7 @@ interface MockRuntimeState {
 	savedProfile: SavedProfile | null;
 	savedProfiles: SavedProfilesStore;
 	failConnectWith: MockTauriOptions["failConnectWith"] | null;
+	failDashboardOnCalls: number[];
 	rebootUnsupported: boolean;
 	portForwardingUnsupported: boolean;
 	ponOpticalUnsupported: boolean;
@@ -664,6 +666,7 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 					: null,
 		savedProfiles,
 		failConnectWith: options.failConnectWith ?? null,
+		failDashboardOnCalls: options.failDashboardOnCalls ? [...options.failDashboardOnCalls] : [],
 		rebootUnsupported: options.rebootUnsupported ?? false,
 		portForwardingUnsupported: options.portForwardingUnsupported ?? false,
 		ponOpticalUnsupported: options.ponOpticalUnsupported ?? false,
@@ -829,6 +832,7 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 		let nextDhcpLeaseId = 100;
 		let nextUrlRuleId = 100;
 		let nextProfileId = 100;
+		let dashboardFetchCount = 0;
 
 		function clone<T>(value: T): T {
 			return structuredClone(value);
@@ -1032,8 +1036,13 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 					syncLegacySavedProfile();
 					return undefined;
 
-				case "fetch_dashboard_state":
+				case "fetch_dashboard_state": {
+					dashboardFetchCount += 1;
+					if (state.failDashboardOnCalls.includes(dashboardFetchCount)) {
+						throw makeConnectError("unreachable");
+					}
 					return buildDashboard();
+				}
 
 				case "update_wifi_network": {
 					const payload = args.payload as WifiUpdatePayload;
