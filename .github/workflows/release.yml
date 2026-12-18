@@ -401,6 +401,55 @@ jobs:
             });
             console.log(`Uploaded SHA256SUMS.txt (${artifacts.length} artifacts).`);
 
+            const latestAsset = allAssets.find((a) => a.name === "latest.json");
+            if (latestAsset && tagName) {
+              const latestDlRes = await ghRequest(
+                `https://api.github.com/repos/${repoSlug}/releases/assets/${latestAsset.id}`,
+                {
+                  headers: {
+                    ...apiHeaders,
+                    Accept: "application/octet-stream",
+                  },
+                },
+              );
+              const latestManifest = JSON.parse(await latestDlRes.text());
+              const assetNameById = new Map(
+                allAssets.map((a) => [String(a.id), path.basename(a.name)]),
+              );
+              let rewrittenCount = 0;
+
+              for (const entry of Object.values(latestManifest.platforms || {})) {
+                if (!entry || typeof entry.url !== "string") continue;
+                const match = entry.url.match(/\/releases\/assets\/(\d+)$/);
+                if (!match) continue;
+                const assetName = assetNameById.get(match[1]);
+                if (!assetName) continue;
+                entry.url = `https://github.com/${repoSlug}/releases/download/${encodeURIComponent(tagName)}/${encodeURIComponent(assetName)}`;
+                rewrittenCount += 1;
+              }
+
+              if (rewrittenCount > 0) {
+                await ghRequest(
+                  `https://api.github.com/repos/${repoSlug}/releases/assets/${latestAsset.id}`,
+                  { method: "DELETE", headers: apiHeaders },
+                );
+                await ghRequest(
+                  `https://uploads.github.com/repos/${repoSlug}/releases/${releaseId}/assets?name=latest.json`,
+                  {
+                    method: "POST",
+                    headers: {
+                      ...apiHeaders,
+                      "Content-Type": "application/json; charset=utf-8",
+                    },
+                    body: `${JSON.stringify(latestManifest, null, 2)}\n`,
+                  },
+                );
+                console.log(
+                  `Rewrote ${rewrittenCount} draft API asset URLs to public CDN URLs in latest.json.`,
+                );
+              }
+            }
+
             fs.writeFileSync(
               path.join(workDir, "manifest.json"),
               JSON.stringify({ tagName, releaseId, artifacts }, null, 2),

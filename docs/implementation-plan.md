@@ -102,5 +102,5 @@
   - Verified full suite: **139/139** Rust unit tests, **180/180** Vitest frontend unit tests (**23 test files**), **40/40** Playwright E2E tests (**6 spec files**), `typecheck`, `oxlint`, `tailwind-lint`, `oxfmt`, `build` (0 warnings), `cargo fmt --check`, `cargo check --tests`, and `cargo clippy --all-targets -- -D warnings`.
 - [x] Refresh `docs/assets/screenshots/*.webp` (and verify/refresh `docs/assets/cover-*.webp`) for `v1.1.0` so README and release visuals match the latest app UI (TopBar Global Search + monochrome Notification Center bell, banner-free layout, and **System → General → Notifications & Sound**). _(Repeat this visual asset refresh before cutting every future version release.)_
 - [x] Bump version from `1.0.0` to `1.1.0` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`.
-- [ ] Tag and push `v1.1.0` (`git tag v1.1.0 && git push origin v1.1.0`) to build and publish signed cross-platform GitHub Release bundles, `latest.json`, and `SHA256SUMS.txt`.
+- [x] Tag and push `v1.1.0` (`git tag v1.1.0 && git push origin v1.1.0`) and publish signed cross-platform GitHub Release bundles (16 assets), public CDN `latest.json`, and `SHA256SUMS.txt`.
 - [ ] Live-test the in-app minisign-verified auto-updater upgrading an installed `v1.0.0` build to `v1.1.0`.

@@ -1,9 +1,9 @@
 # ZEDDECK — Session Handoff
 
-> Live project context snapshot for **`zeddeck`** (`v1.0.0` publicly launched; **`v1.1.0` release prepared on `main`** — Full Group 2 ZTE F670L Suite, Global Search `Ctrl/Cmd+K`, Monochrome Notification Center Dropdown, Synthetic Web Audio Notification Sounds, refreshed `v1.1.0` showcase screenshots/assets, Branded Windows WiX/NSIS Installers, macOS `--bundles dmg,app` Signed Updater, Arrow-Free Scrollbars, 4-Tab Dev Simulator, and Full Privacy/Security/History/Dead-Code Audit).
+> Live project context snapshot for **`zeddeck`** (**`v1.1.0` publicly launched** — Full Group 2 ZTE F670L Suite, Global Search `Ctrl/Cmd+K`, Monochrome Notification Center Dropdown, Synthetic Web Audio Notification Sounds, refreshed `v1.1.0` showcase screenshots/cover assets, Branded Windows WiX/NSIS Installers, macOS `--bundles dmg,app` Signed Updater, Arrow-Free Scrollbars, 4-Tab Dev Simulator, and Full Privacy/Security/History/Dead-Code Audit).
 >
 > **Updated:** 2026-12-19  
-> **Version:** `1.1.0` (bumped across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`; ready to tag & publish `v1.1.0`)  
+> **Version:** `1.1.0` (`v1.1.0` tagged & published as Latest on GitHub Releases with 16 signed cross-platform assets, `SHA256SUMS.txt`, and public CDN `latest.json`)  
 > **Git State:** `main` (`https://github.com/nmrisrl11/zeddeck.git`, public)  
 > **Target Router (`v1.0` / `v1.1`):** PLDT ZTE F670L (`https://192.168.1.1`, ZTE copyright `2008–2023`)
 
@@ -49,11 +49,9 @@
 
 ---
 
-## 4. Immediate Next Steps (`v1.1.0` Publish & Post-`v1.1` Roadmap)
+## 4. Immediate Next Steps (Post-`v1.1.0` Verification & Roadmap)
 
-1. **Publish `v1.1.0` Release & Verify Auto-Updater:**
-   - Commit and push the `1.1.0` release commit (version bump, refreshed `docs/assets/screenshots/*.webp` & cover assets, and synced docs) to `origin/main` and confirm all 5 CI jobs / `ci-pass` are green.
-   - Tag and push `v1.1.0` (`git tag v1.1.0 && git push origin v1.1.0`) to trigger `.github/workflows/release.yml`, review the draft GitHub Release (Windows branded WiX `.msi` & NSIS `.exe`, macOS `.dmg` + signed `.app.tar.gz`, Linux `.deb`/`.AppImage`, signed `latest.json`, `SHA256SUMS.txt`, and optional VirusTotal links), and publish.
+1. **Post-`v1.1.0` Live Auto-Updater Check:**
    - Live-test the in-app minisign-verified auto-updater from an installed `v1.0.0` desktop build (**System → Updates & Backup → Check for updates** → upgrade to `v1.1.0`).
    - **Recurring release checklist:** Re-capture and refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` before cutting every future version release so README and GitHub Release visuals always match the shipped UI.
 2. **Post-`v1.1` Roadmap ([docs/roadmap.md](roadmap.md)):**
