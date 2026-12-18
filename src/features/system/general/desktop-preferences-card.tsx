@@ -1,20 +1,13 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
-	AlertTriangleIcon,
-	BellIcon,
-	CheckIcon,
 	ClockIcon,
-	GlobeIcon,
 	LogInIcon,
 	MonitorIcon,
-	RotateCcwIcon,
 	SlidersHorizontalIcon,
 	SunMoonIcon,
 } from "lucide-react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { APP_CONFIG } from "@/config/app";
 import {
@@ -34,23 +27,13 @@ export function DesktopPreferencesCard() {
 	const minimizeToTray = useRouterStore((state) => state.minimizeToTray);
 	const autostartEnabled = useRouterStore((state) => state.autostartEnabled);
 	const pollingIntervalMs = useRouterStore((state) => state.pollingIntervalMs);
-	const unknownDeviceAlerts = useRouterStore((state) => state.unknownDeviceAlerts);
-	const wanAlertsEnabled = useRouterStore((state) => state.wanAlertsEnabled);
-	const notificationStatus = useRouterStore((state) => state.notificationStatus);
 
 	const baseId = useId();
 	const [busyKey, setBusyKey] = useState<string | null>(null);
 	const [autostartError, setAutostartError] = useState<string | null>(null);
-	const [rebaselined, setRebaselined] = useState(false);
-	const resetTimerRef = useRef<number | null>(null);
 
 	useEffect(() => {
-		const { loadAutostartEnabled, loadNativeNotificationStatus } = useRouterStore.getState();
-		void loadAutostartEnabled();
-		void loadNativeNotificationStatus();
-		return () => {
-			if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
-		};
+		void useRouterStore.getState().loadAutostartEnabled();
 	}, []);
 
 	async function runToggle(key: string, fn: () => Promise<void>) {
@@ -58,32 +41,6 @@ export function DesktopPreferencesCard() {
 		await fn();
 		setBusyKey(null);
 	}
-
-	function toggleAlert(key: string, apply: () => Promise<void>) {
-		void runToggle(key, async () => {
-			await apply();
-			await useRouterStore.getState().loadNativeNotificationStatus();
-		});
-	}
-
-	function handleResetKnownDevices() {
-		useRouterStore.getState().resetKnownDevices();
-		setRebaselined(true);
-		if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
-		resetTimerRef.current = window.setTimeout(() => {
-			resetTimerRef.current = null;
-			setRebaselined(false);
-		}, 2400);
-	}
-
-	const notificationNotice =
-		(unknownDeviceAlerts || wanAlertsEnabled) && notificationStatus !== null
-			? !notificationStatus.supported
-				? "Native desktop notifications are unavailable in this runtime; in-app alerts remain active."
-				: notificationStatus.permission === "denied"
-					? "Desktop notifications are blocked by system permissions; in-app alerts remain active."
-					: null
-			: null;
 
 	return (
 		<Card className="flex flex-col gap-0 overflow-hidden rounded-xl border-border bg-card py-0 shadow-none">
@@ -95,11 +52,11 @@ export function DesktopPreferencesCard() {
 					</h2>
 				</CardTitle>
 				<CardDescription className="text-xs text-muted-foreground">
-					Appearance, polling cadence, startup behavior, and local alerts.
+					Appearance, polling cadence, system tray, and startup behavior.
 				</CardDescription>
 			</CardHeader>
 
-			<CardContent className="space-y-3 px-5 pb-5">
+			<CardContent className="px-5 pb-5">
 				<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
 					<PreferenceRow
 						icon={SunMoonIcon}
@@ -165,68 +122,8 @@ export function DesktopPreferencesCard() {
 							})
 						}
 					/>
-
-					<PreferenceSwitchRow
-						icon={GlobeIcon}
-						id={`${baseId}-wan`}
-						title="WAN Outage Alerts"
-						description="Notify when your router's internet uplink disconnects or recovers."
-						checked={wanAlertsEnabled}
-						disabled={busyKey === "wan"}
-						onCheckedChange={(checked) =>
-							toggleAlert("wan", () => useRouterStore.getState().setWanAlertsEnabled(checked))
-						}
-					/>
-
-					<PreferenceSwitchRow
-						icon={BellIcon}
-						id={`${baseId}-alerts`}
-						title="Unknown-Device Alerts"
-						description="Trigger desktop and in-app alerts when a previously unseen MAC address joins your network."
-						checked={unknownDeviceAlerts}
-						disabled={busyKey === "alerts"}
-						onCheckedChange={(checked) =>
-							toggleAlert("alerts", () => useRouterStore.getState().setUnknownDeviceAlerts(checked))
-						}
-					/>
 				</div>
-
-				{notificationNotice ? (
-					<Alert variant="caution" className="px-3.5 py-2.5">
-						<AlertTriangleIcon aria-hidden="true" />
-						<AlertDescription>{notificationNotice}</AlertDescription>
-					</Alert>
-				) : null}
 			</CardContent>
-
-			<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/25 px-5 py-3">
-				<div className="min-w-0">
-					{rebaselined ? (
-						<span
-							role="status"
-							aria-live="polite"
-							className="inline-flex items-center gap-1.5 text-xs text-status-online"
-						>
-							<CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
-							<span>Known devices re-baselined</span>
-						</span>
-					) : (
-						<span className="text-xs text-muted-foreground">
-							Re-baseline known MACs to currently connected devices.
-						</span>
-					)}
-				</div>
-				<Button
-					type="button"
-					variant="outline"
-					size="xs"
-					onClick={handleResetKnownDevices}
-					className="shrink-0"
-				>
-					<RotateCcwIcon className="size-3" aria-hidden="true" />
-					<span>Reset known devices</span>
-				</Button>
-			</div>
 		</Card>
 	);
 }

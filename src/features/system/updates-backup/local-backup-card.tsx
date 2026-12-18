@@ -49,6 +49,7 @@ export function LocalBackupCard() {
 			unknownDeviceAlerts,
 			wanAlertsEnabled,
 			autoCheckUpdates,
+			notificationPrefs,
 		} = useRouterStore.getState();
 
 		const backup = createLocalBackup({
@@ -61,6 +62,7 @@ export function LocalBackupCard() {
 				unknownDeviceAlerts,
 				wanAlerts: wanAlertsEnabled,
 				autoCheckUpdates,
+				notifications: notificationPrefs,
 			},
 		});
 
@@ -137,8 +139,8 @@ export function LocalBackupCard() {
 					</h2>
 				</CardTitle>
 				<CardDescription className="text-xs text-muted-foreground">
-					Back up or restore local device nicknames, known MAC baselines, theme, and desktop
-					preferences.
+					Back up or restore local device nicknames, known MAC baselines, theme, desktop settings,
+					and notification &amp; sound preferences.
 				</CardDescription>
 			</CardHeader>
 

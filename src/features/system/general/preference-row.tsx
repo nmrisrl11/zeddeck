@@ -115,6 +115,7 @@ export interface PreferenceSelectRowProps {
 	description: ReactNode;
 	value: string;
 	options: readonly PreferenceSelectOption[];
+	disabled?: boolean;
 	triggerClassName?: string;
 	itemClassName?: string;
 	onValueChange: (value: string) => void;
@@ -127,6 +128,7 @@ export function PreferenceSelectRow({
 	description,
 	value,
 	options,
+	disabled,
 	triggerClassName,
 	itemClassName,
 	onValueChange,
@@ -141,7 +143,7 @@ export function PreferenceSelectRow({
 			title={title}
 			description={description}
 			control={
-				<Select value={value} onValueChange={onValueChange}>
+				<Select value={value} disabled={disabled} onValueChange={onValueChange}>
 					<SelectTrigger
 						id={id}
 						size="sm"
