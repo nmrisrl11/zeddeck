@@ -44,7 +44,7 @@
 - **Completed Pre-Release Security, Privacy, History & Dead-Code Audit (`2026-12-18`):**
   - **Privacy & Git history clean:** Audited all tracked files, 29 XML fixtures, 8 WebP assets, workflows, and full Git commit history — **0** leaked passwords, keys, tokens, real MACs, real serials, or real public IPs. Deleted all 8 gitignored live router captures (`docs/zte-*.local.json`) from disk and stripped personal Windows paths from tracked docs.
   - **Dead-code & hygiene cleanup:** Removed unused standalone `get_parental_controls` IPC command (`62` → `61`; reads flow via batched `fetch_dashboard_state`), pruned unused frontend helpers/store actions, added `vitest.config.ts` & `playwright.config.ts` to `tsconfig.node.json`, and synced all docs/counts.
-  - **Verified Gate:** **139/139** Rust unit tests (`cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`), **153/153** Vitest unit tests (**18** test files), **37/37** Playwright Chromium E2E tests (**5** spec files), `typecheck`, `oxlint`, `tailwind-lint`, `oxfmt`, and `build` (0 errors, 0 warnings).
+  - **Verified Gate:** **139/139** Rust unit tests (`cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`), **154/154** Vitest unit tests (**18** test files), **37/37** Playwright Chromium E2E tests (**5** spec files), `typecheck`, `oxlint`, `tailwind-lint`, `oxfmt`, and `build` (0 errors, 0 warnings).
 
 ---
 
