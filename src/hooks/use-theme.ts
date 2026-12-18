@@ -1,5 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 
+import { getStorageScope, subscribeStorageScope } from "@/lib/storage-scope";
+
 export type Theme = "dark" | "light";
 
 const THEME_STORAGE_KEY = "zeddeck.theme.v1";
@@ -67,7 +69,7 @@ function applyTheme(theme: Theme, options?: { persist?: boolean }): void {
 	currentTheme = next;
 	syncDocumentTheme(next);
 
-	if (persist && typeof window !== "undefined") {
+	if (persist && getStorageScope() !== "demo" && typeof window !== "undefined") {
 		try {
 			window.localStorage.setItem(THEME_STORAGE_KEY, next);
 		} catch {
@@ -124,6 +126,13 @@ function getServerSnapshot(): Theme {
 
 // Keep DOM synced immediately on module evaluation as a fallback if inline head script did not run.
 syncDocumentTheme(currentTheme);
+
+// Re-sync persisted live theme whenever leaving an ephemeral demo session.
+subscribeStorageScope(() => {
+	if (getStorageScope() === "live") {
+		applyTheme(getStoredTheme(), { persist: false });
+	}
+});
 
 export interface UseThemeResult {
 	readonly theme: Theme;

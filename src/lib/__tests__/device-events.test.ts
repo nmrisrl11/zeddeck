@@ -256,6 +256,22 @@ describe("Local backup export & validated import", () => {
 		);
 		expect(withToken.valid).toBe(false);
 
+		const withNestedSecretObject = parseAndValidateLocalBackup(
+			JSON.stringify({
+				...baseValid,
+				extra: { nested: { keyPassphrase: "secret" } },
+			}),
+		);
+		expect(withNestedSecretObject.valid).toBe(false);
+
+		const withNestedSecretArray = parseAndValidateLocalBackup(
+			JSON.stringify({
+				...baseValid,
+				extra: [{ items: [{ login_token: "abc" }] }],
+			}),
+		);
+		expect(withNestedSecretArray.valid).toBe(false);
+
 		// Rejects unsupported version
 		const badVersion = parseAndValidateLocalBackup(JSON.stringify({ ...baseValid, version: 2 }));
 		expect(badVersion.valid).toBe(false);

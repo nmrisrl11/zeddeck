@@ -14,6 +14,12 @@ dist-ssr
 *.local.md
 *.local.json
 
+# Local secrets & keys
+*.key
+*.pem
+.env
+.env.*
+
 # Testing & build artifacts
 coverage/
 playwright-report/

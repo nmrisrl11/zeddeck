@@ -524,10 +524,27 @@ export function serializeLocalBackup(backup: ZedDeckLocalBackup): string {
 	return JSON.stringify(backup, null, 2);
 }
 
-function containsForbiddenSecretKeys(record: Record<string, unknown>): boolean {
-	for (const key of Object.keys(record)) {
-		if (FORBIDDEN_SECRET_KEYS.has(key.toLowerCase())) {
-			return true;
+function containsForbiddenSecretKeys(root: unknown): boolean {
+	const stack: unknown[] = [root];
+	while (stack.length > 0) {
+		const current = stack.pop();
+		if (Array.isArray(current)) {
+			for (const item of current) {
+				if (typeof item === "object" && item !== null) {
+					stack.push(item);
+				}
+			}
+			continue;
+		}
+		if (isPlainObject(current)) {
+			for (const [key, value] of Object.entries(current)) {
+				if (FORBIDDEN_SECRET_KEYS.has(key.toLowerCase())) {
+					return true;
+				}
+				if (typeof value === "object" && value !== null) {
+					stack.push(value);
+				}
+			}
 		}
 	}
 	return false;
@@ -630,12 +647,6 @@ export function parseAndValidateLocalBackup(rawJson: string): ValidationResult<Z
 	}
 
 	const prefs = parsed.preferences;
-	if (containsForbiddenSecretKeys(prefs)) {
-		return {
-			valid: false,
-			error: "Backup preferences must not contain passwords, tokens, or credential fields.",
-		};
-	}
 
 	if (prefs.theme !== "dark" && prefs.theme !== "light") {
 		return { valid: false, error: 'Backup preference `theme` must be "dark" or "light".' };

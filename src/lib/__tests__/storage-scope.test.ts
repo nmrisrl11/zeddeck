@@ -1,6 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useTheme } from "@/hooks/use-theme";
+
 import {
 	clearKnownMacs,
 	KNOWN_MACS_STORAGE_KEY,
@@ -148,5 +150,33 @@ describe("storage-scope (live vs. demo isolation)", () => {
 		expect(result.current.labels).toEqual({ "AA:BB:CC:DD:EE:01": "Work Laptop" });
 		expect(readDeviceEvents()).toEqual([liveEvent]);
 		expect(Array.from(readKnownMacs())).toEqual(["AA:BB:CC:DD:EE:01"]);
+	});
+
+	it("keeps zeddeck.theme.v1 untouched in live localStorage during demo mode and restores live theme on exit", () => {
+		const { result } = renderHook(() => useTheme());
+
+		act(() => {
+			result.current.setTheme("dark");
+		});
+		expect(window.localStorage.getItem("zeddeck.theme.v1")).toBe("dark");
+		expect(result.current.theme).toBe("dark");
+
+		act(() => {
+			setStorageScope("demo");
+		});
+		act(() => {
+			result.current.setTheme("light");
+		});
+
+		// Theme updates visually in-memory without mutating live localStorage
+		expect(result.current.theme).toBe("light");
+		expect(window.localStorage.getItem("zeddeck.theme.v1")).toBe("dark");
+
+		// Leaving demo restores the persisted live theme
+		act(() => {
+			setStorageScope("live");
+		});
+		expect(result.current.theme).toBe("dark");
+		expect(window.localStorage.getItem("zeddeck.theme.v1")).toBe("dark");
 	});
 });
