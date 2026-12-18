@@ -46,9 +46,11 @@ Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certi
     - `zeddeck.deviceLabels.v1` — custom local device nicknames keyed by MAC address (`src/lib/device-labels.ts`).
     - `zeddeck.knownMacs.v1` — non-sensitive baseline of seen MAC addresses for Unknown-Device Alerts (`src/lib/unknown-device-alerts.ts`).
     - `zeddeck.deviceEvents.v1` — bounded local device join/leave/IP-change activity log (capped at 100 events, `src/lib/device-events.ts`).
+    - `zeddeck.notifications.v1` — bounded Notification Center history (capped at 50 sanitized entries, zero secrets, scoped via `src/lib/storage-scope.ts`, `src/lib/notifications.ts`).
+    - `zeddeck.pref.notifications.v1` — non-sensitive Notification Center category toggles and synthetic Web Audio sound style/volume preferences (`src/lib/notifications.ts`, scoped via `src/lib/storage-scope.ts`).
     - `zeddeck.pref.minimizeToTray.v1` & `zeddeck.pref.unknownDeviceAlerts.v1` — tray and new-device alert preference toggles (`src/stores/router-store.ts`).
     - `zeddeck.pref.pollingIntervalMs.v1` — auto-refresh polling cadence (`10_000 | 15_000 | 30_000 | 60_000`, default `15_000`, `src/stores/router-store.ts`).
-    - `zeddeck.pref.wanAlerts.v1` — WAN outage/restoration alert toggle (default `false`, `src/stores/router-store.ts`).
+    - `zeddeck.pref.wanAlerts.v1` — WAN outage/restoration alert toggle (default `true`, synced with `notificationPrefs.notifyWan`, `src/stores/router-store.ts`).
     - `zeddeck.pref.autoCheckUpdates.v1` — explicit opt-in startup update check toggle (default `false`, `src/stores/router-store.ts`).
 - **Never store or expose secrets in the frontend:**
   - Never write the router password to `localStorage`, `sessionStorage`, `profiles.json`, backup JSON, or plaintext files.
@@ -137,8 +139,9 @@ Changing router settings can temporarily disconnect or lock out the user's own d
 
 ### 5.2 Local Desktop & Host Utilities
 
-1. **Rust-Gated Native OS Notifications & Login Autostart (`src-tauri/src/notifications.rs` & `lib.rs`):**
+1. **Rust-Gated Native OS Notifications, Synthetic Web Audio Cues & Login Autostart (`src-tauri/src/notifications.rs`, `src/lib/notification-sound.ts` & `lib.rs`):**
    - **Native Toasts (`tauri-plugin-notification`):** Sanitized in Rust (control characters stripped, title clamped to `80` chars, body clamped to `240` chars) and burst-throttled (`NotificationState` enforces a `2s` minimum interval) to prevent toast floods on noisy LANs.
+   - **Zero-Asset Web Audio Sound Engine (`src/lib/notification-sound.ts`):** In-app notification cues are synthesized purely via Web Audio API oscillators with 350ms burst throttling — zero bundled or external audio files and **zero CSP weakening** (`src-tauri/tauri.conf.json` remains unchanged; see [docs/global-search-and-notifications.md](global-search-and-notifications.md)).
    - **Launch at OS Login (`tauri-plugin-autostart`):** Configured with `MacosLauncher::LaunchAgent` and `--minimized`, handled in `lib.rs` setup so login launches stay quietly minimized in the system tray.
 2. **Shell-Free Local Host & Bounded Router-Side Diagnostics + Logs (`src-tauri/src/diagnostics.rs` & `controls_system.rs`):**
    - **Zero Shell Invocation:** Never invokes `cmd /c` or `sh -c`. Calls OS `ping` / `tracert` (Windows) / `traceroute` (Unix) directly via `tokio::process::Command::new(...)` with fixed argument arrays, and uses `tokio::net::lookup_host` for `DnsLookup`.
@@ -147,4 +150,4 @@ Changing router settings can temporarily disconnect or lock out the user's own d
    - Builds a standard 102-byte magic packet (`6x 0xFF + 16x MAC`) after validating the target MAC (`validate_mac_address`, rejecting zero/broadcast MACs) and transmits over local UDP `:9` strictly to `255.255.255.255` or a validated RFC1918 LAN broadcast IPv4 address (plus `127.0.0.1` for local tests)—public IPs and hostnames are rejected.
 4. **Zero-Secrets Exports & Local JSON Backup (`src/lib/device-events.ts`):**
    - **Device CSV/JSON Export:** Properly RFC-4180 escaped and neutralizes spreadsheet formula injection (prefixing cells starting with `=`, `+`, `-`, `@`).
-   - **Local Backup (`version: 1`):** Exports/imports only non-sensitive nicknames, known MACs, theme, and desktop preferences—strictly capped (`256 KB`, `500` labels, `1000` known MACs), control-character stripped, and explicitly rejecting any payload containing password, token, secret, credential, keychain, or cookie keys.
+   - **Local Backup (`version: 1`):** Exports/imports only non-sensitive nicknames, known MACs, theme, desktop preferences, and optional validated notification & sound preferences (`preferences.notifications`)—strictly capped (`256 KB`, `500` labels, `1000` known MACs), control-character stripped, and explicitly rejecting any payload containing password, token, secret, credential, keychain, or cookie keys.

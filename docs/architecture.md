@@ -1,13 +1,13 @@
 # ZEDDECK — System Architecture
 
-> Technical architecture, Tauri v2 IPC boundary, Rust `RouterAdapter` abstraction, folder structure, and session lifecycle for **ZedDeck**.
+> Technical architecture, Tauri v2 IPC boundary, Rust `RouterAdapter` abstraction, folder structure, and session lifecycle for **ZedDeck**. For the Global Search registry, Notification Center dropdown, and synthetic Web Audio sound engine, see [docs/global-search-and-notifications.md](global-search-and-notifications.md).
 
 ---
 
 ## 1. Tech Stack
 
 - **Desktop Runtime & Backend:** Tauri v2 (`2.13.x`, `tray-icon` feature, Rust-only `tauri-plugin-opener`, `tauri-plugin-notification`, `tauri-plugin-autostart`, and `tauri-plugin-updater`, while keeping `capabilities/default.json` strictly `["core:default"]` so the WebView has zero direct plugin surface), Rust (`edition = "2024"`, `rustc 1.100+`), cross-platform (**Windows**, **macOS**, **Linux**)
-- **Frontend:** React 19 (`19.3.x`), Vite 8 (`8.4.x`), TypeScript 6 (`6.0.x`), Zustand 5, `qrcode` (offline Wi-Fi QR rendering), `pnpm`
+- **Frontend:** React 19 (`19.3.x`), Vite 8 (`8.4.x`), TypeScript 6 (`6.0.x`), Zustand 5, `cmdk` (in-app Global Search palette), `qrcode` (offline Wi-Fi QR rendering), Web Audio API synthetic notification cues (zero external audio files), `pnpm`
 - **Styling & UI:** Tailwind CSS v4 (`@tailwindcss/vite`), `shadcn/ui` (`new-york` / Radix UI `radix-ui`), `lucide-react` (strict `Icon` suffix), Dark (default) + Light themes (`zeddeck.theme.v1`)
 - **Rust Crates (`src-tauri/Cargo.toml`):**
   - `tauri-plugin-opener`, `tauri-plugin-notification`, `tauri-plugin-autostart`, `tauri-plugin-updater` — Rust-gated OS launcher (allowlisted links only), native OS toast notifications, login autostart (`--minimized`), and privacy-first minisign-verified app updates (restarting via core `app.request_restart()`)
@@ -124,7 +124,7 @@ zeddeck/
 ├── src/
 │   ├── main.tsx                    # React entry; lazily mounts dev-only DevSimulator behind import.meta.env.DEV (stripped from dist/)
 │   ├── index.css                   # Ordered CSS entry importing src/styles/*
-│   ├── App.tsx                     # Root router state, keyboard shortcuts, tray sync, opt-in update check & alerts
+│   ├── App.tsx                     # Root router state, keyboard shortcuts, Web Audio gesture unlock, tray sync, opt-in update check & alerts
 │   ├── styles/
 │   │   ├── tokens.css              # @theme inline + Dark & Light neutral console tokens
 │   │   ├── base.css                # Base reset, color-scheme, selection, reduced-motion
@@ -138,13 +138,16 @@ zeddeck/
 │   │   ├── use-theme.ts            # Dark/Light external store + localStorage persistence
 │   │   ├── use-router-polling.ts   # Visibility-aware configurable polling lifecycle (10s/15s/30s/60s)
 │   │   ├── use-unknown-device-alerts.ts # Seen-MAC baseline & Rust native toast / browser fallback dispatch
-│   │   ├── use-keyboard-shortcuts.ts    # Global `/`, `Ctrl/Cmd+K`, `Ctrl/Cmd+R`, `1`–`5` shortcuts (input/dialog-safe)
+│   │   ├── use-keyboard-shortcuts.ts    # Global `Ctrl/Cmd+K` (Global Search), `/` (local-first fallback), `Ctrl/Cmd+R`, `1`–`5` shortcuts (input/dialog-safe)
 │   │   ├── use-debounced-value.ts
 │   │   └── use-copy-to-clipboard.ts
 │   ├── lib/
 │   │   ├── utils.ts                # shadcn cn() helper
 │   │   ├── tauri-api.ts            # 61 typed wrappers around invoke()
 │   │   ├── storage-scope.ts        # Live vs. Demo storage isolation ("live" -> localStorage, "demo" -> ephemeral in-memory Map)
+│   │   ├── global-search.ts        # Pure zero-React searchable registry (16 sections, 6 safe actions), NavigationTarget types & ranked index
+│   │   ├── notifications.ts        # Unified Notification Center model (9 types, 6 categories), preferences & scoped persistence (max 50)
+│   │   ├── notification-sound.ts   # Pure Web Audio API synthetic sound engine (console/soft/crisp, 350ms burst throttle, jsdom no-op)
 │   │   ├── validators.ts           # MAC auto-format, gateway normalization, UTF-8 byte/ASCII, schedule/RSSI/port/target & password guards
 │   │   ├── formatters.ts           # Uptime, counts, gateway host & actionable error guidance
 │   │   ├── platform.ts             # Cross-platform OS & keychain label detection
@@ -154,22 +157,22 @@ zeddeck/
 │   │   ├── unknown-device-alerts.ts # Pure scoped known-MAC persistence & desktop notification helpers
 │   │   └── telemetry-history.ts    # Immutable 40-sample ring buffer for CPU/Mem & LAN/Wi-Fi RX/TX byte-rate sparklines
 │   ├── stores/
-│   │   └── router-store.ts         # Cross-feature Zustand session, multi-profile, telemetry, alert & dashboard state
+│   │   └── router-store.ts         # Cross-feature Zustand session, multi-profile, deep-link tab, Global Search, Notification Center, telemetry & dashboard state
 │   ├── components/
 │   │   ├── project-links.tsx       # Allowlisted Open Source (GitHub) & Buy me a coffee links
 │   │   ├── sparkline.tsx           # Lightweight memoized SVG sparkline using semantic CSS tokens
 │   │   ├── theme-toggle.tsx        # Dark / Light segmented, icon & button theme switcher
 │   │   ├── time-select-field.tsx   # Shared 24-hour HH:MM Radix Select picker (used by Wi-Fi & Access Control)
 │   │   ├── brand/zeddeck-logo.tsx  # Custom ZedDeck ceramic pill brand mark
-│   │   ├── ui/                     # shadcn/ui (Radix) primitives ONLY (alert, badge, button, card, checkbox, dialog, input, label, progress, scroll-area, select, separator, switch, table, tabs, tooltip)
-│   │   └── layout/                 # Fixed h-dvh AppShell, grouped Sidebar (+ GatewaySyncDock), TopBar (+ ThemeToggle), pinned Footer
+│   │   ├── ui/                     # 18 shadcn/ui (Radix) primitives ONLY (alert, badge, button, card, checkbox, command, dialog, input, label, popover, progress, scroll-area, select, separator, switch, table, tabs, tooltip)
+│   │   └── layout/                 # Fixed h-dvh banner-free AppShell, Sidebar (+ GatewaySyncDock w/ sync-error indicator), TopBar (+ Global Search trigger, NotificationCenter popover, ThemeToggle), GlobalSearchDialog, pinned Footer
 │   └── features/
 │       ├── connect/                # Flat (7 files): 2-column split Login, hardware-console LAN schematic hero, multi-router Quick Connect, manual form
 │       ├── overview/               # Metric cards, Router Info + CPU/Mem sparklines, Fiber / PON Optical Signal card, WAN/LAN + local RX/TX throughput strip, Router Power
 │       ├── devices/                # Core table/view + index.ts, dhcp/ (Pool/DNS & Static Leases), details/ (Inspect + WoL + Reserve IP), activity/ (Recent Activity log)
 │       ├── wifi/                   # wifi-view.tsx + index.ts, networks/ (SSID + VAP isolation/max-clients + offline QR), advanced/ (Radio/RF Channel & Power/Schedule/Band Steering), scanner/ (Nearby Scan)
 │       ├── parental/               # parental-view.tsx + index.ts, mac-filter/, scheduled-blocking/, port-forwarding/, security-upnp/ (Firewall/Anti-DoS, DMZ, UPnP, DDNS), url-filter/, quick-block/
-│       └── system/                 # system-view.tsx + index.ts, general/ (Hardware, Profiles & Admin Password, Preferences, Power), diagnostics/ (This PC + Router F670L), logs/ (Syslog), updates-backup/
+│       └── system/                 # system-view.tsx + index.ts, general/ (Hardware, Profiles & Admin Password, Preferences, Notifications & Sound, Power), diagnostics/ (This PC + Router F670L), logs/ (Syslog), updates-backup/
 └── src-tauri/
     ├── Cargo.toml                  # Tauri v2 (tray-icon + 4 Rust-only plugins), target-specific keyring, pure-Rust ZTE crypto
     ├── tauri.conf.json             # Window geometry, strict local-only CSP & updater endpoint config
