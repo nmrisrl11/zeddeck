@@ -813,7 +813,7 @@ test.describe("Worst-case UI stress testing & accessibility", () => {
 			await assertLayoutAndA11yInvariants(page, `${tag} System / Diagnostics (PC)`);
 			await page
 				.getByRole("group", { name: "Probe source" })
-				.getByRole("button", { name: "Router (F670L)" })
+				.getByRole("button", { name: /^Router \(ZTE F670L\)$/ })
 				.click();
 			await assertLayoutAndA11yInvariants(page, `${tag} System / Diagnostics (Router)`);
 			await page.getByRole("tab", { name: /Logs/ }).click();
@@ -821,6 +821,49 @@ test.describe("Worst-case UI stress testing & accessibility", () => {
 			await assertLayoutAndA11yInvariants(page, `${tag} System / Logs`);
 			await page.getByRole("tab", { name: /Updates & Backup/ }).click();
 			await assertLayoutAndA11yInvariants(page, `${tag} System / Updates & Backup`);
+		}
+	});
+
+	test("holds zero horizontal overflow and pinned footer across 1280x800 and 1440x900 desktop viewports", async ({
+		page,
+	}) => {
+		await installMockTauri(page, {
+			devices: buildWorstCaseDevices(),
+			wifi: WORST_CASE_WIFI,
+			parentalControls: WORST_CASE_PARENTAL,
+			wlanMacFilter: WORST_CASE_WLAN_MAC,
+			portForwardingRules: WORST_CASE_PORT_FORWARDING,
+			dhcpState: WORST_CASE_DHCP_STATE,
+			urlFilterState: WORST_CASE_URL_FILTER,
+			ddnsConfig: WORST_CASE_DDNS,
+			routerLogs: WORST_CASE_LOGS,
+			networkTelemetry: WORST_CASE_TELEMETRY,
+		});
+
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.goto("/");
+		await assertLayoutAndA11yInvariants(page, "1280x800 Connect");
+
+		await connectViaManualForm(page, { username: "adminpldt" });
+		await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+
+		const nav = page.getByRole("navigation", { name: "Primary navigation" });
+		for (const viewport of [
+			{ width: 1280, height: 800 },
+			{ width: 1440, height: 900 },
+		]) {
+			const tag = `${viewport.width}x${viewport.height}`;
+			await page.setViewportSize(viewport);
+			await nav.getByRole("button", { name: /Overview/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} Overview`);
+			await nav.getByRole("button", { name: /Devices/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} Devices`);
+			await nav.getByRole("button", { name: /Wi-Fi/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} Wi-Fi`);
+			await nav.getByRole("button", { name: /Access Control/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} Access Control`);
+			await nav.getByRole("button", { name: /System/ }).click();
+			await assertLayoutAndA11yInvariants(page, `${tag} System`);
 		}
 	});
 });

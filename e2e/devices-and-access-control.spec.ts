@@ -991,7 +991,9 @@ test.describe("Connected Devices and Access Control flows", () => {
 			.click();
 		await page.getByRole("tab", { name: /Security/ }).click();
 		await expect(
-			page.getByText(/Dynamic DNS configuration requires signing in with the superadmin account/),
+			page.getByText(
+				/Dynamic DNS configuration requires signing in with a superadmin router account/,
+			),
 		).toBeVisible();
 
 		await page.getByRole("tab", { name: /URL Filter/ }).click();

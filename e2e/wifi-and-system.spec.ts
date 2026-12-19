@@ -332,10 +332,10 @@ test.describe("Wi-Fi management and System flows", () => {
 			.getByRole("button", { name: /System/ })
 			.click();
 
-		// 1. Diagnostics -> Probe Source: Router (F670L) Ping
+		// 1. Diagnostics -> Probe Source: Router (ZTE F670L) Ping
 		await page.getByRole("tab", { name: /Diagnostics/ }).click();
 		const sourceGroup = page.getByRole("group", { name: "Probe source" });
-		await sourceGroup.getByRole("button", { name: "Router (F670L)" }).click();
+		await sourceGroup.getByRole("button", { name: /^Router \(ZTE F670L\)$/ }).click();
 
 		await page.getByLabel("Target Host").fill("1.1.1.1");
 		await page.getByRole("button", { name: "Run on Router" }).click();
@@ -375,7 +375,7 @@ test.describe("Wi-Fi management and System flows", () => {
 		await page.getByRole("tab", { name: /Diagnostics/ }).click();
 		await page
 			.getByRole("group", { name: "Probe source" })
-			.getByRole("button", { name: "Router (F670L)" })
+			.getByRole("button", { name: /^Router \(ZTE F670L\)$/ })
 			.click();
 		await page.getByRole("button", { name: "Run on Router" }).click();
 		await expect(page.getByText("Superadmin account required")).toBeVisible();

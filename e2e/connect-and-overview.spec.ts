@@ -39,6 +39,8 @@ test.describe("Connect and Overview flows", () => {
 				username: "admin",
 				password: "WrongPassword1!",
 				save: false,
+				loginPath: null,
+				adapterId: null,
 			},
 		});
 	});
@@ -407,7 +409,7 @@ test.describe("Connect and Overview flows", () => {
 				await expect(brandPanel).toContainText("This PC");
 				await expect(brandPanel).toContainText("Gateway");
 				await expect(brandPanel).toContainText("192.168.1.1");
-				await expect(brandPanel).toContainText("HTTPS · LAN");
+				await expect(brandPanel).toContainText("HTTP/S · LAN");
 				await expect(brandPanel).toContainText("RFC1918");
 				await expect(brandPanel).toContainText("0 Cloud");
 				await expect(brandPanel).toContainText("Direct LAN");

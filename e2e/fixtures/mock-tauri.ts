@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { DEFAULT_ZTE_LUA_CAPABILITIES, type RouterCapabilityKey } from "@/lib/router-capabilities";
 import type {
 	AdminPasswordPayload,
 	AppUpdateStatus,
@@ -23,6 +24,7 @@ import type {
 	PonOpticalInfo,
 	PortForwardingPayload,
 	PortForwardingRule,
+	RouterCapabilities,
 	RouterDiagnosticRequest,
 	RouterDiagnosticResult,
 	RouterErrorCode,
@@ -62,9 +64,10 @@ export interface MockTauriOptions {
 	savedProfiles?: SavedProfilesStore;
 	failConnectWith?: Extract<
 		RouterErrorCode,
-		"invalidCredentials" | "sessionLocked" | "unreachable"
+		"invalidCredentials" | "sessionLocked" | "unreachable" | "unsupportedRouter"
 	>;
 	failDashboardOnCalls?: number[];
+	capabilities?: Partial<RouterCapabilities>;
 	rebootUnsupported?: boolean;
 	portForwardingUnsupported?: boolean;
 	ponOpticalUnsupported?: boolean;
@@ -148,6 +151,7 @@ const DEFAULT_ROUTER_INFO: RouterInfo = {
 	firmwareVersion: "V9.0.10P1N1",
 	hardwareVersion: "V9.0",
 	serialNumber: "ZTEGC0001234",
+	capabilities: { ...DEFAULT_ZTE_LUA_CAPABILITIES },
 };
 
 const DEFAULT_DEVICES: ConnectedDevice[] = [
@@ -639,6 +643,8 @@ function buildInitialProfiles(options: MockTauriOptions): SavedProfilesStore {
 					username: options.savedProfile.username,
 					hasSavedPassword: options.savedProfile.hasSavedPassword,
 					lastConnectedAt: Math.floor(Date.now() / 1000) - 300,
+					loginPath: options.savedProfile.loginPath ?? null,
+					adapterId: options.savedProfile.adapterId ?? null,
 				},
 			],
 		};
@@ -653,6 +659,12 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 			? savedProfiles.profiles.find((p) => p.id === savedProfiles.activeProfileId)
 			: undefined) ?? savedProfiles.profiles[0];
 
+	const mergedCapabilities: RouterCapabilities = {
+		...DEFAULT_ZTE_LUA_CAPABILITIES,
+		...options.info?.capabilities,
+		...options.capabilities,
+	};
+
 	return {
 		savedProfile:
 			options.savedProfile !== undefined
@@ -662,6 +674,8 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 							gatewayUrl: activeProfile.gatewayUrl,
 							username: activeProfile.username,
 							hasSavedPassword: activeProfile.hasSavedPassword,
+							loginPath: activeProfile.loginPath ?? null,
+							adapterId: activeProfile.adapterId ?? null,
 						}
 					: null,
 		savedProfiles,
@@ -677,7 +691,10 @@ function buildInitialState(options: MockTauriOptions = {}): MockRuntimeState {
 		routerDiagnosticUnsupported: options.routerDiagnosticUnsupported ?? false,
 		routerLogsUnsupported: options.routerLogsUnsupported ?? false,
 		ddnsUnsupported: options.ddnsUnsupported ?? false,
-		info: options.info ? { ...options.info } : { ...DEFAULT_ROUTER_INFO },
+		info: {
+			...(options.info ? { ...options.info } : { ...DEFAULT_ROUTER_INFO }),
+			capabilities: mergedCapabilities,
+		},
 		devices: (options.devices ?? DEFAULT_DEVICES).map((d) => ({ ...d })),
 		wifi: (options.wifi ?? DEFAULT_WIFI_NETWORKS).map((w) => ({ ...w })),
 		parentalControls: (options.parentalControls ?? DEFAULT_PARENTAL_CONTROLS).map((r) => ({
@@ -848,6 +865,8 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 						gatewayUrl: active.gatewayUrl,
 						username: active.username,
 						hasSavedPassword: active.hasSavedPassword,
+						loginPath: active.loginPath ?? null,
+						adapterId: active.adapterId ?? null,
 					}
 				: null;
 		}
@@ -880,7 +899,9 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 			};
 		}
 
-		function makeConnectError(code: "invalidCredentials" | "sessionLocked" | "unreachable"): {
+		function makeConnectError(
+			code: "invalidCredentials" | "sessionLocked" | "unreachable" | "unsupportedRouter",
+		): {
 			code: RouterErrorCode;
 			message: string;
 		} {
@@ -890,11 +911,95 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 			if (code === "sessionLocked") {
 				return { code, message: "Another admin session is currently active." };
 			}
+			if (code === "unsupportedRouter") {
+				return {
+					code,
+					message:
+						"Unsupported router model or firmware: Local gateway did not match a supported GPON adapter.",
+				};
+			}
 			return { code, message: "Unable to reach gateway on the local network." };
 		}
 
+		const capabilityCommandMap: Record<string, { key: RouterCapabilityKey; label: string }> = {
+			get_pon_optical_info: { key: "ponOptical", label: "Fiber / PON optical telemetry" },
+			get_dhcp_state: { key: "dhcpStaticLeases", label: "DHCP & static IP leases" },
+			save_dhcp_static_lease: { key: "dhcpStaticLeases", label: "DHCP & static IP leases" },
+			delete_dhcp_static_lease: { key: "dhcpStaticLeases", label: "DHCP & static IP leases" },
+			update_wifi_network: { key: "wifiNetworks", label: "Wi-Fi network configuration" },
+			get_wifi_advanced_settings: {
+				key: "wifiRadioAdvanced",
+				label: "Advanced Wi-Fi radio controls",
+			},
+			set_wifi_radio_enabled: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+			set_wifi_radio_schedule: {
+				key: "wifiRadioAdvanced",
+				label: "Advanced Wi-Fi radio controls",
+			},
+			set_band_steering_enabled: {
+				key: "wifiRadioAdvanced",
+				label: "Advanced Wi-Fi radio controls",
+			},
+			update_band_steering_config: {
+				key: "wifiRadioAdvanced",
+				label: "Advanced Wi-Fi radio controls",
+			},
+			set_isolate_all_ssid: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+			set_wps_enabled: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+			trigger_channel_refresh: {
+				key: "wifiRadioAdvanced",
+				label: "Advanced Wi-Fi radio controls",
+			},
+			get_wifi_rf_configs: {
+				key: "wifiManualRf",
+				label: "Manual Wi-Fi RF channel & power controls",
+			},
+			update_wifi_rf_config: {
+				key: "wifiManualRf",
+				label: "Manual Wi-Fi RF channel & power controls",
+			},
+			scan_surrounding_wifi: { key: "wifiNearbyScan", label: "Nearby Wi-Fi spectrum scan" },
+			get_wlan_mac_filter_state: { key: "wlanMacFilter", label: "WLAN MAC filtering" },
+			set_wlan_mac_filter_policy: { key: "wlanMacFilter", label: "WLAN MAC filtering" },
+			save_wlan_mac_filter_rule: { key: "wlanMacFilter", label: "WLAN MAC filtering" },
+			delete_wlan_mac_filter_rule: { key: "wlanMacFilter", label: "WLAN MAC filtering" },
+			save_parental_control: { key: "scheduledBlocking", label: "Scheduled internet blocking" },
+			delete_parental_control: { key: "scheduledBlocking", label: "Scheduled internet blocking" },
+			get_port_forwarding_rules: { key: "portForwarding", label: "Port Forwarding (NAT)" },
+			save_port_forwarding_rule: { key: "portForwarding", label: "Port Forwarding (NAT)" },
+			delete_port_forwarding_rule: { key: "portForwarding", label: "Port Forwarding (NAT)" },
+			get_url_filter_state: { key: "urlFilter", label: "URL & website filtering" },
+			set_url_filter_policy: { key: "urlFilter", label: "URL & website filtering" },
+			save_url_filter_rule: { key: "urlFilter", label: "URL & website filtering" },
+			delete_url_filter_rule: { key: "urlFilter", label: "URL & website filtering" },
+			get_router_security_state: { key: "routerSecurity", label: "Firewall, DMZ & UPnP controls" },
+			update_dmz_config: { key: "routerSecurity", label: "Firewall, DMZ & UPnP controls" },
+			update_firewall_config: { key: "routerSecurity", label: "Firewall, DMZ & UPnP controls" },
+			update_upnp_config: { key: "routerSecurity", label: "Firewall, DMZ & UPnP controls" },
+			get_ddns_config: { key: "ddns", label: "Dynamic DNS (DDNS)" },
+			update_ddns_config: { key: "ddns", label: "Dynamic DNS (DDNS)" },
+			run_router_diagnostic: {
+				key: "routerDiagnostics",
+				label: "Router-side network diagnostics",
+			},
+			get_router_logs: { key: "routerLogs", label: "Router system logs" },
+			change_admin_password: {
+				key: "adminPasswordChange",
+				label: "Router admin password change",
+			},
+			reboot_router: { key: "reboot", label: "Remote router reboot" },
+		};
+
 		async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
 			invocations.push({ command: cmd, args: clone(args) });
+
+			const capabilityReq = capabilityCommandMap[cmd];
+			if (capabilityReq && state.info.capabilities && !state.info.capabilities[capabilityReq.key]) {
+				throw {
+					code: "unsupportedFeature",
+					message: `Not supported on this router model or firmware: ${capabilityReq.label} is unavailable on ${state.info.model}.`,
+				};
+			}
 
 			switch (cmd) {
 				case "get_saved_profile":
@@ -925,6 +1030,8 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 								? false
 								: Boolean(payload.password) || Boolean(previous?.hasSavedPassword),
 						lastConnectedAt: previous?.lastConnectedAt ?? null,
+						loginPath: payload.loginPath ?? null,
+						adapterId: payload.adapterId ?? previous?.adapterId ?? null,
 					};
 					if (existingIdx >= 0) {
 						state.savedProfiles.profiles[existingIdx] = saved;
@@ -966,6 +1073,8 @@ export async function installMockTauri(page: Page, options: MockTauriOptions = {
 							username: payload.username,
 							hasSavedPassword: true,
 							lastConnectedAt: Math.floor(Date.now() / 1000),
+							loginPath: payload.loginPath ?? null,
+							adapterId: payload.adapterId ?? state.info.capabilities?.adapterId ?? "zte_lua_v9",
 						};
 						const idx = state.savedProfiles.profiles.findIndex(
 							(p) =>
@@ -1755,7 +1864,13 @@ export async function getInvocationsByCommand(
 
 export async function connectViaManualForm(
 	page: Page,
-	options: { gateway?: string; username?: string; password?: string; save?: boolean } = {},
+	options: {
+		gateway?: string;
+		username?: string;
+		password?: string;
+		save?: boolean;
+		loginPath?: string;
+	} = {},
 ): Promise<void> {
 	if (options.gateway !== undefined) {
 		await page.getByLabel("Gateway URL").fill(options.gateway);
@@ -1764,6 +1879,13 @@ export async function connectViaManualForm(
 		await page.getByLabel("Username").fill(options.username);
 	}
 	await page.getByLabel("Password", { exact: true }).fill(options.password ?? "RouterPass123!");
+	if (options.loginPath !== undefined) {
+		const advancedBtn = page.getByRole("button", { name: /^Advanced/ });
+		if ((await advancedBtn.getAttribute("aria-expanded")) !== "true") {
+			await advancedBtn.click();
+		}
+		await page.getByLabel(/Login Portal Path/).fill(options.loginPath);
+	}
 	if (options.save) {
 		await page.getByRole("checkbox").check();
 	}
