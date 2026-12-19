@@ -9,6 +9,7 @@ import { navigateDemoTo, type ViewSubTabLabel } from "@/dev/actions/navigation";
 import { openDemoGlobalSearch } from "@/dev/actions/notification-actions";
 import {
 	applyConnectPreset,
+	applyRouterPreset,
 	ensureDemoConnected,
 	enterDemoSession,
 	exitDemoSession,
@@ -21,10 +22,16 @@ import {
 	setDevPrivilegeMode,
 	useDevIpcMock,
 	type DevPrivilegeMode,
+	type DevRouterPresetId,
 	type MockLatencyMs,
 } from "@/dev/ipc/mock";
-import type { ConnectErrorPresetId } from "@/dev/scenarios/session";
+import {
+	countEnabledCapabilities,
+	DEV_ROUTER_PRESETS,
+	type ConnectErrorPresetId,
+} from "@/dev/scenarios/session";
 import { SimSection } from "@/dev/ui/sim-section";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { useRouterStore, type NavView } from "@/stores/router-store";
 
 export interface SimSessionTabProps {
@@ -68,6 +75,13 @@ const CONNECT_ERRORS: readonly { id: ConnectErrorPresetId; label: string }[] = [
 	{ id: "unreachable", label: "RouterUnreachable" },
 	{ id: "invalidGateway", label: "InvalidGateway" },
 	{ id: "keychainError", label: "KeychainError" },
+	{ id: "unsupportedRouter", label: "UnsupportedRouter" },
+];
+
+const ROUTER_PRESET_IDS: readonly DevRouterPresetId[] = [
+	"pldtF670l",
+	"genericF6600p",
+	"restrictedIsp",
 ];
 
 export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
@@ -94,7 +108,10 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 	function handlePrivilegeMode(mode: DevPrivilegeMode): void {
 		setDevPrivilegeMode(mode);
 		if (mock.active && isConnected) {
-			useRouterStore.setState({ routerDiagnosticUnsupported: mode === "admin" });
+			const caps = resolveRouterCapabilities(useRouterStore.getState().dashboard?.info);
+			useRouterStore.setState({
+				routerDiagnosticUnsupported: !caps.routerDiagnostics || mode === "admin",
+			});
 			const state = useRouterStore.getState();
 			void state.refreshPortForwardingRules();
 			void state.refreshPonOpticalInfo({ force: true });
@@ -105,6 +122,10 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 			void state.refreshRouterLogs({ force: true });
 		}
 	}
+
+	const activeRouterPreset = DEV_ROUTER_PRESETS[mock.routerPreset];
+	const activeCaps = resolveRouterCapabilities(activeRouterPreset.info);
+	const capSummary = countEnabledCapabilities(activeCaps);
 
 	return (
 		<div className="space-y-3">
@@ -142,6 +163,30 @@ export function SimSessionTab({ onStopTicker }: SimSessionTabProps) {
 						onCheckedChange={setDevAutoNavigate}
 					/>
 				</div>
+			</SimSection>
+
+			<SimSection title="Router / ISP Profile" hint={activeRouterPreset.info.model}>
+				<div className="flex flex-wrap gap-1.5">
+					{ROUTER_PRESET_IDS.map((id) => {
+						const preset = DEV_ROUTER_PRESETS[id];
+						const isActive = mock.active && isConnected && mock.routerPreset === id;
+						return (
+							<Button
+								key={id}
+								type="button"
+								size="xs"
+								variant={isActive ? "default" : "outline"}
+								onClick={() => applyRouterPreset(id)}
+							>
+								{preset.shortLabel}
+							</Button>
+						);
+					})}
+				</div>
+				<p className="font-mono text-[10px] text-muted-foreground tabular-nums">
+					{activeCaps.adapterId} · {activeRouterPreset.defaultLoginPath ?? "/"} ·{" "}
+					{capSummary.enabled}/{capSummary.total} caps
+				</p>
 			</SimSection>
 
 			<SimSection title="Connect Screen Presets">

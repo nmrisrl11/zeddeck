@@ -7,22 +7,38 @@ import { applyWorstCaseStressPreset } from "@/dev/actions/group2-actions";
 import {
 	invokeRealNativeNotification,
 	setDevForceNextMutationError,
+	setDevSimulateUnsupportedRouter,
 	useDevIpcMock,
 } from "@/dev/ipc/mock";
 import { SimNotificationControls } from "@/dev/ui/sim-notification-controls";
 import { SimSection } from "@/dev/ui/sim-section";
 import { sendDesktopNotification } from "@/hooks/use-unknown-device-alerts";
+import { resolveDeviceDisplayName } from "@/lib/device-display";
+import { useRouterStore } from "@/stores/router-store";
 
 export function SimAlertsTab() {
 	const mock = useDevIpcMock();
 	const [toastFeedback, setToastFeedback] = useState<string | null>(null);
 	const faultId = useId();
+	const unsupportedRouterFaultId = useId();
+
+	function buildDevToastBody(): string {
+		const sampleDevice = useRouterStore.getState().dashboard?.devices[0];
+		if (!sampleDevice) {
+			return "Simulated unknown device joined 5 GHz.";
+		}
+		const name = resolveDeviceDisplayName({
+			macAddress: sampleDevice.macAddress,
+			hostname: sampleDevice.hostname,
+		});
+		return `${name} (${sampleDevice.macAddress})`;
+	}
 
 	async function handleTestToast(): Promise<void> {
 		setToastFeedback("Sending…");
 		const sent = await sendDesktopNotification(
 			"ZedDeck Dev Test",
-			"Simulated unknown device joined 5 GHz.",
+			buildDevToastBody(),
 			"zeddeck-dev-test",
 		);
 		if (!sent) {
@@ -36,10 +52,7 @@ export function SimAlertsTab() {
 	async function handleRealTauriToast(): Promise<void> {
 		setToastFeedback("Sending native…");
 		try {
-			const sent = await invokeRealNativeNotification(
-				"ZedDeck Dev Test",
-				"Simulated unknown device joined 5 GHz.",
-			);
+			const sent = await invokeRealNativeNotification("ZedDeck Dev Test", buildDevToastBody());
 			setToastFeedback(sent ? "Native OS toast sent" : "Real IPC unavailable");
 		} catch {
 			setToastFeedback("Native toast failed");
@@ -69,6 +82,17 @@ export function SimAlertsTab() {
 							size="sm"
 							checked={mock.forceNextMutationError}
 							onCheckedChange={setDevForceNextMutationError}
+						/>
+					</div>
+					<div className="flex items-center justify-between gap-2">
+						<label htmlFor={unsupportedRouterFaultId} className="min-w-0 text-xs text-foreground">
+							Unsupported Router on Connect
+						</label>
+						<Switch
+							id={unsupportedRouterFaultId}
+							size="sm"
+							checked={mock.simulateUnsupportedRouter}
+							onCheckedChange={setDevSimulateUnsupportedRouter}
 						/>
 					</div>
 				</div>

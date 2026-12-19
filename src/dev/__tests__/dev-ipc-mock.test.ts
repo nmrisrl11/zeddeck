@@ -16,6 +16,7 @@ import {
 	applyConnectPreset,
 	applyDiagnosticPreset,
 	applyNotificationStatusPreset,
+	applyRouterPreset,
 	applyUpdaterPreset,
 	enterDemoSession,
 	exitDemoSession,
@@ -36,6 +37,8 @@ import {
 	setDevMockLatency,
 	setDevPassthroughNativeNotification,
 	setDevPrivilegeMode,
+	setDevRouterPreset,
+	setDevSimulateUnsupportedRouter,
 	uninstallDevIpcMock,
 } from "@/dev/ipc/mock";
 import { DEV_ROUTER_INFO } from "@/dev/scenarios/session";
@@ -900,5 +903,259 @@ describe("dev IPC mock shim, sim actions & live/demo isolation", () => {
 			setDevMockLatency(0);
 			vi.useRealTimers();
 		}
+	});
+
+	it("round-trips loginPath and adapterId across saved profiles and connect commands with strict validation", async () => {
+		expect(enterDemoSession()).toBe(true);
+
+		const saved = (await window.__TAURI_INTERNALS__?.invoke("save_router_profile", {
+			payload: {
+				name: "FiberHome Lab",
+				gatewayUrl: "https://192.168.10.1",
+				username: "admin",
+				savePassword: true,
+				loginPath: " /fh/ ",
+				adapterId: "zte_lua_v9",
+			},
+		})) as { id: string; loginPath: string | null; adapterId: string | null };
+		expect(saved.loginPath).toBe("/fh");
+		expect(saved.adapterId).toBe("zte_lua_v9");
+
+		const legacyProfile = (await window.__TAURI_INTERNALS__?.invoke("get_saved_profile", {})) as {
+			gatewayUrl: string;
+			loginPath: string | null;
+			adapterId: string | null;
+		};
+		expect(legacyProfile.gatewayUrl).toBe("https://192.168.10.1");
+		expect(legacyProfile.loginPath).toBe("/fh");
+		expect(legacyProfile.adapterId).toBe("zte_lua_v9");
+
+		const allProfiles = (await window.__TAURI_INTERNALS__?.invoke("get_saved_profiles", {})) as {
+			activeProfileId: string | null;
+			profiles: Array<{ id: string; loginPath?: string | null; adapterId?: string | null }>;
+		};
+		expect(allProfiles.activeProfileId).toBe(saved.id);
+		expect(allProfiles.profiles.find((p) => p.id === saved.id)?.loginPath).toBe("/fh");
+
+		// Root "/" normalizes to null on save
+		const rootSaved = (await window.__TAURI_INTERNALS__?.invoke("save_router_profile", {
+			payload: {
+				id: saved.id,
+				name: "FiberHome Root",
+				gatewayUrl: "https://192.168.10.1",
+				username: "admin",
+				loginPath: "/",
+			},
+		})) as { loginPath: string | null; adapterId: string | null };
+		expect(rootSaved.loginPath).toBeNull();
+		expect(rootSaved.adapterId).toBe("zte_lua_v9");
+
+		// Invalid loginPath values reject with validationError
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("save_router_profile", {
+				payload: {
+					name: "Bad Path",
+					gatewayUrl: "https://192.168.10.1",
+					username: "admin",
+					loginPath: "/../admin",
+				},
+			}),
+		).rejects.toMatchObject({ code: "validationError" });
+
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("connect_router", {
+				payload: {
+					gateway: "https://192.168.1.1",
+					username: "admin",
+					password: "secret",
+					save: false,
+					loginPath: "no-leading-slash",
+				},
+			}),
+		).rejects.toMatchObject({ code: "validationError" });
+
+		// Valid connect_router returns RouterInfo with capabilities and saves loginPath when save: true
+		const connected = (await window.__TAURI_INTERNALS__?.invoke("connect_router", {
+			payload: {
+				gateway: "https://192.168.50.1",
+				username: "adminpldt",
+				password: "synthetic-password",
+				save: true,
+				profileName: "PLDT Custom Portal",
+				loginPath: "/PLDTadminLogin",
+				adapterId: "zte_lua_v9",
+			},
+		})) as {
+			model: string;
+			gatewayUrl: string;
+			capabilities?: { adapterId: string; ponOptical: boolean };
+		};
+		expect(connected.model).toBe("F670L");
+		expect(connected.gatewayUrl).toBe("https://192.168.50.1");
+		expect(connected.capabilities?.adapterId).toBe("zte_lua_v9");
+		expect(connected.capabilities?.ponOptical).toBe(true);
+
+		const savedAfterConnect = (await window.__TAURI_INTERNALS__?.invoke(
+			"get_saved_profile",
+			{},
+		)) as { gatewayUrl: string; loginPath: string | null; adapterId: string | null };
+		expect(savedAfterConnect.gatewayUrl).toBe("https://192.168.50.1");
+		expect(savedAfterConnect.loginPath).toBe("/PLDTadminLogin");
+		expect(savedAfterConnect.adapterId).toBe("zte_lua_v9");
+
+		// connect_saved_router & connect_saved_profile return capabilities and honor active preset
+		setDevRouterPreset("genericF6600p");
+		const viaSaved = (await window.__TAURI_INTERNALS__?.invoke("connect_saved_router", {})) as {
+			model: string;
+			gatewayUrl: string;
+			capabilities?: { adapterId: string; adapterLabel: string };
+		};
+		expect(viaSaved.model).toBe("F6600P");
+		expect(viaSaved.gatewayUrl).toBe("https://192.168.50.1");
+		expect(viaSaved.capabilities?.adapterId).toBe("zte_lua_v9");
+		expect(viaSaved.capabilities?.adapterLabel).toBe("ZTE Lua/XML (V9+)");
+
+		const viaProfile = (await window.__TAURI_INTERNALS__?.invoke("connect_saved_profile", {
+			profileId: saved.id,
+		})) as { model: string; gatewayUrl: string; capabilities?: { adapterId: string } };
+		expect(viaProfile.model).toBe("F6600P");
+		expect(viaProfile.gatewayUrl).toBe("https://192.168.10.1");
+		expect(viaProfile.capabilities?.adapterId).toBe("zte_lua_v9");
+	});
+
+	it("enforces simulated RouterCapabilities with unsupportedFeature errors on Restricted ISP preset and allows supported features", async () => {
+		expect(enterDemoSession()).toBe(true);
+		expect(applyRouterPreset("restrictedIsp")).toBe(true);
+
+		expect(getDevIpcMockSnapshot().routerPreset).toBe("restrictedIsp");
+		expect(useRouterStore.getState().dashboard?.info.model).toBe("F670L (ISP-Locked)");
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("unsupported");
+		expect(useRouterStore.getState().dhcpStatus).toBe("unsupported");
+		expect(useRouterStore.getState().wifiRfStatus).toBe("unsupported");
+		expect(useRouterStore.getState().portForwardingStatus).toBe("unsupported");
+		expect(useRouterStore.getState().urlFilterStatus).toBe("unsupported");
+		expect(useRouterStore.getState().securityStatus).toBe("unsupported");
+		expect(useRouterStore.getState().ddnsStatus).toBe("unsupported");
+		expect(useRouterStore.getState().routerLogsStatus).toBe("unsupported");
+		expect(useRouterStore.getState().routerDiagnosticUnsupported).toBe(true);
+
+		// fetch_dashboard_state returns capabilities on RouterInfo
+		const dash = (await window.__TAURI_INTERNALS__?.invoke("fetch_dashboard_state", {})) as {
+			info: { model: string; capabilities?: { ponOptical: boolean; wifiNetworks: boolean } };
+		};
+		expect(dash.info.model).toBe("F670L (ISP-Locked)");
+		expect(dash.info.capabilities?.ponOptical).toBe(false);
+		expect(dash.info.capabilities?.wifiNetworks).toBe(true);
+
+		// All disabled capabilities throw structured unsupportedFeature errors matching Rust
+		const disabledCalls: Array<[string, Record<string, unknown>]> = [
+			["get_pon_optical_info", {}],
+			["get_dhcp_state", {}],
+			[
+				"save_dhcp_static_lease",
+				{
+					payload: {
+						id: null,
+						name: "NAS",
+						macAddress: "02:00:00:00:00:55",
+						ipAddress: "192.168.1.55",
+					},
+				},
+			],
+			["get_wifi_rf_configs", {}],
+			["get_port_forwarding_rules", {}],
+			["get_url_filter_state", {}],
+			["get_router_security_state", {}],
+			["get_ddns_config", {}],
+			["run_router_diagnostic", { request: { kind: "ping", target: "1.1.1.1" } }],
+			["get_router_logs", {}],
+			["reboot_router", {}],
+		];
+
+		for (const [cmd, args] of disabledCalls) {
+			await expect(window.__TAURI_INTERNALS__?.invoke(cmd, args)).rejects.toMatchObject({
+				code: "unsupportedFeature",
+				message: expect.stringContaining("Not supported on this router model or firmware:"),
+			});
+		}
+
+		// Enabled capabilities continue to work on Restricted ISP
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("get_wifi_advanced_settings", {}),
+		).resolves.toBeDefined();
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("scan_surrounding_wifi", { band: "5G" }),
+		).resolves.toBeDefined();
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("get_wlan_mac_filter_state", {}),
+		).resolves.toBeDefined();
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("change_admin_password", {
+				payload: { currentPassword: "oldPassword1!", newPassword: "newPassword2!" },
+			}),
+		).resolves.toBeUndefined();
+
+		// Switching to Generic F6600P restores full capabilities cleanly
+		expect(applyRouterPreset("genericF6600p")).toBe(true);
+		expect(useRouterStore.getState().dashboard?.info.model).toBe("F6600P");
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("ready");
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("get_pon_optical_info", {}),
+		).resolves.toBeDefined();
+		await expect(window.__TAURI_INTERNALS__?.invoke("reboot_router", {})).resolves.toBeUndefined();
+	});
+
+	it("simulates unsupportedRouter on connect fault toggle, unknown adapterId, and Connect Screen preset", async () => {
+		expect(enterDemoSession()).toBe(true);
+
+		// Unknown explicit adapterId fails with unsupportedRouter
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("connect_router", {
+				payload: {
+					gateway: "https://192.168.1.1",
+					username: "admin",
+					password: "secret",
+					save: false,
+					adapterId: "unknown_vendor_v1",
+				},
+			}),
+		).rejects.toMatchObject({ code: "unsupportedRouter" });
+
+		// Fault toggle forces unsupportedRouter across all connect IPC commands
+		setDevSimulateUnsupportedRouter(true);
+		expect(getDevIpcMockSnapshot().simulateUnsupportedRouter).toBe(true);
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("connect_router", {
+				payload: {
+					gateway: "https://192.168.1.1",
+					username: "admin",
+					password: "secret",
+					save: false,
+				},
+			}),
+		).rejects.toMatchObject({ code: "unsupportedRouter" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("connect_saved_router", {}),
+		).rejects.toMatchObject({ code: "unsupportedRouter" });
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("connect_saved_profile", { profileId: "sim-profile-1" }),
+		).rejects.toMatchObject({ code: "unsupportedRouter" });
+
+		setDevSimulateUnsupportedRouter(false);
+		await expect(
+			window.__TAURI_INTERNALS__?.invoke("connect_saved_router", {}),
+		).resolves.toMatchObject({ model: "F670L" });
+
+		// Connect screen preset applies unsupportedRouter error directly
+		applyConnectPreset("unsupportedRouter");
+		expect(useRouterStore.getState().connection).toMatchObject({
+			status: "error",
+			error: { code: "unsupportedRouter" },
+		});
+
+		// Exiting Demo resets preset and fault flags cleanly
+		exitDemoSession();
+		expect(getDevIpcMockSnapshot().routerPreset).toBe("pldtF670l");
+		expect(getDevIpcMockSnapshot().simulateUnsupportedRouter).toBe(false);
 	});
 });

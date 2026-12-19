@@ -13,8 +13,9 @@ import {
 } from "@/dev/ipc/fetch-bridge";
 import { dispatchDevIpcCommand, MUTATING_IPC_COMMANDS } from "@/dev/ipc/handlers";
 import type { DevPrivilegeMode } from "@/dev/ipc/network-handlers";
+import type { DevRouterPresetId } from "@/dev/scenarios/session";
 
-export type { DevPrivilegeMode };
+export type { DevPrivilegeMode, DevRouterPresetId };
 export type MockLatencyMs = 0 | 400 | 1500;
 export type DevIpcInterceptMode = "none" | "internals" | "fetch";
 
@@ -23,6 +24,8 @@ export interface DevIpcMockSnapshot {
 	readonly mode: DevIpcInterceptMode;
 	readonly latencyMs: MockLatencyMs;
 	readonly privilegeMode: DevPrivilegeMode;
+	readonly routerPreset: DevRouterPresetId;
+	readonly simulateUnsupportedRouter: boolean;
 	readonly forceNextMutationError: boolean;
 	readonly passthroughNativeNotification: boolean;
 	readonly hasRealTauri: boolean;
@@ -64,6 +67,8 @@ let snapshot: DevIpcMockSnapshot = {
 	mode: "none",
 	latencyMs: 0,
 	privilegeMode: "adminpldt",
+	routerPreset: "pldtF670l",
+	simulateUnsupportedRouter: false,
 	forceNextMutationError: false,
 	passthroughNativeNotification: false,
 	hasRealTauri: detectInitialRealTauri(),
@@ -116,7 +121,11 @@ async function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Prom
 		};
 	}
 
-	return dispatchDevIpcCommand(cmd, args, snapshot.privilegeMode);
+	return dispatchDevIpcCommand(cmd, args, {
+		privilegeMode: snapshot.privilegeMode,
+		routerPreset: snapshot.routerPreset,
+		simulateUnsupportedRouter: snapshot.simulateUnsupportedRouter,
+	});
 }
 
 export function getDevIpcMockSnapshot(): DevIpcMockSnapshot {
@@ -209,6 +218,8 @@ export function uninstallDevIpcMock(): void {
 		active: false,
 		mode: "none",
 		privilegeMode: "adminpldt",
+		routerPreset: "pldtF670l",
+		simulateUnsupportedRouter: false,
 		forceNextMutationError: false,
 		passthroughNativeNotification: false,
 		hasRealTauri: detectInitialRealTauri(),
@@ -221,6 +232,14 @@ export function setDevMockLatency(latencyMs: MockLatencyMs): void {
 
 export function setDevPrivilegeMode(privilegeMode: DevPrivilegeMode): void {
 	updateSnapshot({ privilegeMode });
+}
+
+export function setDevRouterPreset(routerPreset: DevRouterPresetId): void {
+	updateSnapshot({ routerPreset });
+}
+
+export function setDevSimulateUnsupportedRouter(enabled: boolean): void {
+	updateSnapshot({ simulateUnsupportedRouter: enabled });
 }
 
 export function setDevForceNextMutationError(enabled: boolean): void {

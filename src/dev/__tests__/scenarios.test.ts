@@ -18,9 +18,13 @@ import {
 import {
 	buildDemoSessionSlice,
 	CONNECT_ERROR_PRESETS,
+	countEnabledCapabilities,
 	DEV_MULTI_PROFILES,
+	DEV_ROUTER_PRESETS,
 	DEV_SINGLE_PROFILES,
 	NOTIFICATION_STATUS_PRESETS,
+	RESTRICTED_ISP_CAPABILITIES,
+	toLegacyProfile,
 	UPDATER_STATUS_PRESETS,
 } from "@/dev/scenarios/session";
 import { WORST_CASE_DEVICE_LABELS, WORST_CASE_DEVICES } from "@/dev/scenarios/stress";
@@ -107,7 +111,9 @@ describe("dev scenarios presets", () => {
 			"unreachable",
 			"invalidGateway",
 			"keychainError",
+			"unsupportedRouter",
 		]);
+		expect(CONNECT_ERROR_PRESETS.unsupportedRouter.code).toBe("unsupportedRouter");
 		expect(NOTIFICATION_STATUS_PRESETS.unsupported.supported).toBe(false);
 		expect(UPDATER_STATUS_PRESETS.available.latestVersion).toBe("1.1.0");
 		expect(UPDATER_STATUS_PRESETS.available.releaseNotes).toContain("v1.1.0");
@@ -141,5 +147,70 @@ describe("dev scenarios presets", () => {
 		for (const rule of DEFAULT_SIM_PORT_FORWARDING) {
 			expect(rule.internalClient).toMatch(/^192\.168\.1\.\d+$/);
 		}
+	});
+
+	it("defines PLDT F670L, Generic F6600P, and Restricted ISP router presets with accurate capabilities and loginPath metadata", () => {
+		const pldt = DEV_ROUTER_PRESETS.pldtF670l;
+		expect(pldt.info.model).toBe("F670L");
+		expect(pldt.defaultLoginPath).toBe("/PLDTadminLogin");
+		expect(pldt.info.capabilities?.adapterId).toBe("zte_lua_v9");
+		expect(pldt.info.capabilities?.adapterLabel).toBe("ZTE Lua/XML (V9+)");
+		expect(countEnabledCapabilities(pldt.info.capabilities!)).toEqual({ enabled: 16, total: 16 });
+
+		const generic = DEV_ROUTER_PRESETS.genericF6600p;
+		expect(generic.info.model).toBe("F6600P");
+		expect(generic.defaultLoginPath).toBeNull();
+		expect(generic.info.capabilities?.adapterId).toBe("zte_lua_v9");
+		expect(generic.info.capabilities?.adapterLabel).toBe("ZTE Lua/XML (V9+)");
+		expect(countEnabledCapabilities(generic.info.capabilities!)).toEqual({
+			enabled: 16,
+			total: 16,
+		});
+
+		const restricted = DEV_ROUTER_PRESETS.restrictedIsp;
+		expect(restricted.info.model).toBe("F670L (ISP-Locked)");
+		expect(restricted.info.capabilities).toEqual(RESTRICTED_ISP_CAPABILITIES);
+		expect(countEnabledCapabilities(restricted.info.capabilities!)).toEqual({
+			enabled: 6,
+			total: 16,
+		});
+		expect(restricted.info.capabilities).toMatchObject({
+			ponOptical: false,
+			dhcpStaticLeases: false,
+			wifiNetworks: true,
+			wifiRadioAdvanced: true,
+			wifiManualRf: false,
+			wifiNearbyScan: true,
+			wlanMacFilter: true,
+			scheduledBlocking: true,
+			portForwarding: false,
+			urlFilter: false,
+			routerSecurity: false,
+			ddns: false,
+			routerDiagnostics: false,
+			routerLogs: false,
+			adminPasswordChange: true,
+			reboot: false,
+		});
+
+		// Restricted ISP demo session slice marks disabled capability slices unsupported
+		const restrictedSlice = buildDemoSessionSlice(1_750_000_000_000, "restrictedIsp");
+		expect(restrictedSlice.dashboard?.info.model).toBe("F670L (ISP-Locked)");
+		expect(restrictedSlice.ponOpticalStatus).toBe("unsupported");
+		expect(restrictedSlice.dhcpStatus).toBe("unsupported");
+		expect(restrictedSlice.wifiRfStatus).toBe("unsupported");
+		expect(restrictedSlice.portForwardingStatus).toBe("unsupported");
+		expect(restrictedSlice.urlFilterStatus).toBe("unsupported");
+		expect(restrictedSlice.securityStatus).toBe("unsupported");
+		expect(restrictedSlice.ddnsStatus).toBe("unsupported");
+		expect(restrictedSlice.routerLogsStatus).toBe("unsupported");
+		expect(restrictedSlice.routerDiagnosticUnsupported).toBe(true);
+
+		// Legacy profile conversion preserves loginPath and adapterId
+		const legacy = toLegacyProfile(DEV_MULTI_PROFILES);
+		expect(legacy?.loginPath).toBe("/PLDTadminLogin");
+		expect(legacy?.adapterId).toBe("zte_lua_v9");
+		expect(DEV_MULTI_PROFILES.profiles[1]?.loginPath).toBeNull();
+		expect(DEV_MULTI_PROFILES.profiles[2]?.loginPath).toBe("/fh");
 	});
 });

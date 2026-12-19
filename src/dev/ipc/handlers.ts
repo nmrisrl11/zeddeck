@@ -10,23 +10,91 @@ import {
 	SIM_NEARBY_5G,
 } from "@/dev/scenarios/network";
 import {
-	DEV_ROUTER_INFO,
+	cloneDevRouterInfo,
+	CONNECT_ERROR_PRESETS,
+	getDevRouterPreset,
 	NOTIFICATION_STATUS_PRESETS,
 	toLegacyProfile,
 	UPDATER_STATUS_PRESETS,
+	type DevRouterPresetId,
 } from "@/dev/scenarios/session";
 import { createNetworkTelemetry } from "@/dev/scenarios/telemetry";
+import { resolveRouterCapabilities, type RouterCapabilityKey } from "@/lib/router-capabilities";
+import { normalizeLoginPath, validateLoginPath } from "@/lib/validators";
 import { useRouterStore } from "@/stores/router-store";
 import type {
 	AdminPasswordPayload,
 	ConnectRouterPayload,
 	DashboardState,
 	DiagnosticRequest,
+	RouterErrorPayload,
 	SavedRouterProfile,
 	SaveRouterProfilePayload,
 	WakeOnLanResult,
 	WifiBand,
 } from "@/types/router";
+
+export interface DevIpcDispatchContext {
+	readonly privilegeMode: DevPrivilegeMode;
+	readonly routerPreset: DevRouterPresetId;
+	readonly simulateUnsupportedRouter: boolean;
+}
+
+interface CommandCapabilityRequirement {
+	readonly key: RouterCapabilityKey;
+	readonly label: string;
+}
+
+const SUPPORTED_MOCK_ADAPTER_IDS: ReadonlySet<string> = new Set(["zte_lua_v9"]);
+const CONTROL_CHAR_PATTERN = /\p{Cc}/u;
+
+const COMMAND_CAPABILITY_REQUIREMENTS: Readonly<Record<string, CommandCapabilityRequirement>> = {
+	get_pon_optical_info: { key: "ponOptical", label: "Fiber / PON optical telemetry" },
+	get_dhcp_state: { key: "dhcpStaticLeases", label: "DHCP & static IP leases" },
+	save_dhcp_static_lease: { key: "dhcpStaticLeases", label: "DHCP & static IP leases" },
+	delete_dhcp_static_lease: { key: "dhcpStaticLeases", label: "DHCP & static IP leases" },
+	update_wifi_network: { key: "wifiNetworks", label: "Wi-Fi network configuration" },
+	get_wifi_advanced_settings: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+	set_wifi_radio_enabled: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+	set_wifi_radio_schedule: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+	set_band_steering_enabled: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+	update_band_steering_config: {
+		key: "wifiRadioAdvanced",
+		label: "Advanced Wi-Fi radio controls",
+	},
+	set_isolate_all_ssid: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+	set_wps_enabled: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+	trigger_channel_refresh: { key: "wifiRadioAdvanced", label: "Advanced Wi-Fi radio controls" },
+	get_wifi_rf_configs: { key: "wifiManualRf", label: "Manual Wi-Fi RF channel & power controls" },
+	update_wifi_rf_config: {
+		key: "wifiManualRf",
+		label: "Manual Wi-Fi RF channel & power controls",
+	},
+	scan_surrounding_wifi: { key: "wifiNearbyScan", label: "Nearby Wi-Fi spectrum scan" },
+	get_wlan_mac_filter_state: { key: "wlanMacFilter", label: "WLAN MAC filtering" },
+	set_wlan_mac_filter_policy: { key: "wlanMacFilter", label: "WLAN MAC filtering" },
+	save_wlan_mac_filter_rule: { key: "wlanMacFilter", label: "WLAN MAC filtering" },
+	delete_wlan_mac_filter_rule: { key: "wlanMacFilter", label: "WLAN MAC filtering" },
+	save_parental_control: { key: "scheduledBlocking", label: "Scheduled internet blocking" },
+	delete_parental_control: { key: "scheduledBlocking", label: "Scheduled internet blocking" },
+	get_port_forwarding_rules: { key: "portForwarding", label: "Port Forwarding (NAT)" },
+	save_port_forwarding_rule: { key: "portForwarding", label: "Port Forwarding (NAT)" },
+	delete_port_forwarding_rule: { key: "portForwarding", label: "Port Forwarding (NAT)" },
+	get_url_filter_state: { key: "urlFilter", label: "URL & website filtering" },
+	set_url_filter_policy: { key: "urlFilter", label: "URL & website filtering" },
+	save_url_filter_rule: { key: "urlFilter", label: "URL & website filtering" },
+	delete_url_filter_rule: { key: "urlFilter", label: "URL & website filtering" },
+	get_router_security_state: { key: "routerSecurity", label: "Firewall, DMZ & UPnP controls" },
+	update_dmz_config: { key: "routerSecurity", label: "Firewall, DMZ & UPnP controls" },
+	update_firewall_config: { key: "routerSecurity", label: "Firewall, DMZ & UPnP controls" },
+	update_upnp_config: { key: "routerSecurity", label: "Firewall, DMZ & UPnP controls" },
+	get_ddns_config: { key: "ddns", label: "Dynamic DNS (DDNS)" },
+	update_ddns_config: { key: "ddns", label: "Dynamic DNS (DDNS)" },
+	run_router_diagnostic: { key: "routerDiagnostics", label: "Router-side network diagnostics" },
+	get_router_logs: { key: "routerLogs", label: "Router system logs" },
+	change_admin_password: { key: "adminPasswordChange", label: "Router admin password change" },
+	reboot_router: { key: "reboot", label: "Remote router reboot" },
+};
 
 let nextProfileId = 500;
 let demoDisconnectHook: (() => void) | null = null;
@@ -77,11 +145,75 @@ function clone<T>(value: T): T {
 	return structuredClone(value);
 }
 
-function getCurrentDashboard(): DashboardState {
+function assertSimulatedCapability(cmd: string, routerPreset: DevRouterPresetId): void {
+	const requirement = COMMAND_CAPABILITY_REQUIREMENTS[cmd];
+	if (!requirement) return;
+	const preset = getDevRouterPreset(routerPreset);
+	const capabilities = resolveRouterCapabilities(preset.info);
+	if (!capabilities[requirement.key]) {
+		const error: RouterErrorPayload = {
+			code: "unsupportedFeature",
+			message: `Not supported on this router model or firmware: ${requirement.label} is unavailable on ${preset.info.model}.`,
+		};
+		throw error;
+	}
+}
+
+function validateAndNormalizeMockLoginPath(raw: string | null | undefined): string | null {
+	const validationError = validateLoginPath(raw);
+	if (validationError !== null) {
+		const error: RouterErrorPayload = {
+			code: "validationError",
+			message: `Validation error: ${validationError}`,
+		};
+		throw error;
+	}
+	return normalizeLoginPath(raw);
+}
+
+function validateAndNormalizeMockAdapterId(
+	raw: string | null | undefined,
+	requireSupported: boolean,
+): string | null {
+	if (raw == null) return null;
+	const trimmed = raw.trim();
+	if (trimmed.length === 0) return null;
+	if (trimmed.length > 64 || CONTROL_CHAR_PATTERN.test(trimmed)) {
+		const error: RouterErrorPayload = {
+			code: "validationError",
+			message: "Validation error: Adapter identifier is invalid.",
+		};
+		throw error;
+	}
+	if (requireSupported && !SUPPORTED_MOCK_ADAPTER_IDS.has(trimmed)) {
+		const error: RouterErrorPayload = {
+			code: "unsupportedRouter",
+			message: `Unsupported router model or firmware: Adapter "${trimmed}" is not supported.`,
+		};
+		throw error;
+	}
+	return trimmed;
+}
+
+function assertSupportedRouterOnConnect(simulateUnsupportedRouter: boolean): void {
+	if (simulateUnsupportedRouter) {
+		throw { ...CONNECT_ERROR_PRESETS.unsupportedRouter };
+	}
+}
+
+function getCurrentDashboard(routerPreset: DevRouterPresetId): DashboardState {
 	const current = useRouterStore.getState().dashboard;
+	const presetInfo = cloneDevRouterInfo(routerPreset);
 	if (current) {
+		const cloned = clone(current);
 		return {
-			...clone(current),
+			...cloned,
+			info: {
+				...cloned.info,
+				capabilities: cloned.info.capabilities
+					? { ...cloned.info.capabilities }
+					: presetInfo.capabilities,
+			},
 			status: { ...current.status, lastSyncedAt: Math.floor(Date.now() / 1000) },
 		};
 	}
@@ -89,7 +221,7 @@ function getCurrentDashboard(): DashboardState {
 	const { wifi } = buildWifiPreset("default");
 	const { parentalControls } = buildAccessControlPreset("default");
 	return {
-		info: { ...DEV_ROUTER_INFO },
+		info: presetInfo,
 		status: buildRouterStatus(devices),
 		devices,
 		wifi,
@@ -100,9 +232,20 @@ function getCurrentDashboard(): DashboardState {
 export function dispatchDevIpcCommand(
 	cmd: string,
 	args: Record<string, unknown>,
-	privilegeMode: DevPrivilegeMode = "adminpldt",
+	context: Partial<DevIpcDispatchContext> = {},
 ): unknown {
-	const networkMatch = dispatchDevNetworkCommand(cmd, args, getCurrentDashboard, privilegeMode);
+	const privilegeMode: DevPrivilegeMode = context.privilegeMode ?? "adminpldt";
+	const routerPreset: DevRouterPresetId = context.routerPreset ?? "pldtF670l";
+	const simulateUnsupportedRouter = context.simulateUnsupportedRouter ?? false;
+
+	assertSimulatedCapability(cmd, routerPreset);
+
+	const networkMatch = dispatchDevNetworkCommand(
+		cmd,
+		args,
+		() => getCurrentDashboard(routerPreset),
+		privilegeMode,
+	);
 	if (networkMatch.handled) {
 		return networkMatch.result;
 	}
@@ -126,13 +269,32 @@ export function dispatchDevIpcCommand(
 			return clone(store.savedProfiles);
 		case "save_router_profile": {
 			const payload = args.payload as SaveRouterProfilePayload;
+			const trimmedGateway = payload.gatewayUrl.trim();
+			const trimmedUser = payload.username.trim();
+			const loginPath = validateAndNormalizeMockLoginPath(payload.loginPath);
+			const validatedAdapterId = validateAndNormalizeMockAdapterId(payload.adapterId, false);
+			const requestedId = payload.id?.trim() ?? "";
+			const existingProfile =
+				(requestedId
+					? store.savedProfiles.profiles.find((p) => p.id === requestedId)
+					: store.savedProfiles.profiles.find(
+							(p) => p.gatewayUrl === trimmedGateway && p.username === trimmedUser,
+						)) ?? null;
+			const resolvedAdapterId =
+				validatedAdapterId ??
+				(existingProfile && existingProfile.gatewayUrl === trimmedGateway
+					? (existingProfile.adapterId ?? null)
+					: null);
+
 			const saved: SavedRouterProfile = {
-				id: payload.id || `sim-profile-${nextProfileId++}`,
+				id: requestedId || existingProfile?.id || `sim-profile-${nextProfileId++}`,
 				name: payload.name.trim(),
-				gatewayUrl: payload.gatewayUrl.trim(),
-				username: payload.username.trim(),
+				gatewayUrl: trimmedGateway,
+				username: trimmedUser,
 				hasSavedPassword: payload.savePassword !== false,
-				lastConnectedAt: Math.floor(Date.now() / 1000),
+				lastConnectedAt: existingProfile?.lastConnectedAt ?? Math.floor(Date.now() / 1000),
+				loginPath,
+				adapterId: resolvedAdapterId,
 			};
 			const existing = store.savedProfiles.profiles.filter((p) => p.id !== saved.id);
 			const nextStore = { activeProfileId: saved.id, profiles: [...existing, saved] };
@@ -165,15 +327,103 @@ export function dispatchDevIpcCommand(
 			});
 			return undefined;
 		case "connect_router": {
+			assertSupportedRouterOnConnect(simulateUnsupportedRouter);
 			const payload = args.payload as ConnectRouterPayload;
-			return { ...DEV_ROUTER_INFO, gatewayUrl: payload.gateway };
+			const loginPath = validateAndNormalizeMockLoginPath(payload.loginPath);
+			const adapterId = validateAndNormalizeMockAdapterId(payload.adapterId, true);
+			const info = cloneDevRouterInfo(routerPreset, payload.gateway);
+			const resolvedAdapterId = adapterId ?? info.capabilities?.adapterId ?? "zte_lua_v9";
+
+			if (payload.save) {
+				const trimmedUser = payload.username.trim();
+				const requestedId = payload.profileId?.trim() ?? "";
+				const matched =
+					(requestedId
+						? store.savedProfiles.profiles.find((p) => p.id === requestedId)
+						: store.savedProfiles.profiles.find(
+								(p) => p.gatewayUrl === info.gatewayUrl && p.username === trimmedUser,
+							)) ?? null;
+				const saved: SavedRouterProfile = {
+					id: requestedId || matched?.id || `sim-profile-${nextProfileId++}`,
+					name: payload.profileName?.trim() || matched?.name || `Router (${info.gatewayUrl})`,
+					gatewayUrl: info.gatewayUrl,
+					username: trimmedUser,
+					hasSavedPassword: true,
+					lastConnectedAt: Date.now(),
+					loginPath,
+					adapterId: resolvedAdapterId,
+				};
+				const remaining = store.savedProfiles.profiles.filter((p) => p.id !== saved.id);
+				const nextStore = { activeProfileId: saved.id, profiles: [...remaining, saved] };
+				useRouterStore.setState({
+					savedProfiles: nextStore,
+					savedProfile: toLegacyProfile(nextStore),
+				});
+			}
+
+			return info;
 		}
-		case "connect_saved_router":
-		case "connect_saved_profile":
-			return {
-				...DEV_ROUTER_INFO,
-				gatewayUrl: store.savedProfile?.gatewayUrl ?? DEV_ROUTER_INFO.gatewayUrl,
-			};
+		case "connect_saved_router": {
+			assertSupportedRouterOnConnect(simulateUnsupportedRouter);
+			const active =
+				store.savedProfiles.profiles.find((p) => p.id === store.savedProfiles.activeProfileId) ??
+				store.savedProfiles.profiles[0] ??
+				null;
+			const loginPath = active?.loginPath ?? store.savedProfile?.loginPath;
+			const adapterId = active?.adapterId ?? store.savedProfile?.adapterId;
+			validateAndNormalizeMockLoginPath(loginPath);
+			const validatedAdapterId = validateAndNormalizeMockAdapterId(adapterId, true);
+			const info = cloneDevRouterInfo(
+				routerPreset,
+				active?.gatewayUrl ?? store.savedProfile?.gatewayUrl,
+			);
+			const resolvedAdapterId = validatedAdapterId ?? info.capabilities?.adapterId ?? "zte_lua_v9";
+
+			if (active) {
+				const nextProfiles = store.savedProfiles.profiles.map((p) =>
+					p.id === active.id
+						? { ...p, lastConnectedAt: Date.now(), adapterId: resolvedAdapterId }
+						: p,
+				);
+				const nextStore = { activeProfileId: active.id, profiles: nextProfiles };
+				useRouterStore.setState({
+					savedProfiles: nextStore,
+					savedProfile: toLegacyProfile(nextStore),
+				});
+			}
+			return info;
+		}
+		case "connect_saved_profile": {
+			assertSupportedRouterOnConnect(simulateUnsupportedRouter);
+			const profileId = String(args.profileId ?? "").trim();
+			const matched =
+				store.savedProfiles.profiles.find((p) => p.id === profileId) ??
+				store.savedProfiles.profiles.find((p) => p.id === store.savedProfiles.activeProfileId) ??
+				null;
+			const loginPath = matched?.loginPath ?? store.savedProfile?.loginPath;
+			const adapterId = matched?.adapterId ?? store.savedProfile?.adapterId;
+			validateAndNormalizeMockLoginPath(loginPath);
+			const validatedAdapterId = validateAndNormalizeMockAdapterId(adapterId, true);
+			const info = cloneDevRouterInfo(
+				routerPreset,
+				matched?.gatewayUrl ?? store.savedProfile?.gatewayUrl,
+			);
+			const resolvedAdapterId = validatedAdapterId ?? info.capabilities?.adapterId ?? "zte_lua_v9";
+
+			if (matched) {
+				const nextProfiles = store.savedProfiles.profiles.map((p) =>
+					p.id === matched.id
+						? { ...p, lastConnectedAt: Date.now(), adapterId: resolvedAdapterId }
+						: p,
+				);
+				const nextStore = { activeProfileId: matched.id, profiles: nextProfiles };
+				useRouterStore.setState({
+					savedProfiles: nextStore,
+					savedProfile: toLegacyProfile(nextStore),
+				});
+			}
+			return info;
+		}
 		case "disconnect_router": {
 			if (demoDisconnectHook) {
 				const hook = demoDisconnectHook;
@@ -191,13 +441,13 @@ export function dispatchDevIpcCommand(
 			if (privilegeMode === "admin") {
 				throw {
 					code: "unsupportedPrivilege",
-					message: "Standard router account does not permit remote reboot. Sign in with adminpldt.",
+					message: "Standard router account does not permit remote reboot. Sign in as superadmin.",
 				};
 			}
 			return undefined;
 		}
 		case "fetch_dashboard_state":
-			return getCurrentDashboard();
+			return getCurrentDashboard(routerPreset);
 		case "scan_surrounding_wifi":
 			return clone((args.band as WifiBand) === "5G" ? SIM_NEARBY_5G : SIM_NEARBY_24G);
 		case "get_network_telemetry":

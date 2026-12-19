@@ -27,7 +27,7 @@ function clone<T>(value: T): T {
 function throwPortForwardingUnsupported(): never {
 	throw {
 		code: "unsupportedPrivilege",
-		message: "Port Forwarding requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+		message: "Port Forwarding requires a superadmin router account.",
 	};
 }
 
@@ -236,8 +236,7 @@ export function dispatchDevNetworkCommand(
 			if (privilegeMode === "admin") {
 				throw {
 					code: "unsupportedPrivilege",
-					message:
-						"Fiber / PON optical telemetry requires superadmin (adminpldt) access on PLDT ZTE F670L.",
+					message: "Fiber / PON optical telemetry requires a superadmin router account.",
 				};
 			}
 			return { handled: true, result: clone(store.ponOpticalInfo ?? DEFAULT_SIM_PON_OPTICAL) };

@@ -13,33 +13,155 @@ import {
 	SIM_NEARBY_5G,
 } from "@/dev/scenarios/network";
 import { buildTelemetryHistoryPreset } from "@/dev/scenarios/telemetry";
+import { DEFAULT_ZTE_LUA_CAPABILITIES } from "@/lib/router-capabilities";
 import type { RouterStoreState } from "@/stores/router-store";
 import type {
 	AppUpdateStatus,
 	NotificationStatus,
+	RouterCapabilities,
 	RouterErrorPayload,
 	RouterInfo,
 	SavedProfile,
 	SavedProfilesStore,
 } from "@/types/router";
 
+export type DevRouterPresetId = "pldtF670l" | "genericF6600p" | "restrictedIsp";
+
+export interface DevRouterPreset {
+	readonly id: DevRouterPresetId;
+	readonly label: string;
+	readonly shortLabel: string;
+	readonly defaultUsername: string;
+	readonly defaultLoginPath: string | null;
+	readonly info: RouterInfo;
+}
+
 export type ConnectErrorPresetId =
 	| "invalidCredentials"
 	| "sessionLocked"
 	| "unreachable"
 	| "invalidGateway"
-	| "keychainError";
+	| "keychainError"
+	| "unsupportedRouter";
 
 export type NotificationPresetId = "granted" | "denied" | "prompt" | "unsupported";
 export type UpdaterPresetId = "unconfigured" | "upToDate" | "available" | "checking" | "error";
 
-export const DEV_ROUTER_INFO: RouterInfo = {
-	model: "ZTE F670L",
-	gatewayUrl: "https://192.168.1.1",
-	firmwareVersion: "V9.0.10P1N1",
-	hardwareVersion: "V9.0",
-	serialNumber: "ZTEGC0001234",
+export const FULL_ZTE_LUA_CAPABILITIES: Readonly<RouterCapabilities> = {
+	...DEFAULT_ZTE_LUA_CAPABILITIES,
 };
+
+export const RESTRICTED_ISP_CAPABILITIES: Readonly<RouterCapabilities> = {
+	adapterId: "zte_lua_v9",
+	adapterLabel: "ZTE Lua/XML (V9+)",
+	ponOptical: false,
+	dhcpStaticLeases: false,
+	wifiNetworks: true,
+	wifiRadioAdvanced: true,
+	wifiManualRf: false,
+	wifiNearbyScan: true,
+	wlanMacFilter: true,
+	scheduledBlocking: true,
+	portForwarding: false,
+	urlFilter: false,
+	routerSecurity: false,
+	ddns: false,
+	routerDiagnostics: false,
+	routerLogs: false,
+	adminPasswordChange: true,
+	reboot: false,
+};
+
+export const DEV_ROUTER_PRESETS: Readonly<Record<DevRouterPresetId, DevRouterPreset>> = {
+	pldtF670l: {
+		id: "pldtF670l",
+		label: "PLDT ZTE F670L",
+		shortLabel: "PLDT F670L",
+		defaultUsername: "adminpldt",
+		defaultLoginPath: "/PLDTadminLogin",
+		info: {
+			model: "F670L",
+			gatewayUrl: "https://192.168.1.1",
+			firmwareVersion: "V9.0.10P1N1",
+			hardwareVersion: "V9.0",
+			serialNumber: "ZTEGC0001234",
+			capabilities: { ...FULL_ZTE_LUA_CAPABILITIES },
+		},
+	},
+	genericF6600p: {
+		id: "genericF6600p",
+		label: "Generic ZTE F6600P",
+		shortLabel: "Generic F6600P",
+		defaultUsername: "telecomadmin",
+		defaultLoginPath: null,
+		info: {
+			model: "F6600P",
+			gatewayUrl: "https://192.168.1.1",
+			firmwareVersion: "V9.1.0P2N3",
+			hardwareVersion: "V9.1",
+			serialNumber: "ZTEGC0006600",
+			capabilities: { ...FULL_ZTE_LUA_CAPABILITIES },
+		},
+	},
+	restrictedIsp: {
+		id: "restrictedIsp",
+		label: "Restricted ISP Firmware",
+		shortLabel: "Restricted ISP",
+		defaultUsername: "admin",
+		defaultLoginPath: null,
+		info: {
+			model: "F670L (ISP-Locked)",
+			gatewayUrl: "https://192.168.1.1",
+			firmwareVersion: "V9.0.10P1N1-ISP",
+			hardwareVersion: "V9.0",
+			serialNumber: "ZTEGC0009099",
+			capabilities: { ...RESTRICTED_ISP_CAPABILITIES },
+		},
+	},
+};
+
+export function getDevRouterPreset(preset: DevRouterPresetId): DevRouterPreset {
+	return DEV_ROUTER_PRESETS[preset];
+}
+
+export function cloneDevRouterInfo(preset: DevRouterPresetId, gatewayUrl?: string): RouterInfo {
+	const base = DEV_ROUTER_PRESETS[preset].info;
+	return {
+		...base,
+		gatewayUrl: gatewayUrl ?? base.gatewayUrl,
+		capabilities: base.capabilities ? { ...base.capabilities } : { ...FULL_ZTE_LUA_CAPABILITIES },
+	};
+}
+
+export function countEnabledCapabilities(capabilities: RouterCapabilities): {
+	enabled: number;
+	total: number;
+} {
+	const flags: readonly boolean[] = [
+		capabilities.ponOptical,
+		capabilities.dhcpStaticLeases,
+		capabilities.wifiNetworks,
+		capabilities.wifiRadioAdvanced,
+		capabilities.wifiManualRf,
+		capabilities.wifiNearbyScan,
+		capabilities.wlanMacFilter,
+		capabilities.scheduledBlocking,
+		capabilities.portForwarding,
+		capabilities.urlFilter,
+		capabilities.routerSecurity,
+		capabilities.ddns,
+		capabilities.routerDiagnostics,
+		capabilities.routerLogs,
+		capabilities.adminPasswordChange,
+		capabilities.reboot,
+	];
+	return {
+		enabled: flags.filter(Boolean).length,
+		total: flags.length,
+	};
+}
+
+export const DEV_ROUTER_INFO: RouterInfo = DEV_ROUTER_PRESETS.pldtF670l.info;
 
 export const DEV_SINGLE_PROFILES: SavedProfilesStore = {
 	activeProfileId: "sim-profile-1",
@@ -51,6 +173,8 @@ export const DEV_SINGLE_PROFILES: SavedProfilesStore = {
 			username: "adminpldt",
 			hasSavedPassword: true,
 			lastConnectedAt: 1_740_000_000,
+			loginPath: "/PLDTadminLogin",
+			adapterId: "zte_lua_v9",
 		},
 	],
 };
@@ -65,14 +189,18 @@ export const DEV_MULTI_PROFILES: SavedProfilesStore = {
 			username: "adminpldt",
 			hasSavedPassword: true,
 			lastConnectedAt: 1_740_000_000,
+			loginPath: "/PLDTadminLogin",
+			adapterId: "zte_lua_v9",
 		},
 		{
 			id: "sim-profile-2",
-			name: "Studio Access Point",
+			name: "Studio F6600P Gateway",
 			gatewayUrl: "https://192.168.2.1",
-			username: "admin",
+			username: "telecomadmin",
 			hasSavedPassword: true,
 			lastConnectedAt: 1_739_910_000,
+			loginPath: null,
+			adapterId: "zte_lua_v9",
 		},
 		{
 			id: "sim-profile-3",
@@ -81,6 +209,8 @@ export const DEV_MULTI_PROFILES: SavedProfilesStore = {
 			username: "user",
 			hasSavedPassword: false,
 			lastConnectedAt: null,
+			loginPath: "/fh",
+			adapterId: "zte_lua_v9",
 		},
 	],
 };
@@ -93,6 +223,8 @@ export function toLegacyProfile(store: SavedProfilesStore): SavedProfile | null 
 		gatewayUrl: active.gatewayUrl,
 		username: active.username,
 		hasSavedPassword: active.hasSavedPassword,
+		loginPath: active.loginPath ?? null,
+		adapterId: active.adapterId ?? null,
 	};
 }
 
@@ -116,6 +248,11 @@ export const CONNECT_ERROR_PRESETS: Readonly<Record<ConnectErrorPresetId, Router
 	keychainError: {
 		code: "keychainError",
 		message: "Simulated: OS credential vault locked or unavailable.",
+	},
+	unsupportedRouter: {
+		code: "unsupportedRouter",
+		message:
+			"Unsupported router model or firmware: Simulated gateway at https://192.168.1.1 does not match a supported GPON adapter.",
 	},
 };
 
@@ -166,64 +303,80 @@ export const UPDATER_STATUS_PRESETS: Readonly<
 	},
 };
 
-export function buildDemoSessionSlice(now: number = Date.now()): Partial<RouterStoreState> {
+export function buildRouterCapabilitySlices(
+	capabilities: RouterCapabilities,
+): Partial<RouterStoreState> {
+	const { portForwardingRules, portForwardingStatus } = buildAccessControlPreset("default");
+
+	return {
+		portForwardingRules: capabilities.portForwarding ? portForwardingRules : [],
+		portForwardingStatus: capabilities.portForwarding ? portForwardingStatus : "unsupported",
+		portForwardingError: null,
+		dhcpState: capabilities.dhcpStaticLeases ? structuredClone(DEFAULT_SIM_DHCP_STATE) : null,
+		dhcpStatus: capabilities.dhcpStaticLeases ? "ready" : "unsupported",
+		isRefreshingDhcp: false,
+		dhcpError: null,
+		wifiRfConfigs: capabilities.wifiManualRf
+			? DEFAULT_SIM_WIFI_RF_CONFIGS.map((r) => ({
+					...r,
+					availableChannels: [...r.availableChannels],
+				}))
+			: [],
+		wifiRfStatus: capabilities.wifiManualRf ? "ready" : "unsupported",
+		isRefreshingWifiRf: false,
+		wifiRfError: null,
+		securityState: capabilities.routerSecurity ? structuredClone(DEFAULT_SIM_SECURITY_STATE) : null,
+		securityStatus: capabilities.routerSecurity ? "ready" : "unsupported",
+		isRefreshingSecurity: false,
+		securityError: null,
+		urlFilterState: capabilities.urlFilter ? structuredClone(DEFAULT_SIM_URL_FILTER_STATE) : null,
+		urlFilterStatus: capabilities.urlFilter ? "ready" : "unsupported",
+		isRefreshingUrlFilter: false,
+		urlFilterError: null,
+		routerLogs: capabilities.routerLogs ? structuredClone(DEFAULT_SIM_ROUTER_LOGS) : null,
+		routerLogsStatus: capabilities.routerLogs ? "ready" : "unsupported",
+		isRefreshingRouterLogs: false,
+		routerLogsError: null,
+		routerDiagnosticResult: null,
+		isRunningRouterDiagnostic: false,
+		routerDiagnosticError: null,
+		routerDiagnosticUnsupported: !capabilities.routerDiagnostics,
+		ddnsConfig: capabilities.ddns ? structuredClone(DEFAULT_SIM_DDNS_CONFIG) : null,
+		ddnsStatus: capabilities.ddns ? "ready" : "unsupported",
+		isRefreshingDdns: false,
+		ddnsError: null,
+		ponOpticalInfo: capabilities.ponOptical ? { ...DEFAULT_SIM_PON_OPTICAL } : null,
+		ponOpticalStatus: capabilities.ponOptical ? "ready" : "unsupported",
+		isRefreshingPonOptical: false,
+		ponOpticalError: null,
+	};
+}
+
+export function buildDemoSessionSlice(
+	now: number = Date.now(),
+	routerPreset: DevRouterPresetId = "pldtF670l",
+): Partial<RouterStoreState> {
+	const info = cloneDevRouterInfo(routerPreset);
+	const capabilities = info.capabilities ?? FULL_ZTE_LUA_CAPABILITIES;
 	const devices = getDevicesForPreset("typical");
 	const { wifi, wifiAdvanced } = buildWifiPreset("default");
-	const { wlanMacFilter, parentalControls, portForwardingRules, portForwardingStatus } =
-		buildAccessControlPreset("default");
+	const { wlanMacFilter, parentalControls } = buildAccessControlPreset("default");
 	const { history, cpu, mem, telemetry } = buildTelemetryHistoryPreset("healthy", now);
 
 	return {
-		connection: { status: "connected", info: { ...DEV_ROUTER_INFO } },
+		connection: { status: "connected", info: cloneDevRouterInfo(routerPreset) },
 		dashboard: {
-			info: { ...DEV_ROUTER_INFO },
+			info,
 			status: buildRouterStatus(devices, { cpuUsagePercent: cpu, memoryUsagePercent: mem }),
 			devices,
 			wifi,
 			parentalControls,
 		},
 		wlanMacFilter,
-		portForwardingRules,
-		portForwardingStatus,
-		portForwardingError: null,
 		wifiAdvanced,
 		wifiAdvancedLoading: false,
-		dhcpState: structuredClone(DEFAULT_SIM_DHCP_STATE),
-		dhcpStatus: "ready",
-		isRefreshingDhcp: false,
-		dhcpError: null,
-		wifiRfConfigs: DEFAULT_SIM_WIFI_RF_CONFIGS.map((r) => ({
-			...r,
-			availableChannels: [...r.availableChannels],
-		})),
-		wifiRfStatus: "ready",
-		isRefreshingWifiRf: false,
-		wifiRfError: null,
-		securityState: structuredClone(DEFAULT_SIM_SECURITY_STATE),
-		securityStatus: "ready",
-		isRefreshingSecurity: false,
-		securityError: null,
-		urlFilterState: structuredClone(DEFAULT_SIM_URL_FILTER_STATE),
-		urlFilterStatus: "ready",
-		isRefreshingUrlFilter: false,
-		urlFilterError: null,
-		routerLogs: structuredClone(DEFAULT_SIM_ROUTER_LOGS),
-		routerLogsStatus: "ready",
-		isRefreshingRouterLogs: false,
-		routerLogsError: null,
-		routerDiagnosticResult: null,
-		isRunningRouterDiagnostic: false,
-		routerDiagnosticError: null,
-		routerDiagnosticUnsupported: false,
-		ddnsConfig: structuredClone(DEFAULT_SIM_DDNS_CONFIG),
-		ddnsStatus: "ready",
-		isRefreshingDdns: false,
-		ddnsError: null,
+		...buildRouterCapabilitySlices(capabilities),
 		networkTelemetry: telemetry,
-		ponOpticalInfo: { ...DEFAULT_SIM_PON_OPTICAL },
-		ponOpticalStatus: "ready",
-		isRefreshingPonOptical: false,
-		ponOpticalError: null,
 		telemetryHistory: history,
 		deviceEvents: createSampleDeviceEvents(now),
 		nearbyNetworks: SIM_NEARBY_5G.map((n) => ({ ...n })),

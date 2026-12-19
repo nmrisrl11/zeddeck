@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { NotificationCenter } from "@/components/layout/notification-center";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
 	buildSyntheticNotificationInput,
 	clearDemoNotifications,
@@ -12,13 +14,15 @@ import {
 	triggerUnknownDeviceBatchNotification,
 } from "@/dev/actions/notification-actions";
 import { enterDemoSession, exitDemoSession } from "@/dev/actions/session-actions";
-import { uninstallDevIpcMock } from "@/dev/ipc/mock";
+import { getDevIpcMockSnapshot, uninstallDevIpcMock } from "@/dev/ipc/mock";
 import { DEV_ROUTER_INFO } from "@/dev/scenarios/session";
 import { SimAlertsTab } from "@/dev/ui/sim-alerts-tab";
 import { SimSessionTab } from "@/dev/ui/sim-session-tab";
 import { SimSystemTab } from "@/dev/ui/sim-system-tab";
+import { removeDeviceLabel, setDeviceLabel } from "@/lib/device-labels";
 import { resetNotificationAudioState } from "@/lib/notification-sound";
 import {
+	createNotification,
 	NOTIFICATION_TYPES,
 	NOTIFICATIONS_STORAGE_KEY,
 	type NotificationType,
@@ -214,13 +218,37 @@ describe("Dev Simulator notification, sound, sync-error, and navigation actions"
 		for (const cueLabel of ["Info", "Warning", "Critical", "Restored"]) {
 			expect(screen.getByRole("button", { name: cueLabel })).toBeInTheDocument();
 		}
+
+		// Unsupported Router fault switch inside Stress & Fault Injection
+		const unsupportedSwitch = screen.getByRole("switch", {
+			name: /Unsupported Router on Connect/i,
+		});
+		expect(getDevIpcMockSnapshot().simulateUnsupportedRouter).toBe(false);
+		fireEvent.click(unsupportedSwitch);
+		expect(getDevIpcMockSnapshot().simulateUnsupportedRouter).toBe(true);
 	});
 
-	it("houses Open Global Search and sub-tab navigation in Session tab and OS Notification Permission in System tab", () => {
+	it("houses Router/ISP profiles, UnsupportedRouter preset, Open Global Search and sub-tab navigation in Session tab and OS Notification Permission in System tab", () => {
 		expect(enterDemoSession()).toBe(true);
 		const { unmount } = render(<SimSessionTab onStopTicker={() => {}} />);
 
 		expect(screen.queryByText(/Force Next Mutation Error/i)).toBeNull();
+		expect(screen.getByRole("heading", { name: /^Router \/ ISP Profile$/i })).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Restricted ISP" }));
+		expect(useRouterStore.getState().dashboard?.info.model).toBe("F670L (ISP-Locked)");
+		expect(screen.getByText(/6\/16 caps/)).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Generic F6600P" }));
+		expect(useRouterStore.getState().dashboard?.info.model).toBe("F6600P");
+		expect(screen.getByText(/16\/16 caps/)).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "PLDT F670L" }));
+		expect(useRouterStore.getState().dashboard?.info.model).toBe("F670L");
+		expect(screen.getByText(/\/PLDTadminLogin/)).toBeInTheDocument();
+
+		expect(screen.getByRole("button", { name: "UnsupportedRouter" })).toBeInTheDocument();
+
 		fireEvent.click(screen.getByRole("button", { name: /Open Global Search/i }));
 		expect(useRouterStore.getState().globalSearchOpen).toBe(true);
 
@@ -240,5 +268,86 @@ describe("Dev Simulator notification, sound, sync-error, and navigation actions"
 		});
 		expect(useRouterStore.getState().activeView).toBe("system");
 		expect(useRouterStore.getState().systemTab).toBe("general");
+	});
+
+	it("respects saved Demo nicknames in Dev Simulator device notifications and keeps Recent Activity MACs aligned", () => {
+		expect(enterDemoSession()).toBe(true);
+
+		// Without nicknames -> hostname fallbacks
+		const joinedNoLabel = triggerSyntheticNotification("device_joined");
+		expect(joinedNoLabel?.description).toBe("pixel-handset joined on 5 GHz Wi-Fi.");
+		expect(useRouterStore.getState().deviceEvents[0]?.macAddress).toBe("02:00:00:00:01:13");
+
+		// Save Demo nicknames for the simulated devices
+		setDeviceLabel("02:00:00:00:01:13", "Kesh");
+		setDeviceLabel("02:00:00:00:02:29", "TV");
+		setDeviceLabel("02:00:00:00:01:11", "Ate Len");
+		setDeviceLabel("02:00:00:00:FA:01", "Guest iPad");
+
+		const joined = triggerSyntheticNotification("device_joined");
+		expect(joined?.description).toBe("Kesh joined on 5 GHz Wi-Fi.");
+		expect(useRouterStore.getState().deviceEvents[0]?.macAddress).toBe("02:00:00:00:01:13");
+
+		const left = triggerSyntheticNotification("device_left");
+		expect(left?.description).toBe("TV left the network.");
+		expect(useRouterStore.getState().deviceEvents[0]?.macAddress).toBe("02:00:00:00:02:29");
+
+		const ipChanged = triggerSyntheticNotification("device_ip_changed");
+		expect(ipChanged?.description).toMatch(
+			/^Ate Len moved from 192\.168\.1\.\d+ to 192\.168\.1\.\d+\.$/,
+		);
+		expect(useRouterStore.getState().deviceEvents[0]?.macAddress).toBe("02:00:00:00:01:11");
+
+		const batchUnknown = triggerUnknownDeviceBatchNotification(3);
+		expect(batchUnknown?.description).toBe("Guest iPad and 2 more");
+
+		// Pure builder also respects explicit label maps for unknown_device
+		const singleUnknown = buildSyntheticNotificationInput("unknown_device", 1_750_000_000_000, 1, {
+			"02:00:00:00:FA:01": "Guest iPad",
+		});
+		expect(singleUnknown.description).toBe("Guest iPad (02:00:00:00:FA:01)");
+	});
+
+	it("updates NotificationCenter dropdown live when a device is nicknamed, renamed, or cleared (including legacy persisted items)", () => {
+		expect(enterDemoSession()).toBe(true);
+
+		// Trigger a new structured notification + inject a legacy pre-upgrade notification (no `device` field)
+		triggerSyntheticNotification("device_joined");
+		const legacyLeft = createNotification({
+			id: "legacy-left-1",
+			type: "device_left",
+			title: "Device disconnected",
+			description: "Unknown Device left the network.",
+			detail: "192.168.1.38 · 02:00:00:00:02:29",
+			target: { view: "devices", tab: "connected" },
+		});
+		useRouterStore.setState((state) => ({
+			notifications: [legacyLeft, ...state.notifications],
+		}));
+
+		render(
+			<TooltipProvider>
+				<NotificationCenter open onOpenChange={() => {}} />
+			</TooltipProvider>,
+		);
+
+		expect(screen.getByText("pixel-handset joined on 5 GHz Wi-Fi.")).toBeInTheDocument();
+		expect(screen.getByText("Unknown Device left the network.")).toBeInTheDocument();
+
+		// Add nicknames -> both structured and legacy rows update immediately
+		act(() => {
+			setDeviceLabel("02:00:00:00:01:13", "Kesh");
+			setDeviceLabel("02:00:00:00:02:29", "TV");
+		});
+		expect(screen.getByText("Kesh joined on 5 GHz Wi-Fi.")).toBeInTheDocument();
+		expect(screen.getByText("TV left the network.")).toBeInTheDocument();
+
+		// Rename and clear nickname -> updates and falls back cleanly
+		act(() => {
+			setDeviceLabel("02:00:00:00:01:13", "Kesh Phone");
+			removeDeviceLabel("02:00:00:00:02:29");
+		});
+		expect(screen.getByText("Kesh Phone joined on 5 GHz Wi-Fi.")).toBeInTheDocument();
+		expect(screen.getByText("Unknown Device left the network.")).toBeInTheDocument();
 	});
 });

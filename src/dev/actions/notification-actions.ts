@@ -1,50 +1,120 @@
 import { ensureDemoConnected } from "@/dev/actions/session-actions";
-import { createSyntheticDeviceEvent, UNKNOWN_SAMPLE_DEVICES } from "@/dev/scenarios/events";
-import { appendDeviceEvents, type DeviceEventType, writeDeviceEvents } from "@/lib/device-events";
+import { UNKNOWN_SAMPLE_DEVICES } from "@/dev/scenarios/events";
+import {
+	appendDeviceEvents,
+	type DeviceActivityEvent,
+	type DeviceEventType,
+	writeDeviceEvents,
+} from "@/lib/device-events";
+import { normalizeMac, readDeviceLabels } from "@/lib/device-labels";
 import type { SoundCue } from "@/lib/notification-sound";
-import type { AppNotification, NewNotificationInput, NotificationType } from "@/lib/notifications";
+import {
+	formatDeviceNotificationDescription,
+	type AppNotification,
+	type NewNotificationInput,
+	type NotificationDeviceContext,
+	type NotificationType,
+} from "@/lib/notifications";
 import { useRouterStore } from "@/stores/router-store";
-import type { RouterErrorPayload } from "@/types/router";
+import type { DeviceInterface, RouterErrorPayload } from "@/types/router";
 
 export type SyncErrorScenarioKind = "sessionExpired" | "unreachable";
 
 let simNotificationSeq = 1;
 
-const DEVICE_ACTIVITY_EVENT_MAP: Partial<Record<NotificationType, DeviceEventType>> = {
-	device_joined: "joined",
-	device_left: "left",
-	device_ip_changed: "ip_changed",
-};
+type SyntheticDeviceActivityNotificationType =
+	| "device_joined"
+	| "device_left"
+	| "device_ip_changed";
+
+interface SyntheticActivitySeed {
+	readonly eventType: DeviceEventType;
+	readonly macAddress: string;
+	readonly hostname: string;
+	readonly ipAddress: string;
+	readonly previousIp?: string;
+	readonly interface: DeviceInterface;
+}
+
+function getSyntheticActivitySeed(
+	type: SyntheticDeviceActivityNotificationType,
+	seq: number,
+): SyntheticActivitySeed {
+	const octet = 150 + (seq % 60);
+	switch (type) {
+		case "device_joined":
+			return {
+				eventType: "joined",
+				macAddress: "02:00:00:00:01:13",
+				hostname: "pixel-handset",
+				ipAddress: `192.168.1.${octet}`,
+				interface: "wifi_5g",
+			};
+		case "device_left":
+			return {
+				eventType: "left",
+				macAddress: "02:00:00:00:02:29",
+				hostname: "guest-ereader",
+				ipAddress: "192.168.1.38",
+				interface: "wifi_24g",
+			};
+		case "device_ip_changed":
+			return {
+				eventType: "ip_changed",
+				macAddress: "02:00:00:00:01:11",
+				hostname: "studio-laptop",
+				ipAddress: `192.168.1.${octet}`,
+				previousIp: `192.168.1.${octet - 1}`,
+				interface: "wifi_5g",
+			};
+	}
+}
+
+function isSyntheticActivityNotificationType(
+	type: NotificationType,
+): type is SyntheticDeviceActivityNotificationType {
+	return type === "device_joined" || type === "device_left" || type === "device_ip_changed";
+}
 
 /**
  * Pure builder producing synthetic Notification Center entries for every
- * `NotificationType` using strictly LAA MAC addresses (`02:00:00:xx:xx:xx`)
- * and RFC1918 / RFC5737 documentation IPs.
+ * `NotificationType` using strictly LAA MAC addresses (`02:00:00:xx:xx:xx`),
+ * RFC1918 / RFC5737 documentation IPs, and the shared DRY device display-name
+ * resolver (saved nickname -> router hostname -> `"Unknown Device"`).
  */
 export function buildSyntheticNotificationInput(
 	type: NotificationType,
 	now: number = Date.now(),
 	seq: number = simNotificationSeq,
+	labels?: Readonly<Record<string, string>>,
 ): NewNotificationInput {
 	const id = `sim-notif-${type}-${now}-${seq}`;
 	const octet = 150 + (seq % 60);
 	const hex = (seq % 250).toString(16).toUpperCase().padStart(2, "0");
+	const resolvedLabels = labels ?? readDeviceLabels();
 
 	switch (type) {
-		case "unknown_device":
+		case "unknown_device": {
+			const macAddress = `02:00:00:00:FA:${hex}`;
+			const device: NotificationDeviceContext = {
+				macAddress,
+				hostname: `guest-tablet-${seq}`,
+			};
 			return {
 				id,
 				type,
 				title: "New device joined your network",
-				description: `guest-tablet-${seq} (02:00:00:00:FA:${hex})`,
+				description: formatDeviceNotificationDescription(type, device, resolvedLabels),
 				detail: `192.168.1.${octet} · ExampleNet_5G`,
 				timestamp: now,
+				device,
 				target: {
 					view: "devices",
 					tab: "connected",
-					deviceMac: `02:00:00:00:FA:${hex}`,
+					deviceMac: macAddress,
 				},
 			};
+		}
 		case "wan_offline":
 			return {
 				id,
@@ -65,44 +135,72 @@ export function buildSyntheticNotificationInput(
 				timestamp: now,
 				target: { view: "overview" },
 			};
-		case "device_joined":
+		case "device_joined": {
+			const seed = getSyntheticActivitySeed("device_joined", seq);
+			const device: NotificationDeviceContext = {
+				macAddress: seed.macAddress,
+				hostname: seed.hostname,
+				interface: seed.interface,
+				ipAddress: seed.ipAddress,
+			};
 			return {
 				id,
 				type,
 				title: "Device connected",
-				description: "pixel-handset joined 5 GHz Wi-Fi",
-				detail: `192.168.1.${octet} · 02:00:00:00:01:13`,
+				description: formatDeviceNotificationDescription(type, device, resolvedLabels),
+				detail: `${seed.ipAddress} · ${seed.macAddress}`,
 				timestamp: now,
+				device,
 				target: {
 					view: "devices",
 					tab: "connected",
-					deviceMac: "02:00:00:00:01:13",
+					deviceMac: seed.macAddress,
 				},
 			};
-		case "device_left":
+		}
+		case "device_left": {
+			const seed = getSyntheticActivitySeed("device_left", seq);
+			const device: NotificationDeviceContext = {
+				macAddress: seed.macAddress,
+				hostname: seed.hostname,
+				interface: seed.interface,
+				ipAddress: seed.ipAddress,
+			};
 			return {
 				id,
 				type,
 				title: "Device disconnected",
-				description: "guest-ereader left 2.4 GHz Wi-Fi",
-				detail: "192.168.1.38 · 02:00:00:00:02:29",
+				description: formatDeviceNotificationDescription(type, device, resolvedLabels),
+				detail: `${seed.ipAddress} · ${seed.macAddress}`,
 				timestamp: now,
+				device,
 				target: { view: "devices", tab: "connected" },
 			};
-		case "device_ip_changed":
+		}
+		case "device_ip_changed": {
+			const seed = getSyntheticActivitySeed("device_ip_changed", seq);
+			const device: NotificationDeviceContext = {
+				macAddress: seed.macAddress,
+				hostname: seed.hostname,
+				interface: seed.interface,
+				ipAddress: seed.ipAddress,
+				...(seed.previousIp ? { previousIp: seed.previousIp } : {}),
+			};
 			return {
 				id,
 				type,
 				title: "Device IP changed",
-				description: `studio-laptop changed IP from 192.168.1.${octet - 1} to 192.168.1.${octet}`,
-				detail: "02:00:00:00:01:11",
+				description: formatDeviceNotificationDescription(type, device, resolvedLabels),
+				detail: seed.macAddress,
 				timestamp: now,
+				device,
 				target: {
 					view: "devices",
 					tab: "connected",
-					deviceMac: "02:00:00:00:01:11",
+					deviceMac: seed.macAddress,
 				},
 			};
+		}
 		case "pon_los":
 			return {
 				id,
@@ -141,7 +239,8 @@ export function buildSyntheticNotificationInput(
  * Triggers a synthetic notification of any `NotificationType` directly into
  * the Demo Notification Center (bypassing category mute filters so every type
  * can be verified interactively, while respecting current sound settings).
- * For device activity types, also appends a matching entry to `deviceEvents`.
+ * For device activity types, also appends a matching entry (same MAC, IP, and
+ * interface) to `deviceEvents`.
  */
 export function triggerSyntheticNotification(type: NotificationType): AppNotification | null {
 	if (!ensureDemoConnected()) {
@@ -150,9 +249,18 @@ export function triggerSyntheticNotification(type: NotificationType): AppNotific
 	const now = Date.now();
 	const seq = simNotificationSeq++;
 
-	const activityType = DEVICE_ACTIVITY_EVENT_MAP[type];
-	if (activityType) {
-		const evt = createSyntheticDeviceEvent(activityType, now, seq);
+	if (isSyntheticActivityNotificationType(type)) {
+		const seed = getSyntheticActivitySeed(type, seq);
+		const evt: DeviceActivityEvent = {
+			id: `sim-${seed.eventType}-${now}-${seq}`,
+			type: seed.eventType,
+			timestamp: now,
+			macAddress: seed.macAddress,
+			hostname: seed.hostname,
+			ipAddress: seed.ipAddress,
+			...(seed.previousIp ? { previousIp: seed.previousIp } : {}),
+			interface: seed.interface,
+		};
 		const merged = appendDeviceEvents(useRouterStore.getState().deviceEvents, [evt]);
 		writeDeviceEvents(merged);
 		useRouterStore.setState({ deviceEvents: merged });
@@ -177,16 +285,22 @@ export function triggerUnknownDeviceBatchNotification(count: 1 | 3): AppNotifica
 	const seq = simNotificationSeq++;
 	const sample = UNKNOWN_SAMPLE_DEVICES.slice(0, 3);
 	const first = sample[0];
-	const firstName = first.hostname.trim() || first.macAddress;
+	const labels = readDeviceLabels();
+	const device: NotificationDeviceContext = {
+		macAddress: normalizeMac(first.macAddress),
+		...(first.hostname.trim() ? { hostname: first.hostname.trim() } : {}),
+		batchCount: sample.length,
+	};
 
 	return useRouterStore.getState().pushNotification(
 		{
 			id: `sim-notif-unknown-batch-${now}-${seq}`,
 			type: "unknown_device",
 			title: `${sample.length} new devices joined your network`,
-			description: `${firstName} and ${sample.length - 1} more`,
-			detail: sample.map((device) => device.macAddress).join(", "),
+			description: formatDeviceNotificationDescription("unknown_device", device, labels),
+			detail: sample.map((item) => item.macAddress).join(", "),
 			timestamp: now,
+			device,
 			target: { view: "devices", tab: "connected" },
 		},
 		{ ignoreCategoryFilter: true },

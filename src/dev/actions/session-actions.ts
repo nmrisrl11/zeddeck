@@ -4,18 +4,29 @@ import {
 	useDevAutoNavigate,
 } from "@/dev/actions/navigation";
 import { registerDemoDisconnectHook } from "@/dev/ipc/handlers";
-import { getDevIpcMockSnapshot, installDevIpcMock, uninstallDevIpcMock } from "@/dev/ipc/mock";
-import { resetDevWave2State } from "@/dev/ipc/wave2-handlers";
+import {
+	getDevIpcMockSnapshot,
+	installDevIpcMock,
+	setDevPrivilegeMode,
+	setDevRouterPreset,
+	setDevSimulateUnsupportedRouter,
+	uninstallDevIpcMock,
+} from "@/dev/ipc/mock";
+import { resetDevWave2State, syncDevWave2State } from "@/dev/ipc/wave2-handlers";
 import { createDiagnosticPreset, type DiagnosticPresetId } from "@/dev/scenarios/diagnostics";
 import {
 	buildDemoSessionSlice,
+	buildRouterCapabilitySlices,
+	cloneDevRouterInfo,
 	CONNECT_ERROR_PRESETS,
 	DEV_MULTI_PROFILES,
 	DEV_SINGLE_PROFILES,
+	FULL_ZTE_LUA_CAPABILITIES,
 	NOTIFICATION_STATUS_PRESETS,
 	toLegacyProfile,
 	UPDATER_STATUS_PRESETS,
 	type ConnectErrorPresetId,
+	type DevRouterPresetId,
 	type NotificationPresetId,
 	type UpdaterPresetId,
 } from "@/dev/scenarios/session";
@@ -72,7 +83,7 @@ function activateDemoSandbox(): boolean {
 	return true;
 }
 
-export function enterDemoSession(): boolean {
+export function enterDemoSession(routerPreset: DevRouterPresetId = "pldtF670l"): boolean {
 	if (isRealLiveSessionActive()) {
 		return false;
 	}
@@ -80,17 +91,48 @@ export function enterDemoSession(): boolean {
 	resetDevWave2State();
 	setStorageScope("demo");
 	installDevIpcMock();
+	setDevRouterPreset(routerPreset);
+	setDevPrivilegeMode("adminpldt");
+	setDevSimulateUnsupportedRouter(false);
 	registerDemoDisconnectHook(() => {
 		exitDemoSession();
 	});
 	pauseAutoRefreshForSimulation();
 	useRouterStore.getState().rehydrateScopedState();
 
-	const slice = buildDemoSessionSlice();
+	const slice = buildDemoSessionSlice(Date.now(), routerPreset);
 	if (slice.deviceEvents) {
 		writeDeviceEvents(slice.deviceEvents);
 	}
 	useRouterStore.setState({ ...slice, autoRefresh: false });
+	return true;
+}
+
+export function applyRouterPreset(preset: DevRouterPresetId): boolean {
+	if (!ensureDemoConnected()) {
+		return false;
+	}
+	const currentDash = useRouterStore.getState().dashboard;
+	if (!currentDash) {
+		return enterDemoSession(preset);
+	}
+	setDevRouterPreset(preset);
+	setDevPrivilegeMode("adminpldt");
+	syncDevWave2State({
+		unsupported: { urlFilter: false, ddns: false, routerDiag: false, routerLogs: false },
+	});
+
+	const nextInfo = cloneDevRouterInfo(preset, currentDash.info.gatewayUrl);
+	const nextCapabilities = nextInfo.capabilities ?? FULL_ZTE_LUA_CAPABILITIES;
+
+	useRouterStore.setState({
+		connection: { status: "connected", info: cloneDevRouterInfo(preset, nextInfo.gatewayUrl) },
+		dashboard: {
+			...currentDash,
+			info: nextInfo,
+		},
+		...buildRouterCapabilitySlices(nextCapabilities),
+	});
 	return true;
 }
 

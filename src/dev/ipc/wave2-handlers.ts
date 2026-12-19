@@ -41,7 +41,7 @@ function clone<T>(value: T): T {
 function throwSuperadminUnsupported(feature: string): never {
 	throw {
 		code: "unsupportedPrivilege",
-		message: `${feature} requires superadmin (adminpldt) access on PLDT ZTE F670L.`,
+		message: `${feature} requires a superadmin router account.`,
 	};
 }
 
