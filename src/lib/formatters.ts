@@ -189,3 +189,59 @@ export function getRouterErrorGuidance(error: RouterErrorPayload): RouterErrorGu
 			return STATIC_ERROR_GUIDANCE[error.code];
 	}
 }
+
+const ROUTER_ERROR_DISPLAY_PREFIXES = [
+	"Router communication error:",
+	"Could not reach router:",
+	"Validation error:",
+	"This router account does not have permission for that action:",
+] as const;
+
+function stripRouterErrorPrefix(message: string): string {
+	let cleaned = message.trim();
+	for (const prefix of ROUTER_ERROR_DISPLAY_PREFIXES) {
+		if (cleaned.startsWith(prefix)) {
+			cleaned = cleaned.slice(prefix.length).trim();
+			break;
+		}
+	}
+	return cleaned;
+}
+
+/**
+ * Maps a structured IPC error raised by app-update checks/installs to update-specific
+ * copy (never displaying misleading "Router connection error" headings).
+ */
+export function getAppUpdateErrorGuidance(error: RouterErrorPayload): RouterErrorGuidance {
+	const detail = stripRouterErrorPrefix(error.message);
+
+	switch (error.code) {
+		case "unreachable":
+			return {
+				title: "Update server unreachable",
+				description:
+					detail ||
+					"Could not reach GitHub Releases. Check your internet connection and try again.",
+			};
+		case "validationError":
+			return {
+				title: "Update verification failed",
+				description:
+					detail ||
+					"The update package could not be verified. Try downloading the release manually from GitHub.",
+			};
+		case "unsupportedPrivilege":
+			return {
+				title: "Update permission required",
+				description:
+					detail || "Administrator permission was cancelled before installing the update.",
+			};
+		default:
+			return {
+				title: "Update failed",
+				description:
+					detail ||
+					"Unable to complete the application update right now. Try downloading the release manually from GitHub.",
+			};
+	}
+}

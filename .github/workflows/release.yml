@@ -740,13 +740,18 @@ jobs:
                 ? `${currentBody}\n\n${verificationBlock}\n`
                 : `${verificationBlock}\n`;
 
+            const patchPayload = { body: nextBody };
+            if (manifest.tagName) {
+              patchPayload.tag_name = manifest.tagName;
+            }
+
             const patchRes = await fetch(releaseUrl, {
               method: "PATCH",
               headers: {
                 ...apiHeaders,
                 "Content-Type": "application/json",
               },
-              body: JSON.stringify({ body: nextBody }),
+              body: JSON.stringify(patchPayload),
             });
             if (!patchRes.ok) {
               throw new Error(`Failed to update draft release notes (${patchRes.status}).`);

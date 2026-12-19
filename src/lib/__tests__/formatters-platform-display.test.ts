@@ -10,6 +10,7 @@ import {
 	formatGatewayHost,
 	formatLastSynced,
 	formatUptime,
+	getAppUpdateErrorGuidance,
 	getRouterErrorGuidance,
 } from "@/lib/formatters";
 import { detectPlatform, getKeychainName } from "@/lib/platform";
@@ -246,6 +247,64 @@ describe("getRouterErrorGuidance", () => {
 			description:
 				"Linux Keyring could not complete the request. Enter your password manually to connect.",
 		});
+	});
+});
+
+describe("getAppUpdateErrorGuidance", () => {
+	it("maps updater errors to update-specific headings and strips router display prefixes", () => {
+		expect(
+			getAppUpdateErrorGuidance({
+				code: "httpError",
+				message:
+					"Router communication error: Unable to complete the application update right now. Try downloading the release manually from GitHub.",
+			}),
+		).toEqual({
+			title: "Update failed",
+			description:
+				"Unable to complete the application update right now. Try downloading the release manually from GitHub.",
+		});
+
+		expect(
+			getAppUpdateErrorGuidance({
+				code: "unreachable",
+				message: "Could not reach router: Timed out while checking GitHub Releases for updates.",
+			}),
+		).toEqual({
+			title: "Update server unreachable",
+			description: "Timed out while checking GitHub Releases for updates.",
+		});
+
+		expect(
+			getAppUpdateErrorGuidance({
+				code: "validationError",
+				message:
+					"Validation error: Update signature verification failed. The download was rejected for your safety.",
+			}),
+		).toEqual({
+			title: "Update verification failed",
+			description:
+				"Update signature verification failed. The download was rejected for your safety.",
+		});
+
+		expect(
+			getAppUpdateErrorGuidance({
+				code: "unsupportedPrivilege",
+				message:
+					"This router account does not have permission for that action: Administrator permission was cancelled before installing the update.",
+			}),
+		).toEqual({
+			title: "Update permission required",
+			description: "Administrator permission was cancelled before installing the update.",
+		});
+	});
+
+	it("provides clean fallback copy when updater error details are blank", () => {
+		expect(getAppUpdateErrorGuidance({ code: "httpError", message: "  " }).title).toBe(
+			"Update failed",
+		);
+		expect(getAppUpdateErrorGuidance({ code: "unreachable", message: "" }).description).toMatch(
+			/GitHub Releases/i,
+		);
 	});
 });
 

@@ -24,7 +24,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { APP_CONFIG } from "@/config/app";
 import { PreferenceRow } from "@/features/system/general/preference-row";
-import { getRouterErrorGuidance } from "@/lib/formatters";
+import { getAppUpdateErrorGuidance } from "@/lib/formatters";
 import { useRouterStore } from "@/stores/router-store";
 
 import pkg from "../../../../package.json";
@@ -52,7 +52,7 @@ export function AppUpdatesCard() {
 	const latestVersion = appUpdateStatus?.latestVersion
 		? formatVersionLabel(appUpdateStatus.latestVersion)
 		: null;
-	const guidance = updateError ? getRouterErrorGuidance(updateError) : null;
+	const guidance = updateError ? getAppUpdateErrorGuidance(updateError) : null;
 	const isBusy = isCheckingUpdates || isInstallingUpdate;
 
 	async function handleConfirmInstall() {
