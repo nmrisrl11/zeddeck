@@ -1,6 +1,11 @@
 import { useEffect } from "react";
 import { AlertCircleIcon, LockIcon, RefreshCwIcon, ShieldIcon } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	SuperadminAccountPhrase,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,6 +15,7 @@ import { FirewallCard } from "@/features/parental/security-upnp/firewall-card";
 import { UpnpCard } from "@/features/parental/security-upnp/upnp-card";
 import { useDeviceLabels } from "@/lib/device-labels";
 import { getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 import type { ConnectedDevice } from "@/types/router";
@@ -17,6 +23,13 @@ import type { ConnectedDevice } from "@/types/router";
 const EMPTY_DEVICES: readonly ConnectedDevice[] = [];
 
 export function SecurityUpnpPanel() {
+	const routerInfo = useRouterStore((s) =>
+		s.dashboard?.info
+			? s.dashboard.info
+			: s.connection.status === "connected"
+				? s.connection.info
+				: null,
+	);
 	const securityState = useRouterStore((s) => s.securityState);
 	const status = useRouterStore((s) => s.securityStatus);
 	const isRefreshing = useRouterStore((s) => s.isRefreshingSecurity);
@@ -34,20 +47,36 @@ export function SecurityUpnpPanel() {
 	const updateDdnsConfig = useRouterStore((s) => s.updateDdnsConfig);
 
 	const { labels } = useDeviceLabels();
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const isSecurityFeatureUnsupported =
+		!capabilities.routerSecurity || isUnsupportedFeatureError(storeError);
+	const isDdnsFeatureUnsupported = !capabilities.ddns || isUnsupportedFeatureError(ddnsError);
 
 	useEffect(() => {
-		if (status === "idle") {
+		if (capabilities.routerSecurity && status === "idle") {
 			void refreshSecurityState();
 		}
-		if (ddnsStatus === "idle") {
+		if (capabilities.ddns && ddnsStatus === "idle") {
 			void refreshDdnsConfig();
 		}
-	}, [status, ddnsStatus, refreshSecurityState, refreshDdnsConfig]);
+	}, [
+		capabilities.routerSecurity,
+		capabilities.ddns,
+		status,
+		ddnsStatus,
+		refreshSecurityState,
+		refreshDdnsConfig,
+	]);
 
-	const isUnsupported = status === "unsupported";
-	const showInitialLoading = (status === "idle" || status === "loading") && securityState === null;
+	const isUnsupported = !isSecurityFeatureUnsupported && status === "unsupported";
+	const showInitialLoading =
+		!isSecurityFeatureUnsupported &&
+		(status === "idle" || status === "loading") &&
+		securityState === null;
 	const errorGuidance =
-		status === "error" && storeError ? getRouterErrorGuidance(storeError) : null;
+		!isSecurityFeatureUnsupported && status === "error" && storeError
+			? getRouterErrorGuidance(storeError)
+			: null;
 
 	return (
 		<div className="space-y-4">
@@ -64,10 +93,18 @@ export function SecurityUpnpPanel() {
 					type="button"
 					variant="outline"
 					size="sm"
-					disabled={isRefreshing || isRefreshingDdns}
+					disabled={
+						(isSecurityFeatureUnsupported && isDdnsFeatureUnsupported) ||
+						isRefreshing ||
+						isRefreshingDdns
+					}
 					onClick={() => {
-						void refreshSecurityState({ force: true });
-						void refreshDdnsConfig({ force: true });
+						if (!isSecurityFeatureUnsupported) {
+							void refreshSecurityState({ force: true });
+						}
+						if (!isDdnsFeatureUnsupported) {
+							void refreshDdnsConfig({ force: true });
+						}
 					}}
 					aria-label="Refresh security and UPnP settings"
 				>
@@ -90,18 +127,41 @@ export function SecurityUpnpPanel() {
 				</Alert>
 			) : null}
 
-			{isUnsupported ? (
+			{isSecurityFeatureUnsupported && isDdnsFeatureUnsupported ? (
+				<UnsupportedCapabilityAlert
+					feature="Security, UPnP & Dynamic DNS"
+					adapterLabel={capabilities.adapterLabel}
+					description={isUnsupportedFeatureError(storeError) ? storeError?.message : undefined}
+				/>
+			) : isSecurityFeatureUnsupported ? (
+				<div className="space-y-4">
+					<UnsupportedCapabilityAlert
+						feature="Firewall, Anti-DoS, DMZ & UPnP"
+						adapterLabel={capabilities.adapterLabel}
+						description={isUnsupportedFeatureError(storeError) ? storeError?.message : undefined}
+					/>
+					<DdnsCard
+						config={ddnsConfig}
+						status={ddnsStatus}
+						loadError={ddnsError}
+						disabled={isRefreshingDdns}
+						capabilitySupported={capabilities.ddns}
+						adapterLabel={capabilities.adapterLabel}
+						routerInfo={routerInfo}
+						onSave={updateDdnsConfig}
+					/>
+				</div>
+			) : isUnsupported ? (
 				<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
 					<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
 						<LockIcon className="size-5" aria-hidden="true" />
 					</div>
 					<h3 className="text-sm font-semibold text-foreground">Superadmin account required</h3>
 					<p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-						Firewall, Anti-DoS, DMZ, and UPnP controls on PLDT ZTE F670L routers require signing in
-						with the superadmin account (
-						<span className="font-mono text-foreground">adminpldt</span>
-						). Standard <span className="font-mono text-foreground">admin</span> sessions do not
-						have permission to view or edit security settings.
+						Firewall, Anti-DoS, DMZ, and UPnP controls require signing in with{" "}
+						<SuperadminAccountPhrase routerInfo={routerInfo} />. Standard{" "}
+						<span className="font-mono text-foreground">admin</span> sessions do not have permission
+						to view or edit security settings.
 					</p>
 				</Card>
 			) : showInitialLoading || securityState === null ? (
@@ -143,6 +203,9 @@ export function SecurityUpnpPanel() {
 						status={ddnsStatus}
 						loadError={ddnsError}
 						disabled={isRefreshingDdns}
+						capabilitySupported={capabilities.ddns}
+						adapterLabel={capabilities.adapterLabel}
+						routerInfo={routerInfo}
 						onSave={updateDdnsConfig}
 					/>
 				</div>

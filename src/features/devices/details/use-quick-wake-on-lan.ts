@@ -15,11 +15,15 @@ export function useQuickWakeOnLan({ sendWakeOnLan, onSent }: UseQuickWakeOnLanOp
 	const [wolSentId, setWolSentId] = useState<string | null>(null);
 	const [wolError, setWolError] = useState<RouterErrorPayload | null>(null);
 	const resetTimerRef = useRef<number | null>(null);
+	const mountedRef = useRef(true);
 
 	useEffect(() => {
+		mountedRef.current = true;
 		return () => {
+			mountedRef.current = false;
 			if (resetTimerRef.current !== null) {
 				window.clearTimeout(resetTimerRef.current);
+				resetTimerRef.current = null;
 			}
 		};
 	}, []);
@@ -29,6 +33,9 @@ export function useQuickWakeOnLan({ sendWakeOnLan, onSent }: UseQuickWakeOnLanOp
 			setWolPendingId(deviceId);
 			setWolError(null);
 			const { error } = await sendWakeOnLan(macAddress);
+			if (!mountedRef.current) {
+				return;
+			}
 			setWolPendingId((current) => (current === deviceId ? null : current));
 			if (error) {
 				setWolError(error);
@@ -40,8 +47,10 @@ export function useQuickWakeOnLan({ sendWakeOnLan, onSent }: UseQuickWakeOnLanOp
 				window.clearTimeout(resetTimerRef.current);
 			}
 			resetTimerRef.current = window.setTimeout(() => {
-				setWolSentId((current) => (current === deviceId ? null : current));
 				resetTimerRef.current = null;
+				if (mountedRef.current) {
+					setWolSentId((current) => (current === deviceId ? null : current));
+				}
 			}, 2_500);
 		},
 		[sendWakeOnLan, onSent],

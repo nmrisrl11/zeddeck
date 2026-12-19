@@ -9,10 +9,18 @@ import { ScheduledBlockingPanel } from "@/features/parental/scheduled-blocking/s
 import { SecurityUpnpPanel } from "@/features/parental/security-upnp/security-upnp-panel";
 import { UrlFilterPanel } from "@/features/parental/url-filter/url-filter-panel";
 import { formatCount } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { type ParentalSubTab, useRouterStore } from "@/stores/router-store";
 
 export function ParentalView() {
 	const dashboard = useRouterStore((state) => state.dashboard);
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const parentalTab = useRouterStore((state) => state.parentalTab);
 	const setParentalTab = useRouterStore((state) => state.setParentalTab);
 	const wlanRuleCount = useRouterStore((state) => state.wlanMacFilter?.rules.length ?? 0);
@@ -25,11 +33,13 @@ export function ParentalView() {
 	const urlFilterCount = useRouterStore((state) => state.urlFilterState?.rules.length ?? 0);
 	const urlFilterStatus = useRouterStore((state) => state.urlFilterStatus);
 
+	const capabilities = resolveRouterCapabilities(routerInfo);
+
 	useEffect(() => {
-		if (dashboard !== null && portForwardingStatus === "idle") {
+		if (capabilities.portForwarding && dashboard !== null && portForwardingStatus === "idle") {
 			void refreshPortForwardingRules();
 		}
-	}, [dashboard, portForwardingStatus, refreshPortForwardingRules]);
+	}, [capabilities.portForwarding, dashboard, portForwardingStatus, refreshPortForwardingRules]);
 
 	if (dashboard === null) {
 		return <ParentalLoadingCard />;
@@ -46,21 +56,25 @@ export function ParentalView() {
 					<TabsTrigger value="wlan-mac" className="rounded-lg px-2 py-1.5 text-xs">
 						<WifiIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>MAC Filter</span>
-						<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-							{formatCount(wlanRuleCount)}
-						</span>
+						{capabilities.wlanMacFilter ? (
+							<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+								{formatCount(wlanRuleCount)}
+							</span>
+						) : null}
 					</TabsTrigger>
 					<TabsTrigger value="scheduled" className="rounded-lg px-2 py-1.5 text-xs">
 						<ClockIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>Schedules</span>
-						<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-							{formatCount(scheduledRuleCount)}
-						</span>
+						{capabilities.scheduledBlocking ? (
+							<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+								{formatCount(scheduledRuleCount)}
+							</span>
+						) : null}
 					</TabsTrigger>
 					<TabsTrigger value="port-forwarding" className="rounded-lg px-2 py-1.5 text-xs">
 						<ArrowLeftRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>Port Forwarding</span>
-						{portForwardingStatus === "ready" ? (
+						{capabilities.portForwarding && portForwardingStatus === "ready" ? (
 							<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
 								{formatCount(portForwardingCount)}
 							</span>
@@ -69,7 +83,7 @@ export function ParentalView() {
 					<TabsTrigger value="url-filter" className="rounded-lg px-2 py-1.5 text-xs">
 						<Link2Icon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>URL Filter</span>
-						{urlFilterStatus === "ready" ? (
+						{capabilities.urlFilter && urlFilterStatus === "ready" ? (
 							<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
 								{formatCount(urlFilterCount)}
 							</span>

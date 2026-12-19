@@ -32,10 +32,16 @@ import type { RouterErrorPayload, WifiNetwork, WifiUpdatePayload } from "@/types
 export interface WifiNetworkCardProps {
 	network: WifiNetwork;
 	clientCount: number;
+	readOnly?: boolean;
 	onUpdateWifi: (payload: WifiUpdatePayload) => Promise<RouterErrorPayload | null>;
 }
 
-export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetworkCardProps) {
+export function WifiNetworkCard({
+	network,
+	clientCount,
+	readOnly = false,
+	onUpdateWifi,
+}: WifiNetworkCardProps) {
 	const [overrides, setOverrides] = useState<Partial<WifiDraft>>({});
 	const [maxClientsText, setMaxClientsText] = useState<string | null>(null);
 	const [ssidTouched, setSsidTouched] = useState(false);
@@ -71,11 +77,13 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 	const displayedMaxClients =
 		maxClientsText ?? (supportsMaxClients ? String(network.maxClients) : "");
 
-	const canSave = state.isDirty && state.validatedPayload !== null;
+	const canSave = !readOnly && state.isDirty && state.validatedPayload !== null;
 	const pendingNoun = state.changes.length === 1 ? "change" : "changes";
-	const statusText = state.isDirty
-		? `${state.changes.length} pending ${pendingNoun}`
-		: "Saved on router";
+	const statusText = readOnly
+		? "Read-only on this firmware"
+		: state.isDirty
+			? `${state.changes.length} pending ${pendingNoun}`
+			: "Saved on router";
 
 	function updateField<K extends keyof WifiDraft>(key: K, value: WifiDraft[K]) {
 		setAppliedSuccess(false);
@@ -139,6 +147,7 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 							type="text"
 							value={state.draft.ssid}
 							maxLength={MAX_SSID_BYTES}
+							disabled={readOnly}
 							onBlur={() => setSsidTouched(true)}
 							onChange={(event) => {
 								const sanitized = clampUtf8Bytes(
@@ -162,6 +171,7 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 						bandLabel={bandMeta.label}
 						value={state.draft.password}
 						hasExistingPassword={network.password !== null}
+						readOnly={readOnly}
 						error={resolvedPasswordError}
 						onChange={(value) => updateField("password", value)}
 						onBlur={() => setPasswordTouched(true)}
@@ -172,6 +182,7 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 						enabled={state.draft.enabled}
 						hidden={state.draft.hidden}
 						vapIsolationEnabled={supportsVapIsolation ? state.draft.vapIsolationEnabled : null}
+						disabled={readOnly}
 						onEnabledChange={(checked) => updateField("enabled", checked)}
 						onHiddenChange={(checked) => updateField("hidden", checked)}
 						onVapIsolationChange={
@@ -185,6 +196,7 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 						<WifiMaxClientsField
 							id={`${id}-max-clients`}
 							value={displayedMaxClients}
+							disabled={readOnly}
 							error={resolvedMaxClientsError}
 							onChange={handleMaxClientsChange}
 							onBlur={() => setMaxClientsTouched(true)}
@@ -202,7 +214,7 @@ export function WifiNetworkCard({ network, clientCount, onUpdateWifi }: WifiNetw
 
 				<WifiSaveFooter
 					statusText={statusText}
-					canReset={state.isDirty}
+					canReset={!readOnly && state.isDirty}
 					canSave={canSave}
 					saveLabel="Save Changes"
 					onReset={() => {

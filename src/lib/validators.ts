@@ -37,6 +37,7 @@ export interface AdminPasswordChecks {
 }
 
 export const MAX_GATEWAY_URL_LENGTH = 64;
+export const MAX_LOGIN_PATH_LENGTH = 64;
 export const MAX_USERNAME_LENGTH = 64;
 export const MAX_LOGIN_PASSWORD_LENGTH = 128;
 export const MAX_SSID_BYTES = 32;
@@ -74,6 +75,7 @@ export const MAX_DIAGNOSTIC_TARGET_LENGTH = 253;
 const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const BARE_IPV4_PORT_PATTERN = /^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?::(\d{1,5}))?$/;
 const URL_SCHEME_PATTERN = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
+const LOGIN_PATH_ALLOWED_CHARS_PATTERN = /^[A-Za-z0-9/_-]+$/;
 const HEX_OCTET_PATTERN = /^[0-9a-fA-F]{2}$/;
 const HEX_PARTIAL_OCTET_PATTERN = /^[0-9a-fA-F]{1,2}$/;
 const MAC_ALLOWED_CHARS_PATTERN = /^[0-9a-fA-F:-]+$/;
@@ -318,6 +320,82 @@ export function validateGatewayUrl(input: string): ValidationResult<string> {
 	}
 
 	return { valid: true, value: url.origin };
+}
+
+/**
+ * Trims surrounding whitespace from an optional router login portal path.
+ * Empty values and `"/"` normalize to `null` (root portal default).
+ * Strips a single trailing `"/"` when length > 1 while preserving `"//"`
+ * so subsequent validation still rejects duplicate slashes.
+ */
+export function normalizeLoginPath(input: string | null | undefined): string | null {
+	if (input == null) {
+		return null;
+	}
+
+	if (CONTROL_CHAR_PATTERN.test(input)) {
+		return input;
+	}
+
+	const trimmed = input.trim();
+	if (trimmed.length === 0 || trimmed === "/") {
+		return null;
+	}
+
+	if (trimmed.length > 1 && trimmed.endsWith("/") && !trimmed.endsWith("//")) {
+		return trimmed.slice(0, -1);
+	}
+
+	return trimmed;
+}
+
+/**
+ * Validates an optional router login portal path (e.g. `"/PLDTadminLogin"`, `"/fh"`).
+ *
+ * Returns `null` when valid (including `null`, `undefined`, empty, or `"/"`),
+ * or an actionable error message when invalid.
+ *
+ * Mirrors `src-tauri/src/security.rs::validate_login_path`.
+ */
+export function validateLoginPath(input: string | null | undefined): string | null {
+	if (input != null && CONTROL_CHAR_PATTERN.test(input)) {
+		return "Login portal path cannot contain control characters.";
+	}
+
+	const normalized = normalizeLoginPath(input);
+	if (normalized === null) {
+		return null;
+	}
+
+	if (!normalized.startsWith("/")) {
+		return "Login portal path must start with '/' (e.g. /PLDTadminLogin).";
+	}
+
+	if (normalized.length > MAX_LOGIN_PATH_LENGTH) {
+		return `Login portal path must be ${MAX_LOGIN_PATH_LENGTH} characters or fewer.`;
+	}
+
+	if (normalized.includes("..")) {
+		return "Login portal path cannot contain '..'.";
+	}
+
+	if (normalized.includes("//")) {
+		return "Login portal path cannot contain consecutive slashes ('//').";
+	}
+
+	if (normalized.includes("?") || normalized.includes("#")) {
+		return "Login portal path cannot contain query parameters or fragments.";
+	}
+
+	if (CONTROL_CHAR_PATTERN.test(normalized) || ASCII_WHITESPACE_PATTERN.test(normalized)) {
+		return "Login portal path cannot contain whitespace or control characters.";
+	}
+
+	if (!LOGIN_PATH_ALLOWED_CHARS_PATTERN.test(normalized)) {
+		return "Login portal path can only contain letters, digits, '/', '_', and '-'.";
+	}
+
+	return null;
 }
 
 /**
@@ -1238,7 +1316,7 @@ export function validateUpnpConfigPayload(
 }
 
 /**
- * Evaluates live ZTE F670L admin password requirements for inline UI feedback
+ * Evaluates live router admin password requirements for inline UI feedback
  * without echoing any password values.
  */
 export function getAdminPasswordChecks(
@@ -1285,7 +1363,7 @@ export function getAdminPasswordChecks(
 }
 
 /**
- * Validates a new router admin password against ZTE F670L firmware rules.
+ * Validates a new router admin password against ZTE V9+ firmware rules.
  *
  * Security invariant: Never echoes either password in error messages.
  */
@@ -1339,7 +1417,7 @@ export function validateAdminPassword(
 }
 
 /**
- * Validates a router admin password change payload against ZTE F670L firmware rules
+ * Validates a router admin password change payload against ZTE V9+ firmware rules
  * (printable ASCII `8..=63` chars; either >= 15 chars or at least 3 of 4 categories:
  * uppercase, lowercase, digits, ASCII special symbols; new != current).
  *

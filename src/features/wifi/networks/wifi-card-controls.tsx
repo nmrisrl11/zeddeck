@@ -82,6 +82,7 @@ export interface WifiToggleGroupProps {
 	enabled: boolean;
 	hidden: boolean;
 	vapIsolationEnabled?: boolean | null;
+	disabled?: boolean;
 	onEnabledChange: (checked: boolean) => void;
 	onHiddenChange: (checked: boolean) => void;
 	onVapIsolationChange?: (checked: boolean) => void;
@@ -137,6 +138,7 @@ export function WifiToggleGroup(props: WifiToggleGroupProps) {
 					<Switch
 						id={item.id}
 						checked={item.checked}
+						disabled={props.disabled}
 						onCheckedChange={item.onChange}
 						aria-describedby={item.descId}
 						className="shrink-0"
@@ -150,6 +152,7 @@ export function WifiToggleGroup(props: WifiToggleGroupProps) {
 export interface WifiMaxClientsFieldProps {
 	id: string;
 	value: string;
+	disabled?: boolean;
 	error: string | null;
 	onChange: (value: string) => void;
 	onBlur: () => void;
@@ -158,6 +161,7 @@ export interface WifiMaxClientsFieldProps {
 export function WifiMaxClientsField({
 	id,
 	value,
+	disabled = false,
 	error,
 	onChange,
 	onBlur,
@@ -187,6 +191,7 @@ export function WifiMaxClientsField({
 					pattern="[0-9]*"
 					maxLength={3}
 					value={value}
+					disabled={disabled}
 					onBlur={onBlur}
 					onChange={(event) => onChange(event.target.value)}
 					autoComplete="off"

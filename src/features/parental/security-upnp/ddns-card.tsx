@@ -9,6 +9,11 @@ import {
 	RotateCcwIcon,
 } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	SuperadminAccountPhrase,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,7 +38,7 @@ import {
 	validateDdnsUpdatePayload,
 } from "@/lib/validators";
 import type { FeatureLoadStatus } from "@/stores/router-store";
-import type { DdnsConfig, DdnsUpdatePayload, RouterErrorPayload } from "@/types/router";
+import type { DdnsConfig, DdnsUpdatePayload, RouterErrorPayload, RouterInfo } from "@/types/router";
 
 const FALLBACK_PROVIDERS = ["DynDNS", "DtDNS", "No-IP", "easyDNS", "GNUDip.http"] as const;
 
@@ -42,16 +47,20 @@ export interface DdnsCardProps {
 	status: FeatureLoadStatus;
 	loadError: RouterErrorPayload | null;
 	disabled: boolean;
+	capabilitySupported?: boolean;
+	adapterLabel?: string;
+	routerInfo?: RouterInfo | null;
 	onSave: (payload: DdnsUpdatePayload) => Promise<RouterErrorPayload | null>;
 }
 
 interface DdnsFormBodyProps {
 	config: DdnsConfig;
 	disabled: boolean;
+	adapterLabel?: string;
 	onSave: (payload: DdnsUpdatePayload) => Promise<RouterErrorPayload | null>;
 }
 
-function DdnsFormBody({ config, disabled, onSave }: DdnsFormBodyProps) {
+function DdnsFormBody({ config, disabled, adapterLabel, onSave }: DdnsFormBodyProps) {
 	const providers = useMemo(() => {
 		const list =
 			config.supportedProviders.length > 0
@@ -295,7 +304,13 @@ function DdnsFormBody({ config, disabled, onSave }: DdnsFormBodyProps) {
 					</p>
 				) : null}
 
-				{errorGuidance ? (
+				{isUnsupportedFeatureError(submitError) ? (
+					<UnsupportedCapabilityAlert
+						feature="Dynamic DNS (DDNS)"
+						adapterLabel={adapterLabel}
+						description={submitError?.message}
+					/>
+				) : errorGuidance ? (
 					<Alert variant="destructive" className="rounded-lg">
 						<AlertCircleIcon className="size-4" aria-hidden="true" />
 						<AlertTitle>{errorGuidance.title}</AlertTitle>
@@ -339,8 +354,19 @@ function DdnsFormBody({ config, disabled, onSave }: DdnsFormBodyProps) {
 	);
 }
 
-export function DdnsCard({ config, status, loadError, disabled, onSave }: DdnsCardProps) {
-	const errorGuidance = loadError ? getRouterErrorGuidance(loadError) : null;
+export function DdnsCard({
+	config,
+	status,
+	loadError,
+	disabled,
+	capabilitySupported = true,
+	adapterLabel,
+	routerInfo,
+	onSave,
+}: DdnsCardProps) {
+	const isFeatureUnsupported = !capabilitySupported || isUnsupportedFeatureError(loadError);
+	const errorGuidance =
+		!isFeatureUnsupported && loadError ? getRouterErrorGuidance(loadError) : null;
 
 	return (
 		<Card className="flex flex-col justify-between gap-0 rounded-xl border-border bg-card py-0 shadow-none">
@@ -357,13 +383,21 @@ export function DdnsCard({ config, status, loadError, disabled, onSave }: DdnsCa
 				</CardDescription>
 			</CardHeader>
 
-			{status === "unsupported" ? (
+			{isFeatureUnsupported ? (
+				<CardContent className="px-5 py-4">
+					<UnsupportedCapabilityAlert
+						feature="Dynamic DNS (DDNS)"
+						adapterLabel={adapterLabel}
+						description={isUnsupportedFeatureError(loadError) ? loadError?.message : undefined}
+					/>
+				</CardContent>
+			) : status === "unsupported" ? (
 				<CardContent className="px-5 py-4">
 					<div className="flex items-center gap-3 rounded-lg border border-border bg-muted/35 px-4 py-3 text-xs text-muted-foreground">
 						<LockIcon className="size-4 shrink-0" aria-hidden="true" />
 						<span>
-							Dynamic DNS configuration requires signing in with the superadmin account (
-							<span className="font-mono text-foreground">adminpldt</span>).
+							Dynamic DNS configuration requires signing in with{" "}
+							<SuperadminAccountPhrase routerInfo={routerInfo} />.
 						</span>
 					</div>
 				</CardContent>
@@ -386,6 +420,7 @@ export function DdnsCard({ config, status, loadError, disabled, onSave }: DdnsCa
 					key={`${config.enabled}-${config.provider}-${config.username}-${config.domainName}-${config.hasPassword}`}
 					config={config}
 					disabled={disabled}
+					adapterLabel={adapterLabel}
 					onSave={onSave}
 				/>
 			)}

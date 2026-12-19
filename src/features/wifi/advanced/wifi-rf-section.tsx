@@ -1,6 +1,11 @@
 import { memo, useEffect, useId, useMemo, useState } from "react";
 import { AlertCircleIcon, LockIcon, RadioIcon, RefreshCwIcon, RotateCcwIcon } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	SuperadminAccountPhrase,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +24,7 @@ import {
 	WifiRfConfirmDialog,
 } from "@/features/wifi/advanced/wifi-rf-confirm-dialog";
 import { getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import {
 	MAX_WIFI_TX_POWER_PERCENT,
@@ -334,6 +340,13 @@ export interface WifiRfSectionProps {
 }
 
 export function WifiRfSection({ disabled = false }: WifiRfSectionProps) {
+	const routerInfo = useRouterStore((s) =>
+		s.dashboard?.info
+			? s.dashboard.info
+			: s.connection.status === "connected"
+				? s.connection.info
+				: null,
+	);
 	const configs = useRouterStore((s) => s.wifiRfConfigs);
 	const status = useRouterStore((s) => s.wifiRfStatus);
 	const isRefreshing = useRouterStore((s) => s.isRefreshingWifiRf);
@@ -343,15 +356,24 @@ export function WifiRfSection({ disabled = false }: WifiRfSectionProps) {
 
 	const [pendingUpdate, setPendingUpdate] = useState<PendingWifiRfUpdate | null>(null);
 
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const isFeatureUnsupported = !capabilities.wifiManualRf || isUnsupportedFeatureError(storeError);
+
 	useEffect(() => {
+		if (!capabilities.wifiManualRf) {
+			return;
+		}
 		if (status === "idle") {
 			void refreshWifiRfConfigs();
 		}
-	}, [status, refreshWifiRfConfigs]);
+	}, [capabilities.wifiManualRf, status, refreshWifiRfConfigs]);
 
 	const errorGuidance =
-		status === "error" && storeError ? getRouterErrorGuidance(storeError) : null;
-	const showLoading = (status === "idle" || status === "loading") && configs.length === 0;
+		!isFeatureUnsupported && status === "error" && storeError
+			? getRouterErrorGuidance(storeError)
+			: null;
+	const showLoading =
+		!isFeatureUnsupported && (status === "idle" || status === "loading") && configs.length === 0;
 
 	return (
 		<Card className="gap-0 rounded-xl border-border bg-card py-0 shadow-none">
@@ -372,7 +394,7 @@ export function WifiRfSection({ disabled = false }: WifiRfSectionProps) {
 					type="button"
 					variant="outline"
 					size="sm"
-					disabled={isRefreshing || disabled}
+					disabled={isFeatureUnsupported || isRefreshing || disabled}
 					onClick={() => void refreshWifiRfConfigs({ force: true })}
 					aria-label="Refresh Wi-Fi RF settings"
 				>
@@ -393,12 +415,18 @@ export function WifiRfSection({ disabled = false }: WifiRfSectionProps) {
 					</Alert>
 				) : null}
 
-				{status === "unsupported" ? (
+				{isFeatureUnsupported ? (
+					<UnsupportedCapabilityAlert
+						feature="Manual RF Channel, Width & TX Power"
+						adapterLabel={capabilities.adapterLabel}
+						description={isUnsupportedFeatureError(storeError) ? storeError?.message : undefined}
+					/>
+				) : status === "unsupported" ? (
 					<div className="flex items-center gap-3 rounded-lg border border-border bg-muted/35 px-4 py-3 text-xs text-muted-foreground">
 						<LockIcon className="size-4 shrink-0" aria-hidden="true" />
 						<span>
-							Manual RF channel and TX power controls require signing in with the superadmin account
-							(<span className="font-mono text-foreground">adminpldt</span>).
+							Manual RF channel and TX power controls require signing in with{" "}
+							<SuperadminAccountPhrase routerInfo={routerInfo} />.
 						</span>
 					</div>
 				) : showLoading ? (

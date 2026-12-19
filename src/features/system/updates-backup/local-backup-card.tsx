@@ -19,6 +19,7 @@ import {
 	serializeLocalBackup,
 } from "@/lib/device-events";
 import { removeDeviceLabel, setDeviceLabel, useDeviceLabels } from "@/lib/device-labels";
+import { downloadLocalTextFile, formatLocalDateStamp } from "@/lib/local-download";
 import { useRouterStore } from "@/stores/router-store";
 
 type BackupFeedback =
@@ -27,10 +28,7 @@ type BackupFeedback =
 	| { kind: "error"; message: string };
 
 function formatBackupFilename(date: Date = new Date()): string {
-	const yyyy = date.getFullYear();
-	const mm = String(date.getMonth() + 1).padStart(2, "0");
-	const dd = String(date.getDate()).padStart(2, "0");
-	return `zeddeck-backup-${yyyy}-${mm}-${dd}.json`;
+	return `zeddeck-backup-${formatLocalDateStamp(date)}.json`;
 }
 
 export function LocalBackupCard() {
@@ -68,16 +66,7 @@ export function LocalBackupCard() {
 
 		const json = serializeLocalBackup(backup);
 		const filename = formatBackupFilename();
-		const blob = new Blob([json], { type: "application/json;charset=utf-8" });
-		const url = URL.createObjectURL(blob);
-
-		const anchor = document.createElement("a");
-		anchor.href = url;
-		anchor.download = filename;
-		document.body.appendChild(anchor);
-		anchor.click();
-		document.body.removeChild(anchor);
-		URL.revokeObjectURL(url);
+		downloadLocalTextFile(filename, json, "application/json;charset=utf-8");
 
 		setFeedback({
 			kind: "success",

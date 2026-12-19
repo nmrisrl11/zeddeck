@@ -13,6 +13,7 @@ import {
 	getRouterErrorGuidance,
 } from "@/lib/formatters";
 import { detectPlatform, getKeychainName } from "@/lib/platform";
+import { parseRouterError } from "@/lib/tauri-api";
 import { ROUTER_ERROR_CODES } from "@/types/router";
 
 const originalUserAgentDescriptor = Object.getOwnPropertyDescriptor(window.navigator, "userAgent");
@@ -147,13 +148,51 @@ describe("detectPlatform and getKeychainName", () => {
 
 describe("getRouterErrorGuidance", () => {
 	it("returns non-empty actionable guidance for every RouterErrorCode", () => {
-		expect(ROUTER_ERROR_CODES).toHaveLength(10);
+		expect(ROUTER_ERROR_CODES).toHaveLength(12);
 
 		for (const code of ROUTER_ERROR_CODES) {
 			const guidance = getRouterErrorGuidance({ code, message: "" });
 			expect(guidance.title.length, `missing title for ${code}`).toBeGreaterThan(0);
 			expect(guidance.description.length, `missing description for ${code}`).toBeGreaterThan(0);
 		}
+	});
+
+	it("returns calm, ISP-agnostic local guidance for unsupportedRouter and unsupportedFeature", () => {
+		const routerFallback = getRouterErrorGuidance({ code: "unsupportedRouter", message: "" });
+		expect(routerFallback.title).toMatch(/unsupported router/i);
+		expect(routerFallback.description).toMatch(/local gateway/i);
+		expect(routerFallback.description).not.toMatch(/pldt/i);
+
+		const routerDetail = getRouterErrorGuidance({
+			code: "unsupportedRouter",
+			message: "Gateway did not match a supported GPON adapter.",
+		});
+		expect(routerDetail).toEqual({
+			title: routerFallback.title,
+			description: "Gateway did not match a supported GPON adapter.",
+		});
+
+		const featureFallback = getRouterErrorGuidance({ code: "unsupportedFeature", message: "  " });
+		expect(featureFallback.title).toMatch(/not supported/i);
+		expect(featureFallback.description).toMatch(/router model or ISP firmware/i);
+		expect(featureFallback.description).not.toMatch(/pldt/i);
+
+		const featureDetail = getRouterErrorGuidance({
+			code: "unsupportedFeature",
+			message: "PON optical telemetry is unavailable on this firmware.",
+		});
+		expect(featureDetail).toEqual({
+			title: featureFallback.title,
+			description: "PON optical telemetry is unavailable on this firmware.",
+		});
+
+		expect(parseRouterError({ code: "unsupportedRouter", message: "Unknown gateway" }).code).toBe(
+			"unsupportedRouter",
+		);
+		expect(
+			parseRouterError(JSON.stringify({ code: "unsupportedFeature", message: "DDNS unsupported" }))
+				.code,
+		).toBe("unsupportedFeature");
 	});
 
 	it("uses explicit detail messages for validationError and httpError, with fallbacks when blank", () => {

@@ -34,7 +34,7 @@ export function PreferenceRow({
 	return (
 		<div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/35 p-3.5">
 			<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-				<div className="flex min-w-0 items-center gap-2.5">
+				<div className="flex min-w-0 flex-1 items-center gap-2.5">
 					<div className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-card">
 						<Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
 					</div>

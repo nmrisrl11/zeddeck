@@ -9,6 +9,11 @@ import {
 	Trash2Icon,
 } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	SuperadminAccountPhrase,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import {
 	MAX_DIAGNOSTIC_TARGET_LENGTH,
@@ -36,6 +42,13 @@ const ROUTER_DIAG_TOOLS: readonly {
 ];
 
 export function RouterDiagnosticsPanel() {
+	const routerInfo = useRouterStore((s) =>
+		s.dashboard?.info
+			? s.dashboard.info
+			: s.connection.status === "connected"
+				? s.connection.info
+				: null,
+	);
 	const result = useRouterStore((s) => s.routerDiagnosticResult);
 	const isRunning = useRouterStore((s) => s.isRunningRouterDiagnostic);
 	const error = useRouterStore((s) => s.routerDiagnosticError);
@@ -50,10 +63,12 @@ export function RouterDiagnosticsPanel() {
 	const [submitted, setSubmitted] = useState(false);
 	const baseId = useId();
 
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const isFeatureUnsupported = !capabilities.routerDiagnostics || isUnsupportedFeatureError(error);
 	const validation = validateDiagnosticTarget(kind, target);
 	const targetError = (touched || submitted) && !validation.valid ? validation.error : null;
 	const activeTool = ROUTER_DIAG_TOOLS.find((t) => t.kind === kind) ?? ROUTER_DIAG_TOOLS[0];
-	const errorGuidance = error ? getRouterErrorGuidance(error) : null;
+	const errorGuidance = !isFeatureUnsupported && error ? getRouterErrorGuidance(error) : null;
 	const isCopied = copiedKey === "router-diag-output";
 
 	async function handleRun(event: FormEvent<HTMLFormElement>) {
@@ -64,6 +79,20 @@ export function RouterDiagnosticsPanel() {
 		await runRouterDiagnostic({ kind, target: validation.value });
 	}
 
+	if (isFeatureUnsupported) {
+		return (
+			<UnsupportedCapabilityAlert
+				feature="Router Diagnostics"
+				adapterLabel={capabilities.adapterLabel}
+				description={
+					isUnsupportedFeatureError(error)
+						? error?.message
+						: "Router-side Ping and Traceroute probes are unavailable on this router or firmware. Switch Probe Source to This PC to run local diagnostics."
+				}
+			/>
+		);
+	}
+
 	if (unsupported) {
 		return (
 			<div className="flex items-start gap-3 rounded-lg border border-border bg-muted/35 p-4 text-xs text-muted-foreground">
@@ -71,8 +100,8 @@ export function RouterDiagnosticsPanel() {
 				<div className="space-y-1">
 					<p className="font-semibold text-foreground">Superadmin account required</p>
 					<p className="leading-relaxed">
-						Router-side Ping and Traceroute probes on PLDT ZTE F670L require signing in with{" "}
-						<span className="font-mono text-foreground">adminpldt</span>. Switch Probe Source to{" "}
+						Router-side Ping and Traceroute probes require signing in with{" "}
+						<SuperadminAccountPhrase routerInfo={routerInfo} />. Switch Probe Source to{" "}
 						<span className="font-medium text-foreground">This PC</span> to run local diagnostics
 						with any account.
 					</p>

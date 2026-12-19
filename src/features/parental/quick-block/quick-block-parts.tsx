@@ -1,5 +1,6 @@
 import { ClockIcon, WifiOffIcon } from "lucide-react";
 
+import { UnsupportedCapabilityAlert } from "@/components/unsupported-capability-alert";
 import type {
 	QuickBlockMethod,
 	QuickBlockTarget,
@@ -10,6 +11,9 @@ import type { WlanMacFilterPolicy } from "@/types/router";
 export interface QuickBlockMethodPickerProps {
 	method: QuickBlockMethod;
 	blacklistTargets: readonly WlanMacFilterPolicy[];
+	canUseWlanMacFilter?: boolean;
+	canUseScheduledBlocking?: boolean;
+	adapterLabel?: string;
 	disabled: boolean;
 	onSelectMethod: (method: QuickBlockMethod) => void;
 }
@@ -17,15 +21,24 @@ export interface QuickBlockMethodPickerProps {
 export function QuickBlockMethodPicker({
 	method,
 	blacklistTargets,
+	canUseWlanMacFilter = true,
+	canUseScheduledBlocking = true,
+	adapterLabel,
 	disabled,
 	onSelectMethod,
 }: QuickBlockMethodPickerProps) {
-	const canUseWlanBlacklist = blacklistTargets.length > 0;
+	if (!canUseWlanMacFilter && !canUseScheduledBlocking) {
+		return <UnsupportedCapabilityAlert feature="Device Blocking" adapterLabel={adapterLabel} />;
+	}
+
+	const canUseWlanBlacklist = canUseWlanMacFilter && blacklistTargets.length > 0;
+	const canUseScheduled = canUseScheduledBlocking;
 
 	function handleRadioKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
 		if (
 			disabled ||
 			!canUseWlanBlacklist ||
+			!canUseScheduled ||
 			!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)
 		) {
 			return;
@@ -68,9 +81,11 @@ export function QuickBlockMethodPicker({
 						Wi-Fi Blacklist (Immediate MAC Block)
 					</p>
 					<p className="text-xs wrap-anywhere text-muted-foreground">
-						{canUseWlanBlacklist
-							? `Blocks this MAC on ${blacklistTargets.map((p) => p.alias).join(" & ")} via WLAN Access Control.`
-							: "Unavailable while primary SSIDs use White List mode."}
+						{!canUseWlanMacFilter
+							? "Not supported on this router model or ISP firmware."
+							: canUseWlanBlacklist
+								? `Blocks this MAC on ${blacklistTargets.map((p) => p.alias).join(" & ")} via WLAN Access Control.`
+								: "Unavailable while primary SSIDs use White List mode."}
 					</p>
 				</div>
 			</button>
@@ -80,7 +95,7 @@ export function QuickBlockMethodPicker({
 				role="radio"
 				data-method="scheduled"
 				aria-checked={method === "scheduled"}
-				disabled={disabled}
+				disabled={disabled || !canUseScheduled}
 				onClick={() => onSelectMethod("scheduled")}
 				onKeyDown={handleRadioKeyDown}
 				className={cn(
@@ -100,7 +115,9 @@ export function QuickBlockMethodPicker({
 				<div className="min-w-0 space-y-0.5">
 					<p className="text-xs font-semibold text-foreground">Scheduled Internet Block (24/7)</p>
 					<p className="text-xs text-muted-foreground">
-						Creates or re-enables a Parental Control rule covering both Wi-Fi and wired LAN.
+						{!canUseScheduled
+							? "Not supported on this router model or ISP firmware."
+							: "Creates or re-enables a Parental Control rule covering both Wi-Fi and wired LAN."}
 					</p>
 				</div>
 			</button>

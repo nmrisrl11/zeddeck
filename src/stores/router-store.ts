@@ -17,7 +17,7 @@ import {
 	type LocalBackupPreferences,
 	type PollingIntervalMs,
 } from "@/lib/device-events";
-import { normalizeMac, refreshDeviceLabels } from "@/lib/device-labels";
+import { normalizeMac, readDeviceLabels, refreshDeviceLabels } from "@/lib/device-labels";
 import type {
 	DevicesSubTab,
 	NavigationTarget,
@@ -35,6 +35,7 @@ import {
 	appendNotification,
 	createNotification,
 	DEFAULT_NOTIFICATION_PREFS,
+	formatDeviceNotificationDescription,
 	getNotificationCategory,
 	getNotificationSoundCue,
 	isNotificationCategoryEnabled,
@@ -48,8 +49,14 @@ import {
 	writeNotifications,
 	type AppNotification,
 	type NewNotificationInput,
+	type NotificationDeviceContext,
 	type NotificationPreferences,
 } from "@/lib/notifications";
+import {
+	hasRouterCapability,
+	resolveRouterCapabilities,
+	type RouterCapabilityKey,
+} from "@/lib/router-capabilities";
 import { getScopedStorageItem, setScopedStorageItem } from "@/lib/storage-scope";
 import {
 	checkForAppUpdate as checkForAppUpdateApi,
@@ -141,8 +148,10 @@ import type {
 	PonOpticalInfo,
 	PortForwardingPayload,
 	PortForwardingRule,
+	RouterCapabilities,
 	RouterDiagnosticRequest,
 	RouterDiagnosticResult,
+	RouterErrorCode,
 	RouterErrorPayload,
 	RouterInfo,
 	RouterLogState,
@@ -249,17 +258,6 @@ function readSyncedNotificationPrefs(): NotificationPreferences {
 	};
 }
 
-function formatInterfaceActivityLabel(iface: DeviceInterface): string {
-	switch (iface) {
-		case "wifi_5g":
-			return "5 GHz Wi-Fi";
-		case "wifi_24g":
-			return "2.4 GHz Wi-Fi";
-		case "lan":
-			return "LAN";
-	}
-}
-
 function toLegacySavedProfile(store: SavedProfilesStore): SavedProfile | null {
 	if (store.profiles.length === 0) {
 		return null;
@@ -273,6 +271,8 @@ function toLegacySavedProfile(store: SavedProfilesStore): SavedProfile | null {
 				gatewayUrl: active.gatewayUrl,
 				username: active.username,
 				hasSavedPassword: active.hasSavedPassword,
+				...(active.loginPath !== undefined ? { loginPath: active.loginPath } : {}),
+				...(active.adapterId !== undefined ? { adapterId: active.adapterId } : {}),
 			}
 		: null;
 }
@@ -292,9 +292,15 @@ function fromLegacySavedProfile(profile: SavedProfile | null): SavedProfilesStor
 				username: profile.username,
 				hasSavedPassword: profile.hasSavedPassword,
 				lastConnectedAt: null,
+				...(profile.loginPath !== undefined ? { loginPath: profile.loginPath } : {}),
+				...(profile.adapterId !== undefined ? { adapterId: profile.adapterId } : {}),
 			},
 		],
 	};
+}
+
+function isUnsupportedErrorCode(code: RouterErrorCode): boolean {
+	return code === "unsupportedPrivilege" || code === "unsupportedFeature";
 }
 
 function extractWifiDevices(devices: readonly ConnectedDevice[]): readonly ConnectedDevice[] {
@@ -571,6 +577,7 @@ let lastPonLosActive: boolean | null = null;
 let lastNotifiedSyncErrorKey: string | null = null;
 let notifiedUpdateVersion: string | null = null;
 const notifiedUnknownMacs = new Set<string>();
+const runtimeUnsupportedCapabilities = new Set<RouterCapabilityKey>();
 
 function createEmptySessionSlice() {
 	return {
@@ -670,9 +677,61 @@ function bumpAllSessionCounters(): void {
 	lastPonLosActive = null;
 	lastNotifiedSyncErrorKey = null;
 	notifiedUnknownMacs.clear();
+	runtimeUnsupportedCapabilities.clear();
 }
 
 export const useRouterStore = create<RouterStore>((set, get) => {
+	function getActiveRouterInfo(): RouterInfo | null {
+		const state = get();
+		if (state.dashboard?.info) {
+			return state.dashboard.info;
+		}
+		return state.connection.status === "connected" ? state.connection.info : null;
+	}
+
+	function isCapabilitySupported(key: RouterCapabilityKey): boolean {
+		return hasRouterCapability(getActiveRouterInfo(), key);
+	}
+
+	function applyRuntimeUnsupportedCapabilities(info: RouterInfo): RouterInfo {
+		if (runtimeUnsupportedCapabilities.size === 0) {
+			return info;
+		}
+		const base = resolveRouterCapabilities(info);
+		let changed = false;
+		const next: RouterCapabilities = { ...base };
+		for (const key of runtimeUnsupportedCapabilities) {
+			if (next[key]) {
+				next[key] = false;
+				changed = true;
+			}
+		}
+		return changed || !info.capabilities ? { ...info, capabilities: next } : info;
+	}
+
+	function markCapabilityUnsupported(key: RouterCapabilityKey): void {
+		runtimeUnsupportedCapabilities.add(key);
+		set((state) => {
+			const nextDashboard = state.dashboard
+				? {
+						...state.dashboard,
+						info: applyRuntimeUnsupportedCapabilities(state.dashboard.info),
+					}
+				: null;
+			const nextConnection =
+				state.connection.status === "connected"
+					? {
+							...state.connection,
+							info: applyRuntimeUnsupportedCapabilities(state.connection.info),
+						}
+					: state.connection;
+			return {
+				...(nextDashboard !== null ? { dashboard: nextDashboard } : {}),
+				connection: nextConnection,
+			};
+		});
+	}
+
 	function expireSession(error: RouterErrorPayload): void {
 		bumpAllSessionCounters();
 		set({
@@ -684,6 +743,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 	}
 
 	function notifySyncError(error: RouterErrorPayload): void {
+		if (error.code === "unsupportedFeature") {
+			return;
+		}
 		const errorKey = `${error.code}:${error.message}`;
 		if (lastNotifiedSyncErrorKey === errorKey) {
 			return;
@@ -776,9 +838,13 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			}
 		}
 
+		const effectiveInfo = applyRuntimeUnsupportedCapabilities(dashboard.info);
+		const effectiveDashboard =
+			effectiveInfo === dashboard.info ? dashboard : { ...dashboard, info: effectiveInfo };
+
 		set((state) => ({
-			dashboard,
-			connection: { status: "connected", info: dashboard.info },
+			dashboard: effectiveDashboard,
+			connection: { status: "connected", info: effectiveInfo },
 			refreshError: null,
 			telemetryHistory: pushTelemetrySample(state.telemetryHistory, {
 				timestampMs: now,
@@ -790,16 +856,24 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		}));
 
 		if (observedDiffEvents.length > 0 && get().notificationPrefs.notifyDeviceActivity) {
+			const labels = readDeviceLabels();
 			for (const event of observedDiffEvents) {
-				const deviceName = event.hostname.trim() || event.macAddress;
+				const baseDevice: NotificationDeviceContext = {
+					macAddress: event.macAddress,
+					...(event.hostname.trim() ? { hostname: event.hostname.trim() } : {}),
+					interface: event.interface,
+					...(event.ipAddress.trim() ? { ipAddress: event.ipAddress.trim() } : {}),
+					...(event.previousIp?.trim() ? { previousIp: event.previousIp.trim() } : {}),
+				};
 				if (event.type === "joined") {
 					get().pushNotification({
 						id: event.id,
 						type: "device_joined",
 						title: "Device connected",
-						description: `${deviceName} joined on ${formatInterfaceActivityLabel(event.interface)}.`,
+						description: formatDeviceNotificationDescription("device_joined", baseDevice, labels),
 						detail: [event.ipAddress, event.macAddress].filter(Boolean).join(" · "),
 						timestamp: event.timestamp,
+						device: baseDevice,
 						target: {
 							view: "devices",
 							tab: "connected",
@@ -811,9 +885,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						id: event.id,
 						type: "device_left",
 						title: "Device disconnected",
-						description: `${deviceName} left the network.`,
+						description: formatDeviceNotificationDescription("device_left", baseDevice, labels),
 						detail: [event.ipAddress, event.macAddress].filter(Boolean).join(" · "),
 						timestamp: event.timestamp,
+						device: baseDevice,
 						target: { view: "devices", tab: "connected" },
 					});
 				} else {
@@ -821,9 +896,14 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						id: event.id,
 						type: "device_ip_changed",
 						title: "Device IP changed",
-						description: `${deviceName} moved from ${event.previousIp ?? "previous IP"} to ${event.ipAddress}.`,
+						description: formatDeviceNotificationDescription(
+							"device_ip_changed",
+							baseDevice,
+							labels,
+						),
 						detail: event.macAddress,
 						timestamp: event.timestamp,
+						device: baseDevice,
 						target: {
 							view: "devices",
 							tab: "connected",
@@ -861,6 +941,7 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 	async function runSessionMutation(
 		mutationFn: () => Promise<void>,
 		afterSuccess?: () => Promise<unknown>,
+		capabilityKey?: RouterCapabilityKey,
 	): Promise<RouterErrorPayload | null> {
 		const epoch = sessionEpoch;
 
@@ -869,8 +950,12 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		} catch (err: unknown) {
 			const apiErr = parseRouterError(err);
 			const error = apiErr.toPayload();
-			if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
-				expireSession(error);
+			if (epoch === sessionEpoch) {
+				if (apiErr.code === "sessionExpired") {
+					expireSession(error);
+				} else if (apiErr.code === "unsupportedFeature" && capabilityKey) {
+					markCapabilityUnsupported(capabilityKey);
+				}
 			}
 			return error;
 		}
@@ -896,25 +981,32 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		}
 
 		const filterReq = ++wlanFilterSeq;
-		try {
-			const wlanMacFilter = await getWlanMacFilterState();
-			if (epoch !== sessionEpoch) {
-				return;
-			}
-			if (filterReq === wlanFilterSeq) {
-				set({ wlanMacFilter });
-			}
-		} catch (err: unknown) {
-			if (epoch !== sessionEpoch) {
-				return;
-			}
-			const apiErr = parseRouterError(err);
-			if (apiErr.code === "sessionExpired") {
-				expireSession(apiErr.toPayload());
-				return;
-			}
-			if (apiErr.code === "unsupportedPrivilege" && filterReq === wlanFilterSeq) {
-				set({ wlanMacFilter: { policies: [], rules: [] } });
+		if (!isCapabilitySupported("wlanMacFilter")) {
+			set({ wlanMacFilter: { policies: [], rules: [] } });
+		} else {
+			try {
+				const wlanMacFilter = await getWlanMacFilterState();
+				if (epoch !== sessionEpoch) {
+					return;
+				}
+				if (filterReq === wlanFilterSeq) {
+					set({ wlanMacFilter });
+				}
+			} catch (err: unknown) {
+				if (epoch !== sessionEpoch) {
+					return;
+				}
+				const apiErr = parseRouterError(err);
+				if (apiErr.code === "sessionExpired") {
+					expireSession(apiErr.toPayload());
+					return;
+				}
+				if (isUnsupportedErrorCode(apiErr.code) && filterReq === wlanFilterSeq) {
+					if (apiErr.code === "unsupportedFeature") {
+						markCapabilityUnsupported("wlanMacFilter");
+					}
+					set({ wlanMacFilter: { policies: [], rules: [] } });
+				}
 			}
 		}
 
@@ -942,7 +1034,11 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			}
 		}
 
-		if (!options.includeWifiAdvanced || epoch !== sessionEpoch) {
+		if (
+			!options.includeWifiAdvanced ||
+			epoch !== sessionEpoch ||
+			!isCapabilitySupported("wifiRadioAdvanced")
+		) {
 			return;
 		}
 
@@ -964,6 +1060,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			if (apiErr.code === "sessionExpired") {
 				expireSession(apiErr.toPayload());
 				return;
+			}
+			if (apiErr.code === "unsupportedFeature") {
+				markCapabilityUnsupported("wifiRadioAdvanced");
 			}
 			if (advReq === wifiAdvancedSeq) {
 				set({ wifiAdvancedLoading: false });
@@ -1225,6 +1324,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			if (get().connection.status !== "connected") {
 				return null;
 			}
+			if (!isCapabilitySupported("wlanMacFilter")) {
+				set({ wlanMacFilter: { policies: [], rules: [] } });
+				return null;
+			}
 			if (activeWlanMacFilterPromise !== null) {
 				return activeWlanMacFilterPromise;
 			}
@@ -1243,6 +1346,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 					const error = apiErr.toPayload();
 					if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
 						expireSession(error);
+					} else if (epoch === sessionEpoch && apiErr.code === "unsupportedFeature") {
+						markCapabilityUnsupported("wlanMacFilter");
+						set({ wlanMacFilter: { policies: [], rules: [] } });
+						return null;
 					}
 					return error;
 				} finally {
@@ -1260,22 +1367,34 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			runSessionMutation(
 				() => setWlanMacFilterPolicyApi(ssidId, mode),
 				() => get().refreshWlanMacFilter(),
+				"wlanMacFilter",
 			),
 
 		saveWlanMacFilterRule: (payload) =>
 			runSessionMutation(
 				() => saveWlanMacFilterRuleApi(payload),
 				() => get().refreshWlanMacFilter(),
+				"wlanMacFilter",
 			),
 
 		deleteWlanMacFilterRule: (id) =>
 			runSessionMutation(
 				() => deleteWlanMacFilterRuleApi(id),
 				() => get().refreshWlanMacFilter(),
+				"wlanMacFilter",
 			),
 
 		refreshPortForwardingRules: async (options) => {
 			if (get().connection.status !== "connected") {
+				return null;
+			}
+			if (!isCapabilitySupported("portForwarding")) {
+				set({
+					portForwardingRules: [],
+					portForwardingStatus: "unsupported",
+					isRefreshingPortForwarding: false,
+					portForwardingError: null,
+				});
 				return null;
 			}
 			const force = options?.force ?? false;
@@ -1328,7 +1447,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						expireSession(error);
 						return error;
 					}
-					if (apiErr.code === "unsupportedPrivilege") {
+					if (isUnsupportedErrorCode(apiErr.code)) {
+						if (apiErr.code === "unsupportedFeature") {
+							markCapabilityUnsupported("portForwarding");
+						}
 						set({
 							portForwardingRules: [],
 							portForwardingStatus: "unsupported",
@@ -1363,8 +1485,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => savePortForwardingRuleApi(payload),
 				() => get().refreshPortForwardingRules({ force: true }),
+				"portForwarding",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					portForwardingRules: [],
 					portForwardingStatus: "unsupported",
@@ -1380,8 +1503,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => deletePortForwardingRuleApi(id),
 				() => get().refreshPortForwardingRules({ force: true }),
+				"portForwarding",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					portForwardingRules: [],
 					portForwardingStatus: "unsupported",
@@ -1394,6 +1518,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		refreshDhcpState: async (options) => {
 			if (get().connection.status !== "connected") {
+				return null;
+			}
+			if (!isCapabilitySupported("dhcpStaticLeases")) {
+				set({
+					dhcpState: null,
+					dhcpStatus: "unsupported",
+					isRefreshingDhcp: false,
+					dhcpError: null,
+				});
 				return null;
 			}
 			const force = options?.force ?? false;
@@ -1446,7 +1579,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						expireSession(error);
 						return error;
 					}
-					if (apiErr.code === "unsupportedPrivilege") {
+					if (isUnsupportedErrorCode(apiErr.code)) {
+						if (apiErr.code === "unsupportedFeature") {
+							markCapabilityUnsupported("dhcpStaticLeases");
+						}
 						set({
 							dhcpState: null,
 							dhcpStatus: "unsupported",
@@ -1481,8 +1617,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => saveDhcpStaticLeaseApi(payload),
 				() => get().refreshDhcpState({ force: true }),
+				"dhcpStaticLeases",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					dhcpState: null,
 					dhcpStatus: "unsupported",
@@ -1498,8 +1635,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => deleteDhcpStaticLeaseApi(id),
 				() => get().refreshDhcpState({ force: true }),
+				"dhcpStaticLeases",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					dhcpState: null,
 					dhcpStatus: "unsupported",
@@ -1512,6 +1650,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		refreshWifiRfConfigs: async (options) => {
 			if (get().connection.status !== "connected") {
+				return null;
+			}
+			if (!isCapabilitySupported("wifiManualRf")) {
+				set({
+					wifiRfConfigs: [],
+					wifiRfStatus: "unsupported",
+					isRefreshingWifiRf: false,
+					wifiRfError: null,
+				});
 				return null;
 			}
 			const force = options?.force ?? false;
@@ -1564,7 +1711,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						expireSession(error);
 						return error;
 					}
-					if (apiErr.code === "unsupportedPrivilege") {
+					if (isUnsupportedErrorCode(apiErr.code)) {
+						if (apiErr.code === "unsupportedFeature") {
+							markCapabilityUnsupported("wifiManualRf");
+						}
 						set({
 							wifiRfConfigs: [],
 							wifiRfStatus: "unsupported",
@@ -1599,8 +1749,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => updateWifiRfConfigApi(payload),
 				() => get().refreshWifiRfConfigs({ force: true }),
+				"wifiManualRf",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					wifiRfConfigs: [],
 					wifiRfStatus: "unsupported",
@@ -1613,6 +1764,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		refreshSecurityState: async (options) => {
 			if (get().connection.status !== "connected") {
+				return null;
+			}
+			if (!isCapabilitySupported("routerSecurity")) {
+				set({
+					securityState: null,
+					securityStatus: "unsupported",
+					isRefreshingSecurity: false,
+					securityError: null,
+				});
 				return null;
 			}
 			const force = options?.force ?? false;
@@ -1665,7 +1825,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						expireSession(error);
 						return error;
 					}
-					if (apiErr.code === "unsupportedPrivilege") {
+					if (isUnsupportedErrorCode(apiErr.code)) {
+						if (apiErr.code === "unsupportedFeature") {
+							markCapabilityUnsupported("routerSecurity");
+						}
 						set({
 							securityState: null,
 							securityStatus: "unsupported",
@@ -1700,8 +1863,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => updateDmzConfigApi(payload),
 				() => get().refreshSecurityState({ force: true }),
+				"routerSecurity",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					securityState: null,
 					securityStatus: "unsupported",
@@ -1717,8 +1881,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => updateFirewallConfigApi(payload),
 				() => get().refreshSecurityState({ force: true }),
+				"routerSecurity",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					securityState: null,
 					securityStatus: "unsupported",
@@ -1734,8 +1899,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => updateUpnpConfigApi(payload),
 				() => get().refreshSecurityState({ force: true }),
+				"routerSecurity",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					securityState: null,
 					securityStatus: "unsupported",
@@ -1748,6 +1914,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		refreshUrlFilterState: async (options) => {
 			if (get().connection.status !== "connected") {
+				return null;
+			}
+			if (!isCapabilitySupported("urlFilter")) {
+				set({
+					urlFilterState: null,
+					urlFilterStatus: "unsupported",
+					isRefreshingUrlFilter: false,
+					urlFilterError: null,
+				});
 				return null;
 			}
 			const force = options?.force ?? false;
@@ -1800,7 +1975,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						expireSession(error);
 						return error;
 					}
-					if (apiErr.code === "unsupportedPrivilege") {
+					if (isUnsupportedErrorCode(apiErr.code)) {
+						if (apiErr.code === "unsupportedFeature") {
+							markCapabilityUnsupported("urlFilter");
+						}
 						set({
 							urlFilterState: null,
 							urlFilterStatus: "unsupported",
@@ -1835,8 +2013,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => setUrlFilterPolicyApi(payload),
 				() => get().refreshUrlFilterState({ force: true }),
+				"urlFilter",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					urlFilterState: null,
 					urlFilterStatus: "unsupported",
@@ -1852,8 +2031,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => saveUrlFilterRuleApi(payload),
 				() => get().refreshUrlFilterState({ force: true }),
+				"urlFilter",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					urlFilterState: null,
 					urlFilterStatus: "unsupported",
@@ -1869,8 +2049,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => deleteUrlFilterRuleApi(id),
 				() => get().refreshUrlFilterState({ force: true }),
+				"urlFilter",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					urlFilterState: null,
 					urlFilterStatus: "unsupported",
@@ -1883,6 +2064,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		refreshRouterLogs: async (options) => {
 			if (get().connection.status !== "connected") {
+				return null;
+			}
+			if (!isCapabilitySupported("routerLogs")) {
+				set({
+					routerLogs: null,
+					routerLogsStatus: "unsupported",
+					isRefreshingRouterLogs: false,
+					routerLogsError: null,
+				});
 				return null;
 			}
 			const force = options?.force ?? false;
@@ -1935,7 +2125,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						expireSession(error);
 						return error;
 					}
-					if (apiErr.code === "unsupportedPrivilege") {
+					if (isUnsupportedErrorCode(apiErr.code)) {
+						if (apiErr.code === "unsupportedFeature") {
+							markCapabilityUnsupported("routerLogs");
+						}
 						set({
 							routerLogs: null,
 							routerLogsStatus: "unsupported",
@@ -1969,6 +2162,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			if (get().connection.status !== "connected") {
 				return null;
 			}
+			if (!isCapabilitySupported("routerDiagnostics")) {
+				set({
+					routerDiagnosticResult: null,
+					isRunningRouterDiagnostic: false,
+					routerDiagnosticError: null,
+					routerDiagnosticUnsupported: true,
+				});
+				return null;
+			}
 			const epoch = sessionEpoch;
 			const seq = ++routerDiagnosticSeq;
 			set({
@@ -1997,7 +2199,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 					expireSession(error);
 					return error;
 				}
-				if (apiErr.code === "unsupportedPrivilege") {
+				if (isUnsupportedErrorCode(apiErr.code)) {
+					if (apiErr.code === "unsupportedFeature") {
+						markCapabilityUnsupported("routerDiagnostics");
+					}
 					set({
 						routerDiagnosticResult: null,
 						isRunningRouterDiagnostic: false,
@@ -2020,6 +2225,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		refreshDdnsConfig: async (options) => {
 			if (get().connection.status !== "connected") {
+				return null;
+			}
+			if (!isCapabilitySupported("ddns")) {
+				set({
+					ddnsConfig: null,
+					ddnsStatus: "unsupported",
+					isRefreshingDdns: false,
+					ddnsError: null,
+				});
 				return null;
 			}
 			const force = options?.force ?? false;
@@ -2072,7 +2286,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						expireSession(error);
 						return error;
 					}
-					if (apiErr.code === "unsupportedPrivilege") {
+					if (isUnsupportedErrorCode(apiErr.code)) {
+						if (apiErr.code === "unsupportedFeature") {
+							markCapabilityUnsupported("ddns");
+						}
 						set({
 							ddnsConfig: null,
 							ddnsStatus: "unsupported",
@@ -2107,8 +2324,9 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			const error = await runSessionMutation(
 				() => updateDdnsConfigApi(payload),
 				() => get().refreshDdnsConfig({ force: true }),
+				"ddns",
 			);
-			if (epoch === sessionEpoch && error?.code === "unsupportedPrivilege") {
+			if (epoch === sessionEpoch && error && isUnsupportedErrorCode(error.code)) {
 				set({
 					ddnsConfig: null,
 					ddnsStatus: "unsupported",
@@ -2123,10 +2341,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			runSessionMutation(
 				() => updateWifiNetworkApi(payload),
 				() => get().refreshDashboard({ force: true }),
+				"wifiNetworks",
 			),
 
 		refreshWifiAdvanced: async () => {
 			if (get().connection.status !== "connected") {
+				return null;
+			}
+			if (!isCapabilitySupported("wifiRadioAdvanced")) {
+				set({ wifiAdvanced: null, wifiAdvancedLoading: false });
 				return null;
 			}
 			if (activeWifiAdvancedPromise !== null) {
@@ -2151,6 +2374,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 					}
 					if (epoch === sessionEpoch && apiErr.code === "sessionExpired") {
 						expireSession(error);
+					} else if (epoch === sessionEpoch && apiErr.code === "unsupportedFeature") {
+						markCapabilityUnsupported("wifiRadioAdvanced");
+						set({ wifiAdvanced: null, wifiAdvancedLoading: false });
+						return null;
 					}
 					return error;
 				} finally {
@@ -2168,42 +2395,58 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			runSessionMutation(
 				() => setWifiRadioEnabledApi(radioId, enabled),
 				() => get().refreshWifiAdvanced(),
+				"wifiRadioAdvanced",
 			),
 
 		setWifiRadioSchedule: (schedule) =>
 			runSessionMutation(
 				() => setWifiRadioScheduleApi(schedule),
 				() => get().refreshWifiAdvanced(),
+				"wifiRadioAdvanced",
 			),
 
 		setBandSteeringEnabled: (enabled) =>
 			runSessionMutation(
 				() => setBandSteeringEnabledApi(enabled),
 				() => get().refreshWifiAdvanced(),
+				"wifiRadioAdvanced",
 			),
 
 		updateBandSteeringConfig: (config) =>
 			runSessionMutation(
 				() => updateBandSteeringConfigApi(config),
 				() => get().refreshWifiAdvanced(),
+				"wifiRadioAdvanced",
 			),
 
 		setIsolateAllSsid: (enabled) =>
 			runSessionMutation(
 				() => setIsolateAllSsidApi(enabled),
 				() => get().refreshWifiAdvanced(),
+				"wifiRadioAdvanced",
 			),
 
 		setWpsEnabled: (enabled) =>
 			runSessionMutation(
 				() => setWpsEnabledApi(enabled),
 				() => get().refreshWifiAdvanced(),
+				"wifiRadioAdvanced",
 			),
 
-		triggerChannelRefresh: () => runSessionMutation(() => triggerChannelRefreshApi()),
+		triggerChannelRefresh: () =>
+			runSessionMutation(() => triggerChannelRefreshApi(), undefined, "wifiRadioAdvanced"),
 
 		scanSurroundingWifi: async (band) => {
 			if (get().connection.status !== "connected") {
+				return null;
+			}
+			if (!isCapabilitySupported("wifiNearbyScan")) {
+				set({
+					nearbyNetworks: [],
+					nearbyScanBand: band,
+					isScanningNearby: false,
+					nearbyScanError: null,
+				});
 				return null;
 			}
 			const epoch = sessionEpoch;
@@ -2236,6 +2479,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 					expireSession(error);
 					return error;
 				}
+				if (apiErr.code === "unsupportedFeature") {
+					markCapabilityUnsupported("wifiNearbyScan");
+					set({
+						nearbyNetworks: [],
+						isScanningNearby: false,
+						nearbyScanError: error,
+					});
+					return error;
+				}
 				set({
 					isScanningNearby: false,
 					nearbyScanError: error,
@@ -2246,6 +2498,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 
 		refreshPonOpticalInfo: async (options) => {
 			if (get().connection.status !== "connected") {
+				return;
+			}
+			if (!isCapabilitySupported("ponOptical")) {
+				set({
+					ponOpticalInfo: null,
+					ponOpticalStatus: "unsupported",
+					isRefreshingPonOptical: false,
+					ponOpticalError: null,
+				});
 				return;
 			}
 
@@ -2317,7 +2578,10 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 						expireSession(apiErr.toPayload());
 						return;
 					}
-					if (apiErr.code === "unsupportedPrivilege") {
+					if (isUnsupportedErrorCode(apiErr.code)) {
+						if (apiErr.code === "unsupportedFeature") {
+							markCapabilityUnsupported("ponOptical");
+						}
 						set({
 							ponOpticalInfo: null,
 							ponOpticalStatus: "unsupported",
@@ -2346,18 +2610,21 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			return task;
 		},
 
-		changeAdminPassword: (payload) => runSessionMutation(() => changeAdminPasswordApi(payload)),
+		changeAdminPassword: (payload) =>
+			runSessionMutation(() => changeAdminPasswordApi(payload), undefined, "adminPasswordChange"),
 
 		saveParentalControl: (payload) =>
 			runSessionMutation(
 				() => saveParentalControlApi(payload),
 				() => get().refreshDashboard({ force: true }),
+				"scheduledBlocking",
 			),
 
 		deleteParentalControl: (id) =>
 			runSessionMutation(
 				() => deleteParentalControlApi(id),
 				() => get().refreshDashboard({ force: true }),
+				"scheduledBlocking",
 			),
 
 		sendWakeOnLan: async (macAddress, broadcastIp) => {
@@ -2400,10 +2667,15 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		},
 
 		rebootRouter: async () => {
+			const epoch = sessionEpoch;
 			try {
 				await rebootRouterApi();
 			} catch (err: unknown) {
-				return parseRouterError(err).toPayload();
+				const apiErr = parseRouterError(err);
+				if (epoch === sessionEpoch && apiErr.code === "unsupportedFeature") {
+					markCapabilityUnsupported("reboot");
+				}
+				return apiErr.toPayload();
 			}
 
 			bumpAllSessionCounters();
@@ -2549,18 +2821,29 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 		},
 
 		markNotificationRead: (id) => {
-			const next = markNotificationReadById(get().notifications, id);
+			const current = get().notifications;
+			if (!current.some((item) => item.id === id && !item.read)) {
+				return;
+			}
+			const next = markNotificationReadById(current, id);
 			writeNotifications(next);
 			set({ notifications: next });
 		},
 
 		markAllNotificationsRead: () => {
-			const next = markAllNotificationsAsRead(get().notifications);
+			const current = get().notifications;
+			if (!current.some((item) => !item.read)) {
+				return;
+			}
+			const next = markAllNotificationsAsRead(current);
 			writeNotifications(next);
 			set({ notifications: next });
 		},
 
 		clearNotifications: () => {
+			if (get().notifications.length === 0) {
+				return;
+			}
 			writeNotifications([]);
 			set({ notifications: [] });
 		},
@@ -2791,7 +3074,18 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 			}
 
 			const first = additions[0];
-			const firstName = first.hostname.trim() || first.macAddress;
+			const firstMac = normalizeMac(first.macAddress);
+			const labels = readDeviceLabels();
+			const deviceContext: NotificationDeviceContext = {
+				macAddress: firstMac,
+				...(first.hostname.trim() ? { hostname: first.hostname.trim() } : {}),
+				...(additions.length > 1 ? { batchCount: additions.length } : {}),
+			};
+			const description = formatDeviceNotificationDescription(
+				"unknown_device",
+				deviceContext,
+				labels,
+			);
 			if (additions.length === 1) {
 				const detailParts = [
 					first.ipAddress.trim(),
@@ -2800,20 +3094,22 @@ export const useRouterStore = create<RouterStore>((set, get) => {
 				get().pushNotification({
 					type: "unknown_device",
 					title: "New device joined your network",
-					description: `${firstName} (${first.macAddress})`,
+					description,
 					...(detailParts.length > 0 ? { detail: detailParts.join(" · ") } : {}),
+					device: deviceContext,
 					target: {
 						view: "devices",
 						tab: "connected",
-						deviceMac: normalizeMac(first.macAddress),
+						deviceMac: firstMac,
 					},
 				});
 			} else {
 				get().pushNotification({
 					type: "unknown_device",
 					title: `${additions.length} new devices joined your network`,
-					description: `${firstName} and ${additions.length - 1} more`,
+					description,
 					detail: additions.map((d) => d.macAddress).join(", "),
+					device: deviceContext,
 					target: { view: "devices", tab: "connected" },
 				});
 			}

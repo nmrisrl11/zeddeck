@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { AlertCircleIcon, Loader2Icon, PowerIcon } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,7 +82,9 @@ export function RebootConfirmDialog({ open, onOpenChange, gatewayHost }: RebootC
 					</DialogDescription>
 				</DialogHeader>
 
-				{errorGuidance ? (
+				{isUnsupportedFeatureError(error) ? (
+					<UnsupportedCapabilityAlert feature="Router Reboot" description={error?.message} />
+				) : errorGuidance ? (
 					<Alert variant="destructive" className="rounded-lg">
 						<AlertCircleIcon className="size-4" aria-hidden="true" />
 						<AlertTitle>{errorGuidance.title}</AlertTitle>

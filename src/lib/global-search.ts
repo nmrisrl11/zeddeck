@@ -10,7 +10,13 @@
  */
 
 import { getDeviceLabel, normalizeMac } from "@/lib/device-labels";
-import type { ConnectedDevice, DeviceInterface, WifiNetwork } from "@/types/router";
+import type { RouterCapabilityKey } from "@/lib/router-capabilities";
+import type {
+	ConnectedDevice,
+	DeviceInterface,
+	RouterCapabilities,
+	WifiNetwork,
+} from "@/types/router";
 
 export type NavView = "overview" | "devices" | "wifi" | "parental" | "system";
 export type DevicesSubTab = "connected" | "dhcp";
@@ -43,6 +49,8 @@ export interface GlobalSearchSection {
 	readonly target: NavigationTarget;
 	readonly keywords: readonly string[];
 	readonly requiresSuperadmin?: boolean;
+	readonly requiredCapability?: RouterCapabilityKey;
+	readonly requiredAnyCapabilities?: readonly RouterCapabilityKey[];
 }
 
 export type GlobalSearchActionId =
@@ -59,6 +67,7 @@ export interface GlobalSearchAction {
 	readonly description: string;
 	readonly shortcut?: string;
 	readonly keywords: readonly string[];
+	readonly requiredCapability?: RouterCapabilityKey;
 }
 
 export type GlobalSearchGroupKey = "devices" | "wifi" | "sections" | "actions";
@@ -125,6 +134,8 @@ export interface GlobalSearchContext {
 	readonly wifiNetworks: readonly WifiNetwork[];
 	readonly deviceLabels?: Readonly<Record<string, string>>;
 	readonly wanIp?: string | null;
+	readonly capabilities?: RouterCapabilities | null;
+	readonly routerModel?: string | null;
 	readonly maxPerGroup?: number;
 }
 
@@ -177,6 +188,7 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"temperature",
 		],
 		requiresSuperadmin: true,
+		requiredCapability: "ponOptical",
 	},
 	{
 		id: "section-devices-connected",
@@ -222,6 +234,7 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"lan ip",
 		],
 		requiresSuperadmin: true,
+		requiredCapability: "dhcpStaticLeases",
 	},
 	{
 		id: "section-wifi-networks",
@@ -246,6 +259,7 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"guest",
 			"max clients",
 		],
+		requiredCapability: "wifiNetworks",
 	},
 	{
 		id: "section-wifi-advanced",
@@ -268,6 +282,8 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"isolate",
 			"dfs",
 		],
+		requiredCapability: "wifiRadioAdvanced",
+		requiredAnyCapabilities: ["wifiRadioAdvanced", "wifiManualRf"],
 	},
 	{
 		id: "section-wifi-scanner",
@@ -286,6 +302,7 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"neighbors",
 			"survey",
 		],
+		requiredCapability: "wifiNearbyScan",
 	},
 	{
 		id: "section-parental-wlan-mac",
@@ -305,6 +322,7 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"access control",
 			"wlan",
 		],
+		requiredCapability: "wlanMacFilter",
 	},
 	{
 		id: "section-parental-scheduled",
@@ -324,6 +342,7 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"hours",
 			"curfew",
 		],
+		requiredCapability: "scheduledBlocking",
 	},
 	{
 		id: "section-parental-port-forwarding",
@@ -344,6 +363,7 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"mapping",
 		],
 		requiresSuperadmin: true,
+		requiredCapability: "portForwarding",
 	},
 	{
 		id: "section-parental-url-filter",
@@ -362,6 +382,7 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"parental",
 		],
 		requiresSuperadmin: true,
+		requiredCapability: "urlFilter",
 	},
 	{
 		id: "section-parental-security-upnp",
@@ -384,6 +405,8 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 			"dyndns",
 		],
 		requiresSuperadmin: true,
+		requiredCapability: "routerSecurity",
+		requiredAnyCapabilities: ["routerSecurity", "ddns"],
 	},
 	{
 		id: "section-system-general",
@@ -441,6 +464,7 @@ export const GLOBAL_SEARCH_SECTIONS: readonly GlobalSearchSection[] = [
 		target: { view: "system", tab: "logs" },
 		keywords: ["logs", "syslog", "events", "kernel", "debug", "errors", "audit", "history"],
 		requiresSuperadmin: true,
+		requiredCapability: "routerLogs",
 	},
 	{
 		id: "section-system-updates-backup",
@@ -624,6 +648,128 @@ function buildWifiSubtitle(network: WifiNetwork): string {
 	return `${bandLabel} · ${security} · ${stateLabel}${hiddenLabel}`;
 }
 
+function isSectionSupported(
+	section: GlobalSearchSection,
+	capabilities: RouterCapabilities | null | undefined,
+): boolean {
+	if (!capabilities) {
+		return true;
+	}
+	if (section.requiredAnyCapabilities && section.requiredAnyCapabilities.length > 0) {
+		return section.requiredAnyCapabilities.some((cap) => capabilities[cap]);
+	}
+	if (section.requiredCapability) {
+		return capabilities[section.requiredCapability];
+	}
+	return true;
+}
+
+function isActionSupported(
+	action: GlobalSearchAction,
+	capabilities: RouterCapabilities | null | undefined,
+): boolean {
+	if (!capabilities || !action.requiredCapability) {
+		return true;
+	}
+	return capabilities[action.requiredCapability];
+}
+
+function resolveSectionDisplay(
+	section: GlobalSearchSection,
+	capabilities: RouterCapabilities | null | undefined,
+	routerModel: string | null | undefined,
+): { title: string; subtitle: string; keywords: readonly string[] } {
+	if (section.id === "section-wifi-advanced" && capabilities) {
+		if (!capabilities.wifiManualRf && capabilities.wifiRadioAdvanced) {
+			return {
+				title: section.title,
+				subtitle: "Radio power, sleep schedule, Band Steering, and WPS",
+				keywords: section.keywords.filter(
+					(kw) => !["rf", "channel", "bandwidth", "tx power", "dfs"].includes(kw),
+				),
+			};
+		}
+		if (capabilities.wifiManualRf && !capabilities.wifiRadioAdvanced) {
+			return {
+				title: "Manual Wi-Fi RF Tuning",
+				subtitle: "Manual RF channel, channel width, and transmit power",
+				keywords: ["radio", "rf", "channel", "bandwidth", "tx power", "dfs"],
+			};
+		}
+	}
+
+	if (section.id === "section-parental-security-upnp" && capabilities) {
+		if (!capabilities.ddns && capabilities.routerSecurity) {
+			return {
+				title: "Security, Firewall, DMZ & UPnP",
+				subtitle: "SPI Firewall, Anti-DoS protection, DMZ host, and UPnP IGD",
+				keywords: section.keywords.filter(
+					(kw) => !["ddns", "dynamic dns", "no-ip", "dyndns"].includes(kw),
+				),
+			};
+		}
+		if (capabilities.ddns && !capabilities.routerSecurity) {
+			return {
+				title: "Dynamic DNS (DDNS)",
+				subtitle: "Configure router Dynamic DNS hostnames and credentials",
+				keywords: ["ddns", "dynamic dns", "no-ip", "dyndns"],
+			};
+		}
+	}
+
+	if (section.id === "section-system-general" && capabilities) {
+		const parts = ["Hardware info", "saved profiles"];
+		const excludedKeywords = new Set<string>();
+		if (capabilities.adminPasswordChange) {
+			parts.push("admin password");
+		} else {
+			excludedKeywords.add("password");
+		}
+		parts.push("notifications & sound");
+		if (capabilities.reboot) {
+			parts.push("reboot");
+		} else {
+			excludedKeywords.add("reboot");
+			excludedKeywords.add("restart");
+			excludedKeywords.add("power");
+		}
+		const last = parts.pop();
+		const subtitle = last ? `${parts.join(", ")}, and ${last}` : section.description;
+		return {
+			title: section.title,
+			subtitle,
+			keywords:
+				excludedKeywords.size > 0
+					? section.keywords.filter((kw) => !excludedKeywords.has(kw))
+					: section.keywords,
+		};
+	}
+
+	if (section.id === "section-system-diagnostics") {
+		if (capabilities && !capabilities.routerDiagnostics) {
+			return {
+				title: section.title,
+				subtitle: "Ping, DNS lookup, traceroute, and gateway latency from this PC",
+				keywords: section.keywords,
+			};
+		}
+		const trimmedModel = routerModel?.trim();
+		if (trimmedModel && trimmedModel.toLowerCase() !== "router") {
+			return {
+				title: section.title,
+				subtitle: `Ping, DNS lookup, traceroute, and gateway latency from this PC or ${trimmedModel}`,
+				keywords: [...section.keywords, trimmedModel.toLowerCase()],
+			};
+		}
+	}
+
+	return {
+		title: section.title,
+		subtitle: section.description,
+		keywords: section.keywords,
+	};
+}
+
 /**
  * Pure ranked search across Connected Devices, Live Wi-Fi Networks,
  * Views & Sections, and Safe Quick Actions.
@@ -637,6 +783,8 @@ export function searchGlobalIndex(
 	const isEmptyQuery = tokens.length === 0;
 	const maxPerGroup = Math.max(1, Math.floor(context.maxPerGroup ?? DEFAULT_MAX_PER_GROUP));
 	const labels = (context.deviceLabels ?? {}) as Record<string, string>;
+	const capabilities = context.capabilities ?? null;
+	const routerModel = context.routerModel ?? null;
 
 	const deviceResults: GlobalSearchDeviceResult[] = [];
 	for (const device of context.devices) {
@@ -683,47 +831,53 @@ export function searchGlobalIndex(
 	deviceResults.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
 
 	const wifiResults: GlobalSearchWifiResult[] = [];
-	for (const network of context.wifiNetworks) {
-		const bandTokens =
-			network.band === "5G"
-				? ["5g", "5ghz", "5 ghz", "wifi", "ssid"]
-				: ["2.4g", "2.4ghz", "2.4 ghz", "24g", "wifi", "ssid"];
+	if (!capabilities || capabilities.wifiNetworks) {
+		for (const network of context.wifiNetworks) {
+			const bandTokens =
+				network.band === "5G"
+					? ["5g", "5ghz", "5 ghz", "wifi", "ssid"]
+					: ["2.4g", "2.4ghz", "2.4 ghz", "24g", "wifi", "ssid"];
 
-		const fields: WeightedField[] = [
-			{ value: network.ssid, weight: "primary" },
-			...(network.alias ? [{ value: network.alias, weight: "secondary" as const }] : []),
-			{ value: network.securityMode, weight: "secondary" },
-			{ value: network.enabled ? "enabled" : "disabled", weight: "secondary" },
-			...(network.hidden ? [{ value: "hidden", weight: "secondary" as const }] : []),
-			...bandTokens.map((token) => ({ value: token, weight: "secondary" as const })),
-		];
+			const fields: WeightedField[] = [
+				{ value: network.ssid, weight: "primary" },
+				...(network.alias ? [{ value: network.alias, weight: "secondary" as const }] : []),
+				{ value: network.securityMode, weight: "secondary" },
+				{ value: network.enabled ? "enabled" : "disabled", weight: "secondary" },
+				...(network.hidden ? [{ value: "hidden", weight: "secondary" as const }] : []),
+				...bandTokens.map((token) => ({ value: token, weight: "secondary" as const })),
+			];
 
-		const score = scoreFields(tokens, fields);
-		if (score <= 0) {
-			continue;
+			const score = scoreFields(tokens, fields);
+			if (score <= 0) {
+				continue;
+			}
+
+			wifiResults.push({
+				kind: "wifi",
+				id: `wifi:${network.id}`,
+				title: network.ssid || network.alias || network.id,
+				subtitle: buildWifiSubtitle(network),
+				badge: network.band === "5G" ? "5 GHz" : "2.4 GHz",
+				network,
+				target: { view: "wifi", tab: "networks" },
+				score: score + (network.enabled ? 1 : 0),
+			});
 		}
-
-		wifiResults.push({
-			kind: "wifi",
-			id: `wifi:${network.id}`,
-			title: network.ssid || network.alias || network.id,
-			subtitle: buildWifiSubtitle(network),
-			badge: network.band === "5G" ? "5 GHz" : "2.4 GHz",
-			network,
-			target: { view: "wifi", tab: "networks" },
-			score: score + (network.enabled ? 1 : 0),
-		});
 	}
 
 	wifiResults.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
 
 	const sectionResults: GlobalSearchSectionResult[] = [];
 	for (const section of GLOBAL_SEARCH_SECTIONS) {
+		if (!isSectionSupported(section, capabilities)) {
+			continue;
+		}
+		const resolved = resolveSectionDisplay(section, capabilities, routerModel);
 		const fields: WeightedField[] = [
-			{ value: section.title, weight: "primary" },
+			{ value: resolved.title, weight: "primary" },
 			{ value: section.groupLabel, weight: "secondary" },
-			{ value: section.description, weight: "secondary" },
-			...section.keywords.map((kw) => ({ value: kw, weight: "secondary" as const })),
+			{ value: resolved.subtitle, weight: "secondary" },
+			...resolved.keywords.map((kw) => ({ value: kw, weight: "secondary" as const })),
 		];
 
 		const score = scoreFields(tokens, fields);
@@ -734,8 +888,8 @@ export function searchGlobalIndex(
 		sectionResults.push({
 			kind: "section",
 			id: section.id,
-			title: section.title,
-			subtitle: section.description,
+			title: resolved.title,
+			subtitle: resolved.subtitle,
 			badge: section.groupLabel,
 			section,
 			target: section.target,
@@ -750,6 +904,9 @@ export function searchGlobalIndex(
 	const trimmedWanIp = typeof context.wanIp === "string" ? context.wanIp.trim() : undefined;
 	const actionResults: GlobalSearchActionResult[] = [];
 	for (const action of GLOBAL_SEARCH_ACTIONS) {
+		if (!isActionSupported(action, capabilities)) {
+			continue;
+		}
 		if (action.id === "copy_wan_ip" && context.wanIp !== undefined && !trimmedWanIp) {
 			continue;
 		}

@@ -6,16 +6,20 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { APP_CONFIG } from "@/config/app";
+import { ConnectAdvancedFields } from "@/features/connect/connect-advanced-fields";
 import { ConnectFormField } from "@/features/connect/connect-form-field";
 import { getKeychainName } from "@/lib/platform";
 import {
 	MAX_GATEWAY_URL_LENGTH,
 	MAX_LOGIN_PASSWORD_LENGTH,
+	MAX_LOGIN_PATH_LENGTH,
 	MAX_PROFILE_NAME_LENGTH,
 	MAX_USERNAME_LENGTH,
 	normalizeGatewayUrlInput,
+	normalizeLoginPath,
 	stripControlChars,
 	validateGatewayUrl,
+	validateLoginPath,
 	validateProfileName,
 	validateUsername,
 } from "@/lib/validators";
@@ -24,6 +28,7 @@ import type { ConnectRouterPayload } from "@/types/router";
 interface ConnectFormProps {
 	defaultGatewayUrl?: string;
 	defaultUsername?: string;
+	defaultLoginPath?: string | null;
 	hasSavedProfile?: boolean;
 	isConnecting: boolean;
 	disabled: boolean;
@@ -34,6 +39,7 @@ interface ConnectFormProps {
 export function ConnectForm({
 	defaultGatewayUrl,
 	defaultUsername,
+	defaultLoginPath,
 	hasSavedProfile = false,
 	isConnecting,
 	disabled,
@@ -42,17 +48,26 @@ export function ConnectForm({
 }: ConnectFormProps) {
 	const [gatewayInput, setGatewayInput] = useState<string | null>(null);
 	const [usernameInput, setUsernameInput] = useState<string | null>(null);
+	const [loginPathInput, setLoginPathInput] = useState<string | null>(null);
+	const [advancedOpen, setAdvancedOpen] = useState(false);
 	const [password, setPassword] = useState("");
 	const [showPassword, setShowPassword] = useState(false);
 	const [saveCredentials, setSaveCredentials] = useState(false);
 	const [profileName, setProfileName] = useState("");
-	const [touched, setTouched] = useState({ gw: false, user: false, pw: false, name: false });
+	const [touched, setTouched] = useState({
+		gw: false,
+		user: false,
+		pw: false,
+		name: false,
+		loginPath: false,
+	});
 	const [submitted, setSubmitted] = useState(false);
 
 	const id = useId();
 	const keychainName = getKeychainName();
 	const gateway = gatewayInput ?? defaultGatewayUrl ?? APP_CONFIG.defaults.gatewayUrl;
 	const username = usernameInput ?? defaultUsername ?? APP_CONFIG.defaults.username;
+	const loginPath = loginPathInput ?? defaultLoginPath ?? "";
 
 	const normalizedGateway = normalizeGatewayUrlInput(gateway);
 	const gatewayValidation = validateGatewayUrl(normalizedGateway);
@@ -65,6 +80,11 @@ export function ConnectForm({
 
 	const passwordError =
 		(touched.pw || submitted) && password.length === 0 ? "Router password is required." : null;
+
+	const normalizedLoginPath = normalizeLoginPath(loginPath);
+	const loginPathValidationError = validateLoginPath(loginPath);
+	const loginPathError =
+		touched.loginPath || submitted || loginPath.trim().length > 0 ? loginPathValidationError : null;
 
 	const profileNameValidation =
 		saveCredentials && profileName.trim().length > 0
@@ -85,17 +105,30 @@ export function ConnectForm({
 	const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		setSubmitted(true);
-		setTouched({ gw: true, user: true, pw: true, name: saveCredentials });
+		setTouched({
+			gw: true,
+			user: true,
+			pw: true,
+			name: saveCredentials,
+			loginPath: true,
+		});
 
 		if (normalizedGateway !== gateway) setGatewayInput(normalizedGateway);
 		const trimmedUsername = username.trim();
 		if (trimmedUsername !== username) setUsernameInput(trimmedUsername);
 
+		if (loginPathValidationError !== null) {
+			setAdvancedOpen(true);
+		} else if (loginPath.length > 0 && (normalizedLoginPath ?? "") !== loginPath) {
+			setLoginPathInput(normalizedLoginPath ?? "");
+		}
+
 		if (
 			!gatewayValidation.valid ||
 			!usernameValidation.valid ||
 			password.length === 0 ||
-			!profileNameValidation.valid
+			!profileNameValidation.valid ||
+			loginPathValidationError !== null
 		) {
 			return;
 		}
@@ -108,6 +141,7 @@ export function ConnectForm({
 			...(saveCredentials && profileNameValidation.value.length > 0
 				? { profileName: profileNameValidation.value }
 				: {}),
+			...(normalizedLoginPath !== null ? { loginPath: normalizedLoginPath } : {}),
 		});
 	};
 
@@ -260,6 +294,29 @@ export function ConnectForm({
 					/>
 				</ConnectFormField>
 			) : null}
+
+			<ConnectAdvancedFields
+				idPrefix={id}
+				open={advancedOpen}
+				loginPath={loginPath}
+				normalizedLoginPath={loginPathValidationError === null ? normalizedLoginPath : null}
+				error={loginPathError}
+				disabled={disabled}
+				onToggle={() => setAdvancedOpen((prev) => !prev)}
+				onChange={handleChange(setLoginPathInput, (v) =>
+					stripControlChars(v).slice(0, MAX_LOGIN_PATH_LENGTH),
+				)}
+				onBlur={() => {
+					if (
+						loginPathValidationError === null &&
+						loginPath.length > 0 &&
+						(normalizedLoginPath ?? "") !== loginPath
+					) {
+						setLoginPathInput(normalizedLoginPath ?? "");
+					}
+					setTouched((prev) => ({ ...prev, loginPath: true }));
+				}}
+			/>
 
 			<Button
 				type="submit"

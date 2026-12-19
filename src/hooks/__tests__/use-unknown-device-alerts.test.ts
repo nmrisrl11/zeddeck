@@ -23,6 +23,7 @@ import {
 	useUnknownDeviceAlerts,
 	writeKnownMacs,
 } from "@/hooks/use-unknown-device-alerts";
+import { setDeviceLabel } from "@/lib/device-labels";
 import { useRouterStore } from "@/stores/router-store";
 import type { ConnectedDevice, DashboardState, RouterInfo } from "@/types/router";
 
@@ -280,5 +281,102 @@ describe("useUnknownDeviceAlerts", () => {
 			"WAN alert",
 			expect.objectContaining({ body: "Connection lost", tag: "wan-tag" }),
 		);
+	});
+
+	it("uses saved nickname in both native OS toast and Notification Center, and falls back to Unknown Device when hostname is empty", () => {
+		const notificationSpy = mockNotificationClass("granted");
+		const existingDevice = makeDevice("AA:BB:CC:DD:EE:01", "MainLaptop");
+		setDeviceLabel("aa:bb:cc:dd:ee:77", "Kesh");
+
+		useRouterStore.setState({
+			connection: { status: "connected", info: sampleInfo },
+			dashboard: makeDashboard([existingDevice], 1_700_000_000),
+			unknownDeviceAlerts: true,
+		});
+
+		renderHook(() => useUnknownDeviceAlerts());
+
+		// 1. Device with saved nickname ("Kesh") and raw router hostname ("Unknown Device")
+		act(() => {
+			useRouterStore.setState({
+				dashboard: makeDashboard(
+					[existingDevice, makeDevice("aa:bb:cc:dd:ee:77", "Unknown Device")],
+					1_700_000_010,
+				),
+			});
+		});
+
+		expect(notificationSpy).toHaveBeenLastCalledWith(
+			"New device joined your network",
+			expect.objectContaining({
+				body: "Kesh (aa:bb:cc:dd:ee:77)",
+				tag: "zeddeck-unknown-device",
+			}),
+		);
+		expect(useRouterStore.getState().notifications[0]?.description).toBe(
+			"Kesh (AA:BB:CC:DD:EE:77)",
+		);
+
+		// 2. Device with NO nickname and empty/whitespace hostname falls back to "Unknown Device"
+		act(() => {
+			useRouterStore.setState({
+				dashboard: makeDashboard(
+					[
+						existingDevice,
+						makeDevice("aa:bb:cc:dd:ee:77", "Unknown Device"),
+						makeDevice("aa:bb:cc:dd:ee:88", "   "),
+					],
+					1_700_000_020,
+				),
+			});
+		});
+
+		expect(notificationSpy).toHaveBeenLastCalledWith(
+			"New device joined your network",
+			expect.objectContaining({
+				body: "Unknown Device (aa:bb:cc:dd:ee:88)",
+				tag: "zeddeck-unknown-device",
+			}),
+		);
+		expect(useRouterStore.getState().notifications[0]?.description).toBe(
+			"Unknown Device (AA:BB:CC:DD:EE:88)",
+		);
+	});
+
+	it("caps persisted knownMacs at 1000 while keeping currently connected devices", () => {
+		const seedMacs: string[] = [];
+		for (let i = 0; i < 1_050; i += 1) {
+			const hi = Math.floor(i / 256)
+				.toString(16)
+				.toUpperCase()
+				.padStart(2, "0");
+			const lo = (i % 256).toString(16).toUpperCase().padStart(2, "0");
+			seedMacs.push(`02:00:00:00:${hi}:${lo}`);
+		}
+		writeKnownMacs(seedMacs);
+
+		const activeDevice = makeDevice("02:00:00:00:00:01", "ActiveLaptop");
+		const freshDevice = makeDevice("02:00:00:00:FF:FE", "BrandNewPhone");
+
+		useRouterStore.setState({
+			connection: { status: "connected", info: sampleInfo },
+			dashboard: makeDashboard([activeDevice], 1_700_000_000),
+			unknownDeviceAlerts: true,
+		});
+
+		renderHook(() => useUnknownDeviceAlerts());
+		expect(readKnownMacs().size).toBe(1_000);
+		expect(readKnownMacs().has("02:00:00:00:00:01")).toBe(true);
+
+		act(() => {
+			useRouterStore.setState({
+				dashboard: makeDashboard([activeDevice, freshDevice], 1_700_000_010),
+			});
+		});
+
+		const persisted = readKnownMacs();
+		expect(persisted.size).toBe(1_000);
+		expect(persisted.has("02:00:00:00:00:01")).toBe(true);
+		expect(persisted.has("02:00:00:00:FF:FE")).toBe(true);
 	});
 });

@@ -287,6 +287,22 @@ export function playNotificationSound(
  * Resets cached `AudioContext` and burst-throttle state (intended for unit tests).
  */
 export function resetNotificationAudioState(): void {
+	if (
+		sharedAudioContext &&
+		sharedAudioContext.state !== "closed" &&
+		typeof sharedAudioContext.close === "function"
+	) {
+		try {
+			const closeResult = sharedAudioContext.close();
+			if (closeResult && typeof closeResult.catch === "function") {
+				void closeResult.catch(() => {
+					// Ignore AudioContext close failures during cleanup.
+				});
+			}
+		} catch {
+			// Ignore synchronous close failures in mocked runtimes.
+		}
+	}
 	sharedAudioContext = null;
 	lastSoundPlayedAt = 0;
 }

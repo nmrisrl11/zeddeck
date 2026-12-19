@@ -145,14 +145,25 @@ function writeSnapshot(next: Record<string, string>): void {
 	notifyListeners();
 }
 
-function hasOwnKey(record: Record<string, string>, key: string): boolean {
+function hasOwnKey(record: Readonly<Record<string, string>>, key: string): boolean {
 	return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+/**
+ * Reads the current MAC-keyed device nickname map from the active storage scope
+ * (live `localStorage` or ephemeral demo memory map).
+ */
+export function readDeviceLabels(): Readonly<Record<string, string>> {
+	return getSnapshot();
 }
 
 /**
  * Looks up a saved friendly nickname for a MAC address in a label map.
  */
-export function getDeviceLabel(labels: Record<string, string>, mac: string): string | undefined {
+export function getDeviceLabel(
+	labels: Readonly<Record<string, string>>,
+	mac: string,
+): string | undefined {
 	const key = normalizeMac(mac);
 	if (!key || !hasOwnKey(labels, key)) {
 		return undefined;

@@ -1,10 +1,12 @@
 import { useId, useMemo, useState } from "react";
 import { ChevronDownIcon, ChevronUpIcon, InfoIcon, WifiIcon } from "lucide-react";
 
+import { UnsupportedCapabilityAlert } from "@/components/unsupported-capability-alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { parseWifiApIndex, partitionWifiNetworks } from "@/features/wifi/networks/wifi-diff";
 import { WifiNetworkCard } from "@/features/wifi/networks/wifi-network-card";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { useRouterStore } from "@/stores/router-store";
 import type { ConnectedDevice, WifiNetwork } from "@/types/router";
 
@@ -59,11 +61,20 @@ function buildClientCounts(
 
 export function WifiNetworksTab() {
 	const dashboard = useRouterStore((state) => state.dashboard);
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const updateWifiNetwork = useRouterStore((state) => state.updateWifiNetwork);
 
 	const [showAdditional, setShowAdditional] = useState(false);
 	const additionalSectionId = useId();
 
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const canEditWifi = capabilities.wifiNetworks;
 	const networks = dashboard?.wifi ?? EMPTY_WIFI;
 	const devices = dashboard?.devices ?? EMPTY_DEVICES;
 
@@ -92,6 +103,14 @@ export function WifiNetworksTab() {
 	}
 
 	if (networks.length === 0) {
+		if (!canEditWifi) {
+			return (
+				<UnsupportedCapabilityAlert
+					feature="Wi-Fi Network Configuration"
+					adapterLabel={capabilities.adapterLabel}
+				/>
+			);
+		}
 		return (
 			<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
 				<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
@@ -110,6 +129,14 @@ export function WifiNetworksTab() {
 
 	return (
 		<div className="space-y-4">
+			{!canEditWifi ? (
+				<UnsupportedCapabilityAlert
+					feature="Wi-Fi Network Configuration"
+					adapterLabel={capabilities.adapterLabel}
+					description="Wireless network settings are displayed read-only because editing SSIDs is not supported on this router model or ISP firmware."
+				/>
+			) : null}
+
 			{sharedPrimarySsid ? (
 				<div
 					role="note"
@@ -131,6 +158,7 @@ export function WifiNetworksTab() {
 						key={network.id}
 						network={network}
 						clientCount={clientCounts.get(network.id) ?? 0}
+						readOnly={!canEditWifi}
 						onUpdateWifi={updateWifiNetwork}
 					/>
 				))}
@@ -171,6 +199,7 @@ export function WifiNetworksTab() {
 									key={network.id}
 									network={network}
 									clientCount={clientCounts.get(network.id) ?? 0}
+									readOnly={!canEditWifi}
 									onUpdateWifi={updateWifiNetwork}
 								/>
 							))}

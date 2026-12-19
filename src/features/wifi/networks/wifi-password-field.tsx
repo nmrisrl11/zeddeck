@@ -12,6 +12,7 @@ export interface WifiPasswordFieldProps {
 	bandLabel: string;
 	value: string;
 	hasExistingPassword: boolean;
+	readOnly?: boolean;
 	error: string | null;
 	onChange: (value: string) => void;
 	onBlur: () => void;
@@ -23,6 +24,7 @@ export function WifiPasswordField({
 	bandLabel,
 	value,
 	hasExistingPassword,
+	readOnly = false,
 	error,
 	onChange,
 	onBlur,
@@ -52,6 +54,7 @@ export function WifiPasswordField({
 					type={showPassword ? "text" : "password"}
 					value={value}
 					maxLength={MAX_WPA_PASSPHRASE_LENGTH}
+					disabled={readOnly}
 					onBlur={onBlur}
 					onChange={(event) => onChange(event.target.value.slice(0, MAX_WPA_PASSPHRASE_LENGTH))}
 					placeholder={

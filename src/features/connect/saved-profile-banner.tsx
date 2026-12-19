@@ -36,6 +36,7 @@ function SingleProfileCard({
 }) {
 	const host = formatGatewayHost(profile.gatewayUrl) || profile.gatewayUrl;
 	const hasDistinctName = profile.name.trim().length > 0 && profile.name.trim() !== host;
+	const loginPath = profile.loginPath?.trim() || null;
 
 	return (
 		<section
@@ -65,6 +66,19 @@ function SingleProfileCard({
 					</p>
 					<p title={profile.username} className="mt-0.5 truncate text-xs text-muted-foreground">
 						Account: <span className="font-mono text-foreground">{profile.username}</span>
+						{loginPath ? (
+							<>
+								<span className="mx-1.5" aria-hidden="true">
+									·
+								</span>
+								<span
+									title={`Portal path: ${loginPath}`}
+									className="font-mono text-muted-foreground"
+								>
+									{loginPath}
+								</span>
+							</>
+						) : null}
 					</p>
 				</div>
 			</div>
@@ -153,6 +167,7 @@ export function SavedProfileBanner({
 					<ul className="max-h-56 space-y-2 overflow-y-auto pr-0.5">
 						{profiles.map((profile) => {
 							const host = formatGatewayHost(profile.gatewayUrl) || profile.gatewayUrl;
+							const loginPath = profile.loginPath?.trim() || null;
 							const isActive = profile.id === activeProfileId;
 							const isConnecting = connectingProfileId === profile.id;
 							const isForgetting = forgettingProfileId === profile.id;
@@ -185,6 +200,14 @@ export function SavedProfileBanner({
 										<span title={profile.username} className="truncate font-mono text-foreground">
 											{profile.username}
 										</span>
+										{loginPath ? (
+											<>
+												<span aria-hidden="true">·</span>
+												<span title={`Portal path: ${loginPath}`} className="truncate font-mono">
+													{loginPath}
+												</span>
+											</>
+										) : null}
 									</p>
 
 									<div className="mt-2.5 flex items-center gap-2">

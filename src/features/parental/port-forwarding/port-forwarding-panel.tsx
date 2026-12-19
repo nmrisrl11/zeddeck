@@ -1,6 +1,10 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircleIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { formatRuleCount } from "@/features/parental/scheduled-blocking/parental-schedule";
@@ -23,6 +27,7 @@ import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { getDeviceLabel, useDeviceLabels } from "@/lib/device-labels";
 import { getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 import type { ConnectedDevice, PortForwardingRule, RouterErrorPayload } from "@/types/router";
@@ -30,6 +35,13 @@ import type { ConnectedDevice, PortForwardingRule, RouterErrorPayload } from "@/
 const EMPTY_DEVICES: readonly ConnectedDevice[] = [];
 
 export function PortForwardingPanel() {
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const rules = useRouterStore((state) => state.portForwardingRules);
 	const status = useRouterStore((state) => state.portForwardingStatus);
 	const isRefreshing = useRouterStore((state) => state.isRefreshingPortForwarding);
@@ -53,11 +65,16 @@ export function PortForwardingPanel() {
 	const [inlineError, setInlineError] = useState<RouterErrorPayload | null>(null);
 	const togglingIdsRef = useRef<Set<string>>(new Set());
 
+	const capabilities = resolveRouterCapabilities(routerInfo);
+
 	useEffect(() => {
+		if (!capabilities.portForwarding) {
+			return;
+		}
 		if (status === "idle") {
 			void refreshPortForwardingRules();
 		}
-	}, [status, refreshPortForwardingRules]);
+	}, [capabilities.portForwarding, status, refreshPortForwardingRules]);
 
 	const deferredQuery = useDeferredValue(useDebouncedValue(searchQuery, 180));
 
@@ -83,10 +100,14 @@ export function PortForwardingPanel() {
 	);
 
 	const cgnatWan = useMemo(() => findActiveCgnatWan(networkTelemetry), [networkTelemetry]);
-	const isUnsupported = status === "unsupported";
-	const showInitialLoading = (status === "idle" || status === "loading") && rules.length === 0;
 	const activeError = inlineError ?? (status === "error" ? storeError : null);
-	const errorGuidance = activeError ? getRouterErrorGuidance(activeError) : null;
+	const isFeatureUnsupported =
+		!capabilities.portForwarding || isUnsupportedFeatureError(activeError);
+	const isUnsupported = !isFeatureUnsupported && status === "unsupported";
+	const showInitialLoading =
+		!isFeatureUnsupported && (status === "idle" || status === "loading") && rules.length === 0;
+	const errorGuidance =
+		!isFeatureUnsupported && activeError ? getRouterErrorGuidance(activeError) : null;
 
 	const handleRefresh = useCallback(() => {
 		setInlineError(null);
@@ -136,7 +157,7 @@ export function PortForwardingPanel() {
 				<div className="min-w-0 space-y-0.5">
 					<div className="flex flex-wrap items-baseline gap-2">
 						<h2 className="text-sm font-semibold text-foreground">Port Forwarding</h2>
-						{status === "ready" ? (
+						{!isFeatureUnsupported && status === "ready" ? (
 							<span className="font-mono text-xs text-muted-foreground tabular-nums">
 								{formatRuleCount(rules.length)}
 								{rules.length > 0 ? ` · ${activeCount} active` : ""}
@@ -153,7 +174,7 @@ export function PortForwardingPanel() {
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={isRefreshing}
+						disabled={isFeatureUnsupported || isRefreshing}
 						onClick={handleRefresh}
 						aria-label="Refresh port forwarding rules"
 					>
@@ -166,7 +187,7 @@ export function PortForwardingPanel() {
 					<Button
 						type="button"
 						size="sm"
-						disabled={isUnsupported || showInitialLoading}
+						disabled={isFeatureUnsupported || isUnsupported || showInitialLoading}
 						onClick={handleOpenCreate}
 					>
 						<PlusIcon className="size-4" aria-hidden="true" />
@@ -175,7 +196,9 @@ export function PortForwardingPanel() {
 				</div>
 			</div>
 
-			{!isUnsupported && cgnatWan ? <CgnatCautionNotice wan={cgnatWan} /> : null}
+			{!isFeatureUnsupported && !isUnsupported && cgnatWan ? (
+				<CgnatCautionNotice wan={cgnatWan} />
+			) : null}
 
 			{errorGuidance ? (
 				<Alert variant="destructive" className="rounded-xl">
@@ -199,8 +222,14 @@ export function PortForwardingPanel() {
 				</Alert>
 			) : null}
 
-			{isUnsupported ? (
-				<PortForwardingUnsupportedCard />
+			{isFeatureUnsupported ? (
+				<UnsupportedCapabilityAlert
+					feature="Port Forwarding"
+					adapterLabel={capabilities.adapterLabel}
+					description={isUnsupportedFeatureError(activeError) ? activeError?.message : undefined}
+				/>
+			) : isUnsupported ? (
+				<PortForwardingUnsupportedCard routerInfo={routerInfo} />
 			) : showInitialLoading ? (
 				<PortForwardingLoadingCard />
 			) : rules.length === 0 ? (

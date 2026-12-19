@@ -24,6 +24,7 @@ export function DeviceNicknameEditor({
 	const [draft, setDraft] = useState("");
 	const inputRef = useRef<HTMLInputElement>(null);
 	const editButtonRef = useRef<HTMLButtonElement>(null);
+	const focusFrameRef = useRef<number | null>(null);
 	const counterId = useId();
 
 	const trimmedHostname = hostname.trim();
@@ -31,6 +32,15 @@ export function DeviceNicknameEditor({
 	const showSecondaryHostname = Boolean(
 		nickname && trimmedHostname && trimmedHostname !== nickname,
 	);
+
+	useEffect(() => {
+		return () => {
+			if (focusFrameRef.current !== null) {
+				window.cancelAnimationFrame(focusFrameRef.current);
+				focusFrameRef.current = null;
+			}
+		};
+	}, []);
 
 	useEffect(() => {
 		if (!isEditing) {
@@ -44,7 +54,11 @@ export function DeviceNicknameEditor({
 	}, [isEditing]);
 
 	function restoreEditButtonFocus() {
-		window.requestAnimationFrame(() => {
+		if (focusFrameRef.current !== null) {
+			window.cancelAnimationFrame(focusFrameRef.current);
+		}
+		focusFrameRef.current = window.requestAnimationFrame(() => {
+			focusFrameRef.current = null;
 			editButtonRef.current?.focus();
 		});
 	}

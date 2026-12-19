@@ -37,7 +37,7 @@ export interface DeviceRowProps {
 	onCopy: (key: string, text: string) => Promise<boolean>;
 	onInspect: (deviceId: string) => void;
 	onWakeOnLan?: (deviceId: string, macAddress: string, displayName: string) => void;
-	onToggleBlock: (
+	onToggleBlock?: (
 		d: ConnectedDevice,
 		p: ParentalControlRule | undefined,
 		w: readonly WlanMacFilterRule[] | undefined,
@@ -211,7 +211,7 @@ export const DeviceRow = memo(function DeviceRow(props: DeviceRowProps) {
 							</TooltipContent>
 						</Tooltip>
 					) : null}
-					{hasMac ? (
+					{hasMac && onToggleBlock ? (
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button

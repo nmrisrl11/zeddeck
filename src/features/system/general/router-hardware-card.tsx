@@ -8,6 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { APP_CONFIG } from "@/config/app";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { formatUptime } from "@/lib/formatters";
+import { getRouterModelLabel, resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import type { RouterInfo, RouterStatus } from "@/types/router";
 
@@ -90,7 +91,8 @@ export function RouterHardwareCard({ info, status }: RouterHardwareCardProps) {
 	const [isSerialVisible, setIsSerialVisible] = useState(false);
 	const { copiedKey, copy } = useCopyToClipboard();
 
-	const model = info?.model.trim() || APP_CONFIG.compatibility.defaultModel;
+	const capabilities = resolveRouterCapabilities(info);
+	const model = getRouterModelLabel(info);
 	const gatewayUrl = info?.gatewayUrl.trim() || "";
 	const hardwareVersion = info?.hardwareVersion?.trim() || "—";
 	const firmwareVersion = info?.firmwareVersion?.trim() || "—";
@@ -124,6 +126,11 @@ export function RouterHardwareCard({ info, status }: RouterHardwareCardProps) {
 			<CardContent className="px-5 pb-5">
 				<dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					<MetadataCell label="Model" value={model} tooltipTitle={model} />
+					<MetadataCell
+						label="Adapter"
+						value={capabilities.adapterLabel}
+						tooltipTitle={`${capabilities.adapterLabel} (${capabilities.adapterId})`}
+					/>
 					<MetadataCell
 						label="Gateway URL"
 						value={gatewayUrl || "—"}

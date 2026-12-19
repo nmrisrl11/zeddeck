@@ -1,6 +1,10 @@
 import { memo } from "react";
 import { AlertCircleIcon, LockIcon, RadioIcon, RefreshCwIcon } from "lucide-react";
 
+import {
+	SuperadminAccountPhrase,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +24,7 @@ import {
 } from "@/features/overview/pon-optical-helpers";
 import { cn } from "@/lib/utils";
 import type { PonOpticalStatus } from "@/stores/router-store";
-import type { PonOpticalInfo } from "@/types/router";
+import type { PonOpticalInfo, RouterInfo } from "@/types/router";
 
 export interface PonOpticalCardProps {
 	info: PonOpticalInfo | null;
@@ -28,6 +32,9 @@ export interface PonOpticalCardProps {
 	isRefreshing: boolean;
 	error: string | null;
 	onRefresh: () => void;
+	capabilitySupported?: boolean;
+	adapterLabel?: string;
+	routerInfo?: RouterInfo | null;
 }
 
 function arePonOpticalCardPropsEqual(
@@ -39,6 +46,9 @@ function arePonOpticalCardPropsEqual(
 		prev.isRefreshing === next.isRefreshing &&
 		prev.error === next.error &&
 		prev.onRefresh === next.onRefresh &&
+		prev.capabilitySupported === next.capabilitySupported &&
+		prev.adapterLabel === next.adapterLabel &&
+		prev.routerInfo?.model === next.routerInfo?.model &&
 		arePonOpticalInfoEqual(prev.info, next.info)
 	);
 }
@@ -77,7 +87,21 @@ export const PonOpticalCard = memo(function PonOpticalCard({
 	isRefreshing,
 	error,
 	onRefresh,
+	capabilitySupported = true,
+	adapterLabel,
+	routerInfo,
 }: PonOpticalCardProps) {
+	if (!capabilitySupported) {
+		return (
+			<section aria-label="Fiber optical telemetry">
+				<UnsupportedCapabilityAlert
+					feature="Fiber / PON Optical Signal"
+					adapterLabel={adapterLabel}
+				/>
+			</section>
+		);
+	}
+
 	if (status === "unsupported") {
 		return (
 			<section
@@ -91,8 +115,8 @@ export const PonOpticalCard = memo(function PonOpticalCard({
 							Fiber / PON Optical Signal
 						</h2>
 						<p className="text-xs text-muted-foreground">
-							Optical transceiver telemetry requires signing in with the superadmin account (
-							<span className="font-mono text-foreground">adminpldt</span>).
+							Optical transceiver telemetry requires signing in with{" "}
+							<SuperadminAccountPhrase routerInfo={routerInfo} />.
 						</p>
 					</div>
 				</div>

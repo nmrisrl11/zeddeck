@@ -1,5 +1,9 @@
 import { AlertCircleIcon, Loader2Icon, RotateCcwIcon } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -192,11 +196,14 @@ export function WifiMutationFeedback({
 	dismissLabel,
 	onDismissSuccess,
 }: WifiMutationFeedbackProps) {
-	const errorGuidance = error ? getRouterErrorGuidance(error) : null;
+	const errorGuidance =
+		error && !isUnsupportedFeatureError(error) ? getRouterErrorGuidance(error) : null;
 
 	return (
 		<>
-			{errorGuidance ? (
+			{isUnsupportedFeatureError(error) ? (
+				<UnsupportedCapabilityAlert feature="Wi-Fi Advanced Setting" description={error?.message} />
+			) : errorGuidance ? (
 				<Alert variant="destructive" className="rounded-lg">
 					<AlertCircleIcon className="size-4" aria-hidden="true" />
 					<AlertTitle>{errorGuidance.title}</AlertTitle>

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import { normalizeLoginPath } from "@/lib/validators";
 import {
 	ROUTER_ERROR_CODES,
 	type AdminPasswordPayload,
@@ -23,6 +24,7 @@ import {
 	type PortForwardingPayload,
 	type PortForwardingRule,
 	type ProjectLinkTarget,
+	type RouterCapabilities,
 	type RouterDiagnosticRequest,
 	type RouterDiagnosticResult,
 	type RouterErrorCode,
@@ -49,6 +51,8 @@ import {
 	type WlanMacFilterRulePayload,
 	type WlanMacFilterState,
 } from "@/types/router";
+
+export type { ConnectRouterPayload, RouterCapabilities, SaveRouterProfilePayload };
 
 const ROUTER_ERROR_CODE_SET: ReadonlySet<string> = new Set(ROUTER_ERROR_CODES);
 const FALLBACK_ERROR_MESSAGE = "Unexpected error while communicating with the router.";
@@ -141,8 +145,22 @@ async function invokeRouter<T>(command: string, args?: Record<string, unknown>):
 	}
 }
 
+function normalizeOptionalAdapterId(adapterId: string | null | undefined): string | null {
+	if (adapterId == null) {
+		return null;
+	}
+	const trimmed = adapterId.trim();
+	return trimmed.length > 0 ? trimmed : null;
+}
+
 export function connectRouter(payload: ConnectRouterPayload): Promise<RouterInfo> {
-	return invokeRouter<RouterInfo>("connect_router", { payload });
+	return invokeRouter<RouterInfo>("connect_router", {
+		payload: {
+			...payload,
+			loginPath: normalizeLoginPath(payload.loginPath),
+			adapterId: normalizeOptionalAdapterId(payload.adapterId),
+		},
+	});
 }
 
 export function connectSavedRouter(): Promise<RouterInfo> {
@@ -166,7 +184,13 @@ export function getSavedProfiles(): Promise<SavedProfilesStore> {
 }
 
 export function saveRouterProfile(payload: SaveRouterProfilePayload): Promise<SavedRouterProfile> {
-	return invokeRouter<SavedRouterProfile>("save_router_profile", { payload });
+	return invokeRouter<SavedRouterProfile>("save_router_profile", {
+		payload: {
+			...payload,
+			loginPath: normalizeLoginPath(payload.loginPath),
+			adapterId: normalizeOptionalAdapterId(payload.adapterId),
+		},
+	});
 }
 
 export function deleteRouterProfile(profileId: string): Promise<void> {

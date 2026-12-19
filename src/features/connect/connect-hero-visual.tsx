@@ -2,7 +2,7 @@ import { MonitorIcon, RouterIcon } from "lucide-react";
 
 import { APP_CONFIG } from "@/config/app";
 
-const TELEMETRY_CHIPS = ["HTTPS · LAN", "RFC1918", "Keychain", "0 Cloud"] as const;
+const TELEMETRY_CHIPS = ["HTTP/S · LAN", "RFC1918", "Keychain", "0 Cloud"] as const;
 
 export interface ConnectHeroVisualProps {
 	gatewayHost?: string;
@@ -21,7 +21,7 @@ export function ConnectHeroVisual({ gatewayHost }: ConnectHeroVisualProps) {
 					<span className="size-1.5 shrink-0 rounded-full bg-status-online" />
 					<span>Local Link · Direct</span>
 				</span>
-				<span className="shrink-0">{APP_CONFIG.compatibility.defaultModel}</span>
+				<span className="shrink-0">{APP_CONFIG.compatibility.supportedFamily}</span>
 			</div>
 
 			<div className="flex items-center justify-between gap-3 py-4">
@@ -37,7 +37,7 @@ export function ConnectHeroVisual({ gatewayHost }: ConnectHeroVisualProps) {
 
 				<div className="flex min-w-0 flex-1 flex-col items-center gap-1.5 px-1">
 					<span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
-						HTTPS
+						HTTP/S
 					</span>
 
 					<div className="relative flex w-full items-center">

@@ -16,6 +16,7 @@ import { APP_CONFIG } from "@/config/app";
 import { DiagnosticResultPanel } from "@/features/system/diagnostics/diagnostic-result-panel";
 import { RouterDiagnosticsPanel } from "@/features/system/diagnostics/router-diagnostics-panel";
 import { formatGatewayHost, getRouterErrorGuidance } from "@/lib/formatters";
+import { getRouterModelLabel } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import {
 	MAX_DIAGNOSTIC_TARGET_LENGTH,
@@ -65,6 +66,13 @@ function isRfc1918OrLoopback(host: string): boolean {
 }
 
 export function DiagnosticsCard({ gatewayUrl }: DiagnosticsCardProps) {
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const diagnosticResult = useRouterStore((state) => state.diagnosticResult);
 	const isRunningDiagnostic = useRouterStore((state) => state.isRunningDiagnostic);
 	const diagnosticError = useRouterStore((state) => state.diagnosticError);
@@ -73,6 +81,13 @@ export function DiagnosticsCard({ gatewayUrl }: DiagnosticsCardProps) {
 
 	const activeGatewayUrl = gatewayUrl?.trim() || APP_CONFIG.defaults.gatewayUrl;
 	const activeGatewayIp = extractGatewayHostname(activeGatewayUrl);
+	const routerModelLabel = getRouterModelLabel(routerInfo);
+	const routerSourceLabel =
+		routerModelLabel === "Router" ? "Router" : `Router (${routerModelLabel})`;
+	const routerDescription =
+		routerModelLabel === "Router"
+			? "Read-only Ping and Traceroute probes executed directly on your router."
+			: `Read-only Ping and Traceroute probes executed directly on your ${routerModelLabel} router.`;
 
 	const [probeSource, setProbeSource] = useState<"local" | "router">("local");
 	const [kind, setKind] = useState<DiagnosticKind>("gatewayLatency");
@@ -132,7 +147,7 @@ export function DiagnosticsCard({ gatewayUrl }: DiagnosticsCardProps) {
 					<CardDescription className="text-xs text-muted-foreground">
 						{probeSource === "local"
 							? "Read-only probes executed locally on this PC to test gateway latency, ping, DNS, and routes."
-							: "Read-only Ping and Traceroute probes executed directly on your ZTE F670L router."}
+							: routerDescription}
 					</CardDescription>
 				</div>
 
@@ -144,7 +159,7 @@ export function DiagnosticsCard({ gatewayUrl }: DiagnosticsCardProps) {
 					{(
 						[
 							{ value: "local", label: "This PC" },
-							{ value: "router", label: "Router (F670L)" },
+							{ value: "router", label: routerSourceLabel },
 						] as const
 					).map((opt) => {
 						const active = probeSource === opt.value;

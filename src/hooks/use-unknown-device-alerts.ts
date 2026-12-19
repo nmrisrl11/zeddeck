@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
+import { resolveDeviceDisplayName } from "@/lib/device-display";
 import { normalizeMac } from "@/lib/device-labels";
 import { getStorageScope, subscribeStorageScope, type StorageScope } from "@/lib/storage-scope";
 import {
@@ -20,6 +21,35 @@ export {
 	writeKnownMacs,
 };
 
+const MAX_KNOWN_MACS = 1_000;
+
+function boundKnownMacs(
+	knownMacs: ReadonlySet<string>,
+	activeDevices: readonly ConnectedDevice[],
+): Set<string> {
+	if (knownMacs.size <= MAX_KNOWN_MACS) {
+		return new Set(knownMacs);
+	}
+
+	const bounded = new Set<string>();
+	for (const device of activeDevices) {
+		const mac = normalizeMac(device.macAddress);
+		if (mac.length > 0) {
+			bounded.add(mac);
+			if (bounded.size >= MAX_KNOWN_MACS) {
+				return bounded;
+			}
+		}
+	}
+
+	const existing = Array.from(knownMacs);
+	for (let idx = existing.length - 1; idx >= 0 && bounded.size < MAX_KNOWN_MACS; idx -= 1) {
+		bounded.add(existing[idx]);
+	}
+
+	return bounded;
+}
+
 function notifyUnknownDevices(devices: readonly ConnectedDevice[]): void {
 	if (devices.length === 0) {
 		return;
@@ -31,7 +61,10 @@ function notifyUnknownDevices(devices: readonly ConnectedDevice[]): void {
 			: `${devices.length} new devices joined your network`;
 
 	const first = devices[0];
-	const firstName = first.hostname.trim() || first.macAddress;
+	const firstName = resolveDeviceDisplayName({
+		macAddress: first.macAddress,
+		hostname: first.hostname,
+	});
 	const body =
 		devices.length === 1
 			? `${firstName} (${first.macAddress})`
@@ -100,7 +133,7 @@ export function useUnknownDeviceAlerts(): void {
 				}
 			}
 			if (updated || knownMacs.size > 0) {
-				writeKnownMacs(knownMacs);
+				writeKnownMacs(boundKnownMacs(knownMacs, dashboard.devices));
 			}
 			hasSeededSessionRef.current = true;
 			return;
@@ -123,7 +156,7 @@ export function useUnknownDeviceAlerts(): void {
 			return;
 		}
 
-		writeKnownMacs(knownMacs);
+		writeKnownMacs(boundKnownMacs(knownMacs, dashboard.devices));
 
 		if (unknownDeviceAlerts) {
 			recordUnknownDevices(unseenDevices);

@@ -101,14 +101,17 @@ export function formatUptime(seconds: number | null | undefined): string {
 
 const STATIC_ERROR_GUIDANCE: Readonly<
 	Record<
-		Exclude<RouterErrorCode, "validationError" | "httpError" | "keychainError">,
+		Exclude<
+			RouterErrorCode,
+			"validationError" | "httpError" | "keychainError" | "unsupportedRouter" | "unsupportedFeature"
+		>,
 		RouterErrorGuidance
 	>
 > = {
 	invalidCredentials: {
 		title: "Invalid username or password",
 		description:
-			"Check the router login credentials and try again. Default ZTE credentials are printed on the router label.",
+			"Check the router login credentials and try again. Default credentials are printed on the router label.",
 	},
 	sessionLocked: {
 		title: "Another admin session is active",
@@ -160,6 +163,20 @@ export function getRouterErrorGuidance(error: RouterErrorPayload): RouterErrorGu
 				description:
 					detail ||
 					"The router did not respond as expected. Check your local network connection and try again.",
+			};
+		case "unsupportedRouter":
+			return {
+				title: "Unsupported router or firmware",
+				description:
+					detail ||
+					"This local gateway is not a supported router model or firmware. Verify the gateway IP address and optional Login Portal Path, then try again.",
+			};
+		case "unsupportedFeature":
+			return {
+				title: "Not supported on this router",
+				description:
+					detail ||
+					"This feature is not supported on your router model or ISP firmware. Other local controls remain available.",
 			};
 		case "keychainError": {
 			const keychainName = getKeychainName();

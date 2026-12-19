@@ -16,6 +16,7 @@ import {
 	Volume2Icon,
 } from "lucide-react";
 
+import { SuperadminAccountPhrase } from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +42,13 @@ const SOUND_STYLE_OPTIONS = [
 ] as const;
 
 export function NotificationsSoundCard() {
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const notificationPrefs = useRouterStore((state) => state.notificationPrefs);
 	const notificationStatus = useRouterStore((state) => state.notificationStatus);
 
@@ -48,18 +56,26 @@ export function NotificationsSoundCard() {
 	const [busyKey, setBusyKey] = useState<string | null>(null);
 	const [rebaselined, setRebaselined] = useState(false);
 	const resetTimerRef = useRef<number | null>(null);
+	const mountedRef = useRef(true);
 
 	useEffect(() => {
+		mountedRef.current = true;
 		void useRouterStore.getState().loadNativeNotificationStatus();
 		return () => {
-			if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
+			mountedRef.current = false;
+			if (resetTimerRef.current !== null) {
+				window.clearTimeout(resetTimerRef.current);
+				resetTimerRef.current = null;
+			}
 		};
 	}, []);
 
 	async function runToggle(key: string, fn: () => Promise<void>) {
 		setBusyKey(key);
 		await fn();
-		setBusyKey(null);
+		if (mountedRef.current) {
+			setBusyKey(null);
+		}
 	}
 
 	function toggleAlert(key: string, apply: () => Promise<void>) {
@@ -105,7 +121,7 @@ export function NotificationsSoundCard() {
 			</CardHeader>
 
 			<CardContent className="space-y-4 px-5 pb-5">
-				<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+				<div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
 					<PreferenceSwitchRow
 						icon={Volume2Icon}
 						id={`${baseId}-sound-enabled`}
@@ -179,7 +195,7 @@ export function NotificationsSoundCard() {
 				<div className="space-y-3 border-t border-border pt-4">
 					<h3 className="text-xs font-medium text-muted-foreground">Alert Categories</h3>
 
-					<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+					<div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
 						<PreferenceSwitchRow
 							icon={BellIcon}
 							id={`${baseId}-notify-unknown`}
@@ -212,8 +228,9 @@ export function NotificationsSoundCard() {
 							title="Fiber / PON Optical LOS"
 							description={
 								<>
-									Alert when fiber optical Loss of Signal activates. Requires a superadmin{" "}
-									<span className="font-mono text-foreground">adminpldt</span> session.
+									Alert when fiber optical Loss of Signal activates. Requires{" "}
+									<SuperadminAccountPhrase routerInfo={routerInfo} /> on routers with optical
+									telemetry.
 								</>
 							}
 							checked={notificationPrefs.notifyPonLos}

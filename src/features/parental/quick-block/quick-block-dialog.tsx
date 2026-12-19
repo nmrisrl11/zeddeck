@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { AlertCircleIcon, Loader2Icon, ShieldBanIcon, ShieldCheckIcon } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +37,9 @@ export type { QuickBlockTarget };
 
 export interface QuickBlockDialogProps extends QuickBlockExecutors {
 	target: QuickBlockTarget | null;
+	canUseWlanMacFilter?: boolean;
+	canUseScheduledBlocking?: boolean;
+	adapterLabel?: string;
 	onOpenChange: (open: boolean) => void;
 }
 
@@ -40,16 +47,25 @@ export function QuickBlockDialog({
 	target,
 	wlanPolicies,
 	wifiNetworks,
+	canUseWlanMacFilter = true,
+	canUseScheduledBlocking = true,
+	adapterLabel,
 	onOpenChange,
 	onSaveParentalRule,
 	onSaveWlanRule,
 	onDeleteWlanRule,
 	onSetWlanPolicy,
 }: QuickBlockDialogProps) {
-	const blacklistTargets = getBlacklistTargetPolicies(wlanPolicies, wifiNetworks);
-	const canUseWlanBlacklist = blacklistTargets.length > 0;
+	const blacklistTargets = canUseWlanMacFilter
+		? getBlacklistTargetPolicies(wlanPolicies, wifiNetworks)
+		: [];
+	const canUseWlanBlacklist = canUseWlanMacFilter && blacklistTargets.length > 0;
 	const defaultMethod: QuickBlockMethod =
-		target?.device.interface !== "lan" && canUseWlanBlacklist ? "wlan_blacklist" : "scheduled";
+		target?.device.interface !== "lan" && canUseWlanBlacklist
+			? "wlan_blacklist"
+			: canUseScheduledBlocking
+				? "scheduled"
+				: "wlan_blacklist";
 
 	const [methodOverride, setMethodOverride] = useState<QuickBlockMethod | null>(null);
 	const [isSubmitting, setIsSubmitting] = useState(false);
@@ -57,10 +73,20 @@ export function QuickBlockDialog({
 
 	const chosenMethod = methodOverride ?? defaultMethod;
 	const effectiveMethod: QuickBlockMethod =
-		chosenMethod === "wlan_blacklist" && !canUseWlanBlacklist ? "scheduled" : chosenMethod;
+		chosenMethod === "wlan_blacklist" && !canUseWlanBlacklist && canUseScheduledBlocking
+			? "scheduled"
+			: chosenMethod === "scheduled" && !canUseScheduledBlocking && canUseWlanBlacklist
+				? "wlan_blacklist"
+				: chosenMethod;
 
-	const errorGuidance = error ? getRouterErrorGuidance(error) : null;
 	const isBlocking = target?.mode === "block";
+	const canConfirmCurrentAction = isBlocking
+		? effectiveMethod === "wlan_blacklist"
+			? canUseWlanBlacklist
+			: canUseScheduledBlocking
+		: true;
+	const errorGuidance =
+		error && !isUnsupportedFeatureError(error) ? getRouterErrorGuidance(error) : null;
 	const displayName = target
 		? target.nickname || target.device.hostname.trim() || "Unnamed device"
 		: "";
@@ -148,6 +174,9 @@ export function QuickBlockDialog({
 							<QuickBlockMethodPicker
 								method={effectiveMethod}
 								blacklistTargets={blacklistTargets}
+								canUseWlanMacFilter={canUseWlanMacFilter}
+								canUseScheduledBlocking={canUseScheduledBlocking}
+								adapterLabel={adapterLabel}
 								disabled={isSubmitting}
 								onSelectMethod={setMethodOverride}
 							/>
@@ -155,11 +184,17 @@ export function QuickBlockDialog({
 							<ActiveBlocksSummary target={target} />
 						)}
 
-						{isBlocking ? (
+						{isBlocking && (canUseWlanMacFilter || canUseScheduledBlocking) ? (
 							<SelfBlockWarning description="Confirm this MAC address belongs to the device you want to block, not the computer you are currently using." />
 						) : null}
 
-						{errorGuidance ? (
+						{isUnsupportedFeatureError(error) ? (
+							<UnsupportedCapabilityAlert
+								feature="Device Blocking"
+								adapterLabel={adapterLabel}
+								description={error?.message}
+							/>
+						) : errorGuidance ? (
 							<Alert variant="destructive" className="rounded-lg">
 								<AlertCircleIcon className="size-4" aria-hidden="true" />
 								<AlertTitle>{errorGuidance.title}</AlertTitle>
@@ -181,7 +216,7 @@ export function QuickBlockDialog({
 					<Button
 						type="button"
 						variant={isBlocking ? "destructive" : "default"}
-						disabled={isSubmitting || target === null}
+						disabled={isSubmitting || target === null || !canConfirmCurrentAction}
 						onClick={() => void handleConfirm()}
 					>
 						{isSubmitting ? (

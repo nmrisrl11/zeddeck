@@ -391,7 +391,7 @@ export function exportDevicesToCsv(
 	const rows: string[] = [DEVICE_CSV_HEADERS.map(escapeCsvCell).join(",")];
 
 	for (const device of devices) {
-		const nickname = getDeviceLabel(labels as Record<string, string>, device.macAddress) ?? "";
+		const nickname = getDeviceLabel(labels, device.macAddress) ?? "";
 		const networkDetail = device.ssidName ?? device.lanPort ?? "";
 		const cells = [
 			formatCsvValue(nickname),
@@ -445,7 +445,7 @@ export function exportDevicesToJson(
 		exportedAt,
 		count: devices.length,
 		devices: devices.map((device) => ({
-			nickname: getDeviceLabel(labels as Record<string, string>, device.macAddress) ?? null,
+			nickname: getDeviceLabel(labels, device.macAddress) ?? null,
 			hostname: device.hostname,
 			interface: device.interface,
 			ssidName: device.ssidName,

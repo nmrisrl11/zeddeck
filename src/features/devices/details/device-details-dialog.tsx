@@ -46,7 +46,7 @@ export interface DeviceDetailsDialogProps {
 	parentalRule: ParentalControlRule | undefined;
 	wlanBanRules: readonly WlanMacFilterRule[] | undefined;
 	onOpenChange: (open: boolean) => void;
-	onToggleBlock: (
+	onToggleBlock?: (
 		device: ConnectedDevice,
 		parentalRule: ParentalControlRule | undefined,
 		wlanBanRules: readonly WlanMacFilterRule[] | undefined,
@@ -222,23 +222,25 @@ export function DeviceDetailsDialog({
 										<span>Reserve IP</span>
 									</Button>
 								) : null}
-								<Button
-									type="button"
-									variant={isBlocked ? "outline" : "destructive-outline"}
-									size="sm"
-									onClick={() => {
-										setWolState(null);
-										onOpenChange(false);
-										onToggleBlock(device, parentalRule, wlanBanRules);
-									}}
-								>
-									{isBlocked ? (
-										<ShieldCheckIcon className="size-3.5" aria-hidden="true" />
-									) : (
-										<ShieldBanIcon className="size-3.5" aria-hidden="true" />
-									)}
-									<span>{isBlocked ? "Unblock" : "Block"}</span>
-								</Button>
+								{onToggleBlock ? (
+									<Button
+										type="button"
+										variant={isBlocked ? "outline" : "destructive-outline"}
+										size="sm"
+										onClick={() => {
+											setWolState(null);
+											onOpenChange(false);
+											onToggleBlock(device, parentalRule, wlanBanRules);
+										}}
+									>
+										{isBlocked ? (
+											<ShieldCheckIcon className="size-3.5" aria-hidden="true" />
+										) : (
+											<ShieldBanIcon className="size-3.5" aria-hidden="true" />
+										)}
+										<span>{isBlocked ? "Unblock" : "Block"}</span>
+									</Button>
+								) : null}
 							</>
 						) : null}
 					</div>

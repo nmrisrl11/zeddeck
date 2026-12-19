@@ -7,6 +7,10 @@ import {
 	ShieldIcon,
 } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -235,7 +239,12 @@ export function FirewallCard({ config, disabled, onSave }: FirewallCardProps) {
 						</p>
 					) : null}
 
-					{errorGuidance ? (
+					{isUnsupportedFeatureError(submitError) ? (
+						<UnsupportedCapabilityAlert
+							feature="Firewall & Anti-DoS"
+							description={submitError?.message}
+						/>
+					) : errorGuidance ? (
 						<Alert variant="destructive" className="rounded-lg">
 							<AlertCircleIcon className="size-4" aria-hidden="true" />
 							<AlertTitle>{errorGuidance.title}</AlertTitle>

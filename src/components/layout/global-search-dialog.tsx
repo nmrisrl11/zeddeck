@@ -51,6 +51,7 @@ import {
 	searchGlobalIndex,
 } from "@/lib/global-search";
 import { detectPlatform } from "@/lib/platform";
+import { getRouterModelLabel, resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 import type { ConnectedDevice, DeviceInterface, WifiNetwork } from "@/types/router";
@@ -119,6 +120,11 @@ interface GlobalSearchPaletteBodyProps {
 }
 
 function GlobalSearchPaletteBody({ onClose, onOpenNotifications }: GlobalSearchPaletteBodyProps) {
+	const routerInfo = useRouterStore(
+		(state) =>
+			state.dashboard?.info ??
+			(state.connection.status === "connected" ? state.connection.info : null),
+	);
 	const devices = useRouterStore((state) => state.dashboard?.devices ?? EMPTY_DEVICES);
 	const wifiNetworks = useRouterStore((state) => state.dashboard?.wifi ?? EMPTY_WIFI);
 	const wanIp = useRouterStore((state) => {
@@ -154,16 +160,22 @@ function GlobalSearchPaletteBody({ onClose, onOpenNotifications }: GlobalSearchP
 	const [query, setQuery] = useState("");
 	const deferredQuery = useDeferredValue(useDebouncedValue(query, 80));
 	const closeTimerRef = useRef<number | null>(null);
+	const mountedRef = useRef(true);
 	const isMac = useMemo(() => detectPlatform() === "macos", []);
 
 	useEffect(() => {
+		mountedRef.current = true;
 		return () => {
+			mountedRef.current = false;
 			if (closeTimerRef.current !== null) {
 				window.clearTimeout(closeTimerRef.current);
 				closeTimerRef.current = null;
 			}
 		};
 	}, []);
+
+	const capabilities = useMemo(() => resolveRouterCapabilities(routerInfo), [routerInfo]);
+	const routerModel = useMemo(() => getRouterModelLabel(routerInfo), [routerInfo]);
 
 	const groups = useMemo<readonly GlobalSearchResultGroup[]>(
 		() =>
@@ -172,8 +184,10 @@ function GlobalSearchPaletteBody({ onClose, onOpenNotifications }: GlobalSearchP
 				wifiNetworks,
 				deviceLabels: labels,
 				wanIp,
+				capabilities,
+				routerModel,
 			}),
-		[deferredQuery, devices, wifiNetworks, labels, wanIp],
+		[deferredQuery, devices, wifiNetworks, labels, wanIp, capabilities, routerModel],
 	);
 
 	const hasResults = groups.length > 0;
@@ -222,7 +236,7 @@ function GlobalSearchPaletteBody({ onClose, onOpenNotifications }: GlobalSearchP
 						return;
 					}
 					void copy("wan-ip", wanIp).then((ok) => {
-						if (!ok) {
+						if (!ok || !mountedRef.current) {
 							return;
 						}
 						if (closeTimerRef.current !== null) {
@@ -230,7 +244,9 @@ function GlobalSearchPaletteBody({ onClose, onOpenNotifications }: GlobalSearchP
 						}
 						closeTimerRef.current = window.setTimeout(() => {
 							closeTimerRef.current = null;
-							onClose();
+							if (mountedRef.current) {
+								onClose();
+							}
 						}, 500);
 					});
 					return;

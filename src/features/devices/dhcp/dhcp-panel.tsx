@@ -11,6 +11,11 @@ import {
 	XIcon,
 } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	SuperadminAccountPhrase,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -25,6 +30,7 @@ import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { getDeviceLabel, useDeviceLabels } from "@/lib/device-labels";
 import { formatCount, getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 import type { ConnectedDevice, DhcpStaticLease } from "@/types/router";
@@ -33,6 +39,13 @@ const EMPTY_DEVICES: readonly ConnectedDevice[] = [];
 const EMPTY_LEASES: readonly DhcpStaticLease[] = [];
 
 export function DhcpPanel() {
+	const routerInfo = useRouterStore((s) =>
+		s.dashboard?.info
+			? s.dashboard.info
+			: s.connection.status === "connected"
+				? s.connection.info
+				: null,
+	);
 	const dhcpState = useRouterStore((s) => s.dhcpState);
 	const status = useRouterStore((s) => s.dhcpStatus);
 	const isRefreshing = useRouterStore((s) => s.isRefreshingDhcp);
@@ -52,11 +65,18 @@ export function DhcpPanel() {
 	const [deletingLease, setDeletingLease] = useState<DhcpStaticLease | null>(null);
 	const searchInputRef = useRef<HTMLInputElement>(null);
 
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const isFeatureUnsupported =
+		!capabilities.dhcpStaticLeases || isUnsupportedFeatureError(storeError);
+
 	useEffect(() => {
+		if (!capabilities.dhcpStaticLeases) {
+			return;
+		}
 		if (status === "idle") {
 			void refreshDhcpState();
 		}
-	}, [status, refreshDhcpState]);
+	}, [capabilities.dhcpStaticLeases, status, refreshDhcpState]);
 
 	const deferredQuery = useDeferredValue(useDebouncedValue(searchQuery, 180));
 	const leases = dhcpState?.staticLeases ?? EMPTY_LEASES;
@@ -65,10 +85,13 @@ export function DhcpPanel() {
 		[leases, deferredQuery, labels],
 	);
 
-	const isUnsupported = status === "unsupported";
-	const showInitialLoading = (status === "idle" || status === "loading") && dhcpState === null;
+	const isUnsupported = !isFeatureUnsupported && status === "unsupported";
+	const showInitialLoading =
+		!isFeatureUnsupported && (status === "idle" || status === "loading") && dhcpState === null;
 	const errorGuidance =
-		status === "error" && storeError ? getRouterErrorGuidance(storeError) : null;
+		!isFeatureUnsupported && status === "error" && storeError
+			? getRouterErrorGuidance(storeError)
+			: null;
 
 	const handleRefresh = useCallback(() => {
 		void refreshDhcpState({ force: true });
@@ -94,7 +117,7 @@ export function DhcpPanel() {
 				<div className="min-w-0 space-y-0.5">
 					<div className="flex flex-wrap items-baseline gap-2">
 						<h2 className="text-sm font-semibold text-foreground">DHCP &amp; Static Leases</h2>
-						{status === "ready" ? (
+						{!isFeatureUnsupported && status === "ready" ? (
 							<span className="font-mono text-xs text-muted-foreground tabular-nums">
 								{formatLeaseCount(leases.length)}
 							</span>
@@ -110,7 +133,7 @@ export function DhcpPanel() {
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={isRefreshing}
+						disabled={isFeatureUnsupported || isRefreshing}
 						onClick={handleRefresh}
 						aria-label="Refresh DHCP state"
 					>
@@ -123,7 +146,7 @@ export function DhcpPanel() {
 					<Button
 						type="button"
 						size="sm"
-						disabled={isUnsupported || showInitialLoading}
+						disabled={isFeatureUnsupported || isUnsupported || showInitialLoading}
 						onClick={handleOpenCreate}
 					>
 						<PlusIcon className="size-4" aria-hidden="true" />
@@ -140,15 +163,21 @@ export function DhcpPanel() {
 				</Alert>
 			) : null}
 
-			{isUnsupported ? (
+			{isFeatureUnsupported ? (
+				<UnsupportedCapabilityAlert
+					feature="DHCP & Static Leases"
+					adapterLabel={capabilities.adapterLabel}
+					description={isUnsupportedFeatureError(storeError) ? storeError?.message : undefined}
+				/>
+			) : isUnsupported ? (
 				<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
 					<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
 						<LockIcon className="size-5" aria-hidden="true" />
 					</div>
 					<h3 className="text-sm font-semibold text-foreground">Superadmin account required</h3>
 					<p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-						DHCP pool and static lease management on PLDT ZTE F670L routers requires signing in with{" "}
-						<span className="font-mono text-foreground">adminpldt</span>.
+						DHCP pool and static lease management requires signing in with{" "}
+						<SuperadminAccountPhrase routerInfo={routerInfo} />.
 					</p>
 				</Card>
 			) : showInitialLoading ? (

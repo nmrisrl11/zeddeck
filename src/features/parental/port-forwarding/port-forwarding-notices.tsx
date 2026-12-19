@@ -6,6 +6,7 @@ import {
 	SearchXIcon,
 } from "lucide-react";
 
+import { SuperadminAccountPhrase } from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,7 +15,7 @@ import {
 	formatPortRange,
 	type CgnatWanMatch,
 } from "@/features/parental/port-forwarding/port-forwarding-helpers";
-import type { PortForwardingRule } from "@/types/router";
+import type { PortForwardingRule, RouterInfo } from "@/types/router";
 
 export interface CgnatCautionNoticeProps {
 	wan: CgnatWanMatch;
@@ -38,7 +39,7 @@ export function CgnatCautionNotice({ wan }: CgnatCautionNoticeProps) {
 	);
 }
 
-export function PortForwardingUnsupportedCard() {
+export function PortForwardingUnsupportedCard({ routerInfo }: { routerInfo?: RouterInfo | null }) {
 	return (
 		<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
 			<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
@@ -46,14 +47,12 @@ export function PortForwardingUnsupportedCard() {
 			</div>
 			<h3 className="text-sm font-semibold text-foreground">Superadmin account required</h3>
 			<p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-				Port Forwarding on PLDT ZTE F670L routers requires signing in with the superadmin account (
-				<span className="font-mono text-foreground">adminpldt</span>). Standard{" "}
-				<span className="font-mono text-foreground">admin</span> sessions do not have permission to
-				view or edit NAT forwarding rules.
+				Port Forwarding requires signing in with <SuperadminAccountPhrase routerInfo={routerInfo} />
+				. Standard <span className="font-mono text-foreground">admin</span> sessions do not have
+				permission to view or edit NAT forwarding rules.
 			</p>
 			<p className="mt-2 max-w-md text-xs text-muted-foreground">
-				Disconnect and reconnect with <span className="font-mono text-foreground">adminpldt</span>{" "}
-				to manage port forwarding rules.
+				Disconnect and reconnect with a superadmin account to manage port forwarding rules.
 			</p>
 		</Card>
 	);

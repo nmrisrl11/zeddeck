@@ -5,7 +5,8 @@
  * sessions stay strictly isolated. Never persists passwords, tokens, or secrets.
  */
 
-import { normalizeMac } from "@/lib/device-labels";
+import { resolveDeviceDisplayName } from "@/lib/device-display";
+import { getDeviceLabel, normalizeMac } from "@/lib/device-labels";
 import type {
 	DevicesSubTab,
 	NavigationTarget,
@@ -26,7 +27,7 @@ import {
 	setScopedStorageItem,
 } from "@/lib/storage-scope";
 import { stripControlChars } from "@/lib/validators";
-import type { DeviceInterface } from "@/types/router";
+import type { DeviceInterface, RouterCapabilities } from "@/types/router";
 
 export const NOTIFICATIONS_STORAGE_KEY = "zeddeck.notifications.v1";
 export const NOTIFICATION_PREFS_STORAGE_KEY = "zeddeck.pref.notifications.v1";
@@ -45,6 +46,21 @@ export const NOTIFICATION_TYPES = [
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+export type DeviceNotificationType =
+	| "unknown_device"
+	| "device_joined"
+	| "device_left"
+	| "device_ip_changed";
+
+export interface NotificationDeviceContext {
+	readonly macAddress: string;
+	readonly hostname?: string;
+	readonly interface?: DeviceInterface;
+	readonly ipAddress?: string;
+	readonly previousIp?: string;
+	readonly batchCount?: number;
+}
 
 export const NOTIFICATION_CATEGORIES = [
 	"unknown_device",
@@ -67,6 +83,7 @@ export interface AppNotification {
 	readonly timestamp: number;
 	readonly read: boolean;
 	readonly target?: NavigationTarget;
+	readonly device?: NotificationDeviceContext;
 }
 
 export interface NewNotificationInput {
@@ -77,6 +94,7 @@ export interface NewNotificationInput {
 	readonly detail?: string;
 	readonly timestamp?: number;
 	readonly target?: NavigationTarget;
+	readonly device?: NotificationDeviceContext;
 	readonly read?: boolean;
 }
 
@@ -130,11 +148,25 @@ const VALID_BAND_FILTERS: ReadonlySet<string> = new Set<"all" | DeviceInterface>
 	"wifi_5g",
 	"lan",
 ]);
+const VALID_DEVICE_INTERFACES: ReadonlySet<string> = new Set<DeviceInterface>([
+	"wifi_24g",
+	"wifi_5g",
+	"lan",
+]);
+const DEVICE_NOTIFICATION_TYPES: ReadonlySet<NotificationType> = new Set<DeviceNotificationType>([
+	"unknown_device",
+	"device_joined",
+	"device_left",
+	"device_ip_changed",
+]);
+const MAC_EXTRACT_PATTERN = /([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})/;
 
 const MAX_ID_LENGTH = 128;
 const MAX_TITLE_LENGTH = 140;
 const MAX_DESCRIPTION_LENGTH = 280;
 const MAX_DETAIL_LENGTH = 200;
+const MAX_DEVICE_HOSTNAME_LENGTH = 128;
+const MAX_DEVICE_IP_LENGTH = 64;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -144,8 +176,173 @@ function isNotificationType(value: unknown): value is NotificationType {
 	return typeof value === "string" && VALID_TYPES.has(value);
 }
 
+function isDeviceNotificationType(type: NotificationType): type is DeviceNotificationType {
+	return DEVICE_NOTIFICATION_TYPES.has(type);
+}
+
 function sanitizeText(value: string, maxLength: number): string {
 	return stripControlChars(value).trim().slice(0, maxLength);
+}
+
+function formatInterfaceActivityLabel(iface: DeviceInterface): string {
+	switch (iface) {
+		case "wifi_5g":
+			return "5 GHz Wi-Fi";
+		case "wifi_24g":
+			return "2.4 GHz Wi-Fi";
+		case "lan":
+			return "LAN";
+	}
+}
+
+function sanitizeDeviceContext(raw: unknown): NotificationDeviceContext | undefined {
+	if (!isPlainObject(raw) || typeof raw.macAddress !== "string") {
+		return undefined;
+	}
+
+	const macAddress = normalizeMac(raw.macAddress).slice(0, 32);
+	if (macAddress.length === 0) {
+		return undefined;
+	}
+
+	const hostname =
+		typeof raw.hostname === "string"
+			? sanitizeText(raw.hostname, MAX_DEVICE_HOSTNAME_LENGTH)
+			: undefined;
+	const iface =
+		typeof raw.interface === "string" && VALID_DEVICE_INTERFACES.has(raw.interface)
+			? (raw.interface as DeviceInterface)
+			: undefined;
+	const ipAddress =
+		typeof raw.ipAddress === "string"
+			? sanitizeText(raw.ipAddress, MAX_DEVICE_IP_LENGTH)
+			: undefined;
+	const previousIp =
+		typeof raw.previousIp === "string"
+			? sanitizeText(raw.previousIp, MAX_DEVICE_IP_LENGTH)
+			: undefined;
+	const batchCount =
+		typeof raw.batchCount === "number" &&
+		Number.isFinite(raw.batchCount) &&
+		Math.trunc(raw.batchCount) > 1
+			? Math.trunc(raw.batchCount)
+			: undefined;
+
+	return {
+		macAddress,
+		...(hostname ? { hostname } : {}),
+		...(iface ? { interface: iface } : {}),
+		...(ipAddress ? { ipAddress } : {}),
+		...(previousIp ? { previousIp } : {}),
+		...(batchCount !== undefined ? { batchCount } : {}),
+	};
+}
+
+/**
+ * Formats a device notification description using the single DRY device
+ * display-name resolver (saved nickname -> router hostname -> `"Unknown Device"`).
+ */
+export function formatDeviceNotificationDescription(
+	type: DeviceNotificationType,
+	context: NotificationDeviceContext,
+	labels?: Readonly<Record<string, string>>,
+): string {
+	const displayName = resolveDeviceDisplayName({
+		macAddress: context.macAddress,
+		hostname: context.hostname,
+		labels,
+	});
+
+	switch (type) {
+		case "device_joined":
+			return context.interface
+				? `${displayName} joined on ${formatInterfaceActivityLabel(context.interface)}.`
+				: `${displayName} joined the network.`;
+		case "device_left":
+			return `${displayName} left the network.`;
+		case "device_ip_changed":
+			return `${displayName} moved from ${context.previousIp?.trim() || "previous IP"} to ${context.ipAddress?.trim() || "new IP"}.`;
+		case "unknown_device":
+			if (context.batchCount !== undefined && context.batchCount > 1) {
+				return `${displayName} and ${context.batchCount - 1} more`;
+			}
+			return `${displayName} (${normalizeMac(context.macAddress) || context.macAddress})`;
+	}
+}
+
+function extractLegacyNotificationMac(notification: AppNotification): string | undefined {
+	if (notification.target?.view === "devices" && notification.target.deviceMac) {
+		return normalizeMac(notification.target.deviceMac);
+	}
+	if (notification.detail) {
+		const detailMatch = notification.detail.match(MAC_EXTRACT_PATTERN);
+		if (detailMatch?.[1]) {
+			return normalizeMac(detailMatch[1]);
+		}
+	}
+	const descMatch = notification.description.match(MAC_EXTRACT_PATTERN);
+	if (descMatch?.[1]) {
+		return normalizeMac(descMatch[1]);
+	}
+	return undefined;
+}
+
+function findLegacyDescriptionSuffixIndex(
+	type: DeviceNotificationType,
+	description: string,
+): number {
+	switch (type) {
+		case "device_joined": {
+			const joinedOnIdx = description.lastIndexOf(" joined on ");
+			return joinedOnIdx > 0 ? joinedOnIdx : description.lastIndexOf(" joined ");
+		}
+		case "device_left":
+			return description.lastIndexOf(" left ");
+		case "device_ip_changed": {
+			const movedIdx = description.lastIndexOf(" moved from ");
+			return movedIdx > 0 ? movedIdx : description.lastIndexOf(" changed IP from ");
+		}
+		case "unknown_device":
+			return description.endsWith(" more")
+				? description.lastIndexOf(" and ")
+				: description.lastIndexOf(" (");
+	}
+}
+
+/**
+ * Resolves the display description for a notification against the current
+ * MAC-keyed device nickname map so both newly created notifications and
+ * previously stored notifications stay in sync when nicknames are added,
+ * edited, or removed.
+ */
+export function resolveNotificationDescription(
+	notification: AppNotification,
+	labels: Readonly<Record<string, string>>,
+): string {
+	if (!isDeviceNotificationType(notification.type)) {
+		return notification.description;
+	}
+
+	if (notification.device) {
+		return formatDeviceNotificationDescription(notification.type, notification.device, labels);
+	}
+
+	const legacyMac = extractLegacyNotificationMac(notification);
+	if (!legacyMac) {
+		return notification.description;
+	}
+
+	const nickname = getDeviceLabel(labels, legacyMac)?.trim();
+	if (!nickname) {
+		return notification.description;
+	}
+
+	const suffixIdx = findLegacyDescriptionSuffixIndex(notification.type, notification.description);
+	if (suffixIdx <= 0) {
+		return notification.description;
+	}
+
+	return `${nickname}${notification.description.slice(suffixIdx)}`;
 }
 
 function sanitizeNavigationTarget(raw: unknown): NavigationTarget | undefined {
@@ -247,6 +444,23 @@ export function getNotificationSoundCue(type: NotificationType): SoundCue {
 }
 
 /**
+ * Returns `true` when the given `NotificationCategory` is applicable for the
+ * connected router's capability matrix (e.g. `pon_los` requires `ponOptical`).
+ */
+export function isNotificationCategorySupported(
+	category: NotificationCategory,
+	capabilities?: RouterCapabilities | null,
+): boolean {
+	if (!capabilities) {
+		return true;
+	}
+	if (category === "pon_los") {
+		return capabilities.ponOptical;
+	}
+	return true;
+}
+
+/**
  * Returns `true` when the given `NotificationCategory` is enabled in `prefs`.
  */
 export function isNotificationCategoryEnabled(
@@ -274,7 +488,7 @@ function sanitizeStoredNotification(raw: unknown): AppNotification | null {
 		return null;
 	}
 
-	const { id, type, title, description, detail, timestamp, read, target } = raw;
+	const { id, type, title, description, detail, timestamp, read, target, device } = raw;
 	if (
 		typeof id !== "string" ||
 		!isNotificationType(type) ||
@@ -298,6 +512,7 @@ function sanitizeStoredNotification(raw: unknown): AppNotification | null {
 	const sanitizedDetail =
 		typeof detail === "string" ? sanitizeText(detail, MAX_DETAIL_LENGTH) : undefined;
 	const sanitizedTarget = sanitizeNavigationTarget(target);
+	const sanitizedDevice = sanitizeDeviceContext(device);
 
 	return {
 		id: sanitizedId,
@@ -309,6 +524,7 @@ function sanitizeStoredNotification(raw: unknown): AppNotification | null {
 		timestamp: Math.trunc(timestamp),
 		read,
 		...(sanitizedTarget ? { target: sanitizedTarget } : {}),
+		...(sanitizedDevice ? { device: sanitizedDevice } : {}),
 	};
 }
 
@@ -509,9 +725,18 @@ export function createNotification(input: NewNotificationInput): AppNotification
 		MAX_ID_LENGTH,
 	);
 	const title = sanitizeText(input.title, MAX_TITLE_LENGTH) || "Router notification";
-	const description = sanitizeText(input.description, MAX_DESCRIPTION_LENGTH);
 	const detail = input.detail ? sanitizeText(input.detail, MAX_DETAIL_LENGTH) : undefined;
 	const target = input.target ? sanitizeNavigationTarget(input.target) : undefined;
+	const device = input.device ? sanitizeDeviceContext(input.device) : undefined;
+	const rawDescription = sanitizeText(input.description, MAX_DESCRIPTION_LENGTH);
+	const description =
+		rawDescription ||
+		(device && isDeviceNotificationType(input.type)
+			? sanitizeText(
+					formatDeviceNotificationDescription(input.type, device),
+					MAX_DESCRIPTION_LENGTH,
+				)
+			: "");
 
 	return {
 		id,
@@ -523,6 +748,7 @@ export function createNotification(input: NewNotificationInput): AppNotification
 		timestamp,
 		read: Boolean(input.read),
 		...(target ? { target } : {}),
+		...(device ? { device } : {}),
 	};
 }
 

@@ -6,7 +6,8 @@ import {
 	searchGlobalIndex,
 	type GlobalSearchContext,
 } from "@/lib/global-search";
-import type { ConnectedDevice, WifiNetwork } from "@/types/router";
+import { DEFAULT_ZTE_LUA_CAPABILITIES } from "@/lib/router-capabilities";
+import type { ConnectedDevice, RouterCapabilities, WifiNetwork } from "@/types/router";
 
 const sampleDevices: ConnectedDevice[] = [
 	{
@@ -184,5 +185,85 @@ describe("global-search index & ranking", () => {
 		expect(
 			actionItems.some((item) => item.kind === "action" && item.actionId === "toggle_theme"),
 		).toBe(true);
+	});
+
+	it("omits unsupported sections and adapts section copy based on RouterCapabilities and routerModel", () => {
+		const restrictedCaps: RouterCapabilities = {
+			...DEFAULT_ZTE_LUA_CAPABILITIES,
+			ponOptical: false,
+			dhcpStaticLeases: false,
+			wifiManualRf: false,
+			portForwarding: false,
+			urlFilter: false,
+			routerSecurity: false,
+			ddns: false,
+			routerDiagnostics: false,
+			routerLogs: false,
+			reboot: false,
+		};
+
+		const emptyRestricted = searchGlobalIndex("", {
+			...baseContext,
+			capabilities: restrictedCaps,
+			routerModel: "F6600P",
+		});
+		const sectionIds =
+			emptyRestricted.find((g) => g.key === "sections")?.items.map((item) => item.id) ?? [];
+
+		// Unsupported sub-tabs & panels are omitted
+		expect(sectionIds).not.toContain("section-overview-pon");
+		expect(sectionIds).not.toContain("section-devices-dhcp");
+		expect(sectionIds).not.toContain("section-parental-port-forwarding");
+		expect(sectionIds).not.toContain("section-parental-url-filter");
+		expect(sectionIds).not.toContain("section-parental-security-upnp");
+		expect(sectionIds).not.toContain("section-system-logs");
+
+		// Supported & local-only sections remain searchable
+		expect(sectionIds).toContain("section-overview");
+		expect(sectionIds).toContain("section-devices-connected");
+		expect(sectionIds).toContain("section-wifi-networks");
+		expect(sectionIds).toContain("section-wifi-advanced");
+		expect(sectionIds).toContain("section-wifi-scanner");
+		expect(sectionIds).toContain("section-parental-wlan-mac");
+		expect(sectionIds).toContain("section-parental-scheduled");
+		expect(sectionIds).toContain("section-system-general");
+		expect(sectionIds).toContain("section-system-diagnostics");
+		expect(sectionIds).toContain("section-system-updates-backup");
+
+		// Searching unsupported keywords returns no dead section targets
+		expect(
+			searchGlobalIndex("pon optical", { ...baseContext, capabilities: restrictedCaps }),
+		).toEqual([]);
+		expect(searchGlobalIndex("syslog", { ...baseContext, capabilities: restrictedCaps })).toEqual(
+			[],
+		);
+		expect(
+			searchGlobalIndex("port forwarding", { ...baseContext, capabilities: restrictedCaps }),
+		).toEqual([]);
+
+		// Diagnostics adapts subtitle when routerDiagnostics is disabled vs enabled with dynamic routerModel
+		const localOnlyDiag = searchGlobalIndex("ping", {
+			...baseContext,
+			capabilities: restrictedCaps,
+			routerModel: "F6600P",
+		}).find((g) => g.key === "sections")?.items[0];
+		expect(localOnlyDiag?.subtitle).toBe(
+			"Ping, DNS lookup, traceroute, and gateway latency from this PC",
+		);
+
+		const fullDiag = searchGlobalIndex("ping", {
+			...baseContext,
+			capabilities: DEFAULT_ZTE_LUA_CAPABILITIES,
+			routerModel: "F6600P",
+		}).find((g) => g.key === "sections")?.items[0];
+		expect(fullDiag?.subtitle).toContain("from this PC or F6600P");
+		expect(fullDiag?.subtitle).not.toContain("F670L");
+
+		// When wifiNetworks is false, live Wi-Fi results are also omitted
+		const noWifiResults = searchGlobalIndex("HomeFiber_5G", {
+			...baseContext,
+			capabilities: { ...DEFAULT_ZTE_LUA_CAPABILITIES, wifiNetworks: false },
+		});
+		expect(noWifiResults.find((g) => g.key === "wifi")).toBeUndefined();
 	});
 });

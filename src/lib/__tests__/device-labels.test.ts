@@ -1,14 +1,17 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_UNKNOWN_DEVICE_NAME, resolveDeviceDisplayName } from "@/lib/device-display";
 import {
 	getDeviceLabel,
 	MAX_DEVICE_LABEL_LENGTH,
 	normalizeMac,
+	readDeviceLabels,
 	removeDeviceLabel,
 	setDeviceLabel,
 	useDeviceLabels,
 } from "@/lib/device-labels";
+import { clearDemoStorage, setStorageScope } from "@/lib/storage-scope";
 
 const STORAGE_KEY = "zeddeck.deviceLabels.v1";
 
@@ -113,5 +116,85 @@ describe("device-labels", () => {
 		});
 		expect(result.current.labels).toEqual({});
 		expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+	});
+
+	it("resolves device display names with nickname -> hostname -> Unknown Device precedence across scopes", () => {
+		setStorageScope("live");
+		window.localStorage.clear();
+		clearDemoStorage();
+
+		// 1. Saved nickname wins over router hostname (even when router reports "Unknown Device" or a hostname)
+		setDeviceLabel("aa:bb:cc:dd:ee:21", "TV");
+		setDeviceLabel("aa:bb:cc:dd:ee:22", "Ate Len");
+		expect(readDeviceLabels()).toEqual({
+			"AA:BB:CC:DD:EE:21": "TV",
+			"AA:BB:CC:DD:EE:22": "Ate Len",
+		});
+
+		expect(
+			resolveDeviceDisplayName({
+				macAddress: "aa:bb:cc:dd:ee:21",
+				hostname: "Unknown Device",
+			}),
+		).toBe("TV");
+		expect(
+			resolveDeviceDisplayName({
+				macAddress: "AA:BB:CC:DD:EE:22",
+				hostname: "Xiaomi-12-Pro",
+			}),
+		).toBe("Ate Len");
+
+		// Explicit trimmed nickname overrides map lookup, while whitespace-only falls through
+		expect(
+			resolveDeviceDisplayName({
+				macAddress: "AA:BB:CC:DD:EE:22",
+				hostname: "Xiaomi-12-Pro",
+				nickname: "  Living Room  ",
+			}),
+		).toBe("Living Room");
+		expect(
+			resolveDeviceDisplayName({
+				macAddress: "AA:BB:CC:DD:EE:99",
+				hostname: "  Xiaomi-12-Pro  ",
+				nickname: "   ",
+			}),
+		).toBe("Xiaomi-12-Pro");
+
+		// 2. Hostname fallback when no saved nickname exists
+		expect(
+			resolveDeviceDisplayName({
+				macAddress: "AA:BB:CC:DD:EE:99",
+				hostname: "Xiaomi-12-Pro",
+			}),
+		).toBe("Xiaomi-12-Pro");
+
+		// 3. "Unknown Device" fallback when both nickname and hostname are blank/missing
+		expect(
+			resolveDeviceDisplayName({
+				macAddress: "AA:BB:CC:DD:EE:99",
+				hostname: "   ",
+			}),
+		).toBe(DEFAULT_UNKNOWN_DEVICE_NAME);
+		expect(resolveDeviceDisplayName({ macAddress: "AA:BB:CC:DD:EE:99" })).toBe("Unknown Device");
+
+		// 4. Demo scope stays isolated from live saved labels
+		setStorageScope("demo");
+		expect(
+			resolveDeviceDisplayName({
+				macAddress: "AA:BB:CC:DD:EE:21",
+				hostname: "Xiaomi-12-Pro",
+			}),
+		).toBe("Xiaomi-12-Pro");
+		setDeviceLabel("AA:BB:CC:DD:EE:21", "Demo TV");
+		expect(
+			resolveDeviceDisplayName({
+				macAddress: "AA:BB:CC:DD:EE:21",
+				hostname: "Xiaomi-12-Pro",
+			}),
+		).toBe("Demo TV");
+
+		clearDemoStorage();
+		setStorageScope("live");
+		window.localStorage.clear();
 	});
 });

@@ -11,6 +11,11 @@ import {
 	XIcon,
 } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	SuperadminAccountPhrase,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +25,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatCount, getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 
@@ -65,6 +71,13 @@ function downloadLogFile(content: string): void {
 }
 
 export function RouterLogsPanel() {
+	const routerInfo = useRouterStore((s) =>
+		s.dashboard?.info
+			? s.dashboard.info
+			: s.connection.status === "connected"
+				? s.connection.info
+				: null,
+	);
 	const routerLogs = useRouterStore((s) => s.routerLogs);
 	const status = useRouterStore((s) => s.routerLogsStatus);
 	const isRefreshing = useRouterStore((s) => s.isRefreshingRouterLogs);
@@ -76,11 +89,17 @@ export function RouterLogsPanel() {
 	const [severity, setSeverity] = useState<LogSeverityFilter>("all");
 	const searchInputRef = useRef<HTMLInputElement>(null);
 
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const isFeatureUnsupported = !capabilities.routerLogs || isUnsupportedFeatureError(storeError);
+
 	useEffect(() => {
+		if (!capabilities.routerLogs) {
+			return;
+		}
 		if (status === "idle") {
 			void refreshRouterLogs();
 		}
-	}, [status, refreshRouterLogs]);
+	}, [capabilities.routerLogs, status, refreshRouterLogs]);
 
 	const deferredQuery = useDeferredValue(useDebouncedValue(searchQuery, 180));
 	const entries = routerLogs?.entries ?? EMPTY_LOG_ENTRIES;
@@ -95,10 +114,13 @@ export function RouterLogsPanel() {
 	}, [entries, severity, deferredQuery]);
 
 	const visibleLogText = useMemo(() => filteredEntries.join("\n"), [filteredEntries]);
-	const isUnsupported = status === "unsupported";
-	const showInitialLoading = (status === "idle" || status === "loading") && routerLogs === null;
+	const isUnsupported = !isFeatureUnsupported && status === "unsupported";
+	const showInitialLoading =
+		!isFeatureUnsupported && (status === "idle" || status === "loading") && routerLogs === null;
 	const errorGuidance =
-		status === "error" && storeError ? getRouterErrorGuidance(storeError) : null;
+		!isFeatureUnsupported && status === "error" && storeError
+			? getRouterErrorGuidance(storeError)
+			: null;
 	const isCopied = copiedKey === "router-syslog";
 
 	return (
@@ -107,12 +129,12 @@ export function RouterLogsPanel() {
 				<div className="min-w-0 space-y-0.5">
 					<div className="flex flex-wrap items-center gap-2">
 						<h2 className="text-sm font-semibold text-foreground">Router System Logs</h2>
-						{status === "ready" ? (
+						{!isFeatureUnsupported && status === "ready" ? (
 							<span className="font-mono text-xs text-muted-foreground tabular-nums">
 								{formatCount(entries.length)} {entries.length === 1 ? "line" : "lines"}
 							</span>
 						) : null}
-						{routerLogs ? (
+						{!isFeatureUnsupported && routerLogs ? (
 							<Badge variant="outline" className="font-mono text-[11px] tabular-nums">
 								Level {routerLogs.level}
 							</Badge>
@@ -128,7 +150,7 @@ export function RouterLogsPanel() {
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={isRefreshing}
+						disabled={isFeatureUnsupported || isRefreshing}
 						onClick={() => void refreshRouterLogs({ force: true })}
 						aria-label="Refresh router system logs"
 					>
@@ -142,7 +164,7 @@ export function RouterLogsPanel() {
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={filteredEntries.length === 0}
+						disabled={isFeatureUnsupported || filteredEntries.length === 0}
 						onClick={() => void copy("router-syslog", visibleLogText)}
 					>
 						{isCopied ? (
@@ -156,7 +178,7 @@ export function RouterLogsPanel() {
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={filteredEntries.length === 0}
+						disabled={isFeatureUnsupported || filteredEntries.length === 0}
 						onClick={() => downloadLogFile(visibleLogText)}
 					>
 						<DownloadIcon className="size-3.5" aria-hidden="true" />
@@ -173,15 +195,21 @@ export function RouterLogsPanel() {
 				</Alert>
 			) : null}
 
-			{isUnsupported ? (
+			{isFeatureUnsupported ? (
+				<UnsupportedCapabilityAlert
+					feature="Router System Logs"
+					adapterLabel={capabilities.adapterLabel}
+					description={isUnsupportedFeatureError(storeError) ? storeError?.message : undefined}
+				/>
+			) : isUnsupported ? (
 				<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
 					<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
 						<LockIcon className="size-5" aria-hidden="true" />
 					</div>
 					<h3 className="text-sm font-semibold text-foreground">Superadmin account required</h3>
 					<p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-						Viewing router syslog output on PLDT ZTE F670L requires signing in with the superadmin
-						account (<span className="font-mono text-foreground">adminpldt</span>).
+						Viewing router syslog output requires signing in with{" "}
+						<SuperadminAccountPhrase routerInfo={routerInfo} />.
 					</p>
 				</Card>
 			) : showInitialLoading ? (

@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
 import { AlertCircleIcon, PlusIcon, XIcon } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -16,6 +20,7 @@ import {
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { getDeviceLabel, useDeviceLabels } from "@/lib/device-labels";
 import { getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { useRouterStore } from "@/stores/router-store";
 import type { ConnectedDevice, ParentalControlRule, RouterErrorPayload } from "@/types/router";
 
@@ -23,6 +28,13 @@ const EMPTY_RULES: readonly ParentalControlRule[] = [];
 const EMPTY_DEVICES: readonly ConnectedDevice[] = [];
 
 export function ScheduledBlockingPanel() {
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const rules = useRouterStore((state) => state.dashboard?.parentalControls ?? EMPTY_RULES);
 	const devices = useRouterStore((state) => state.dashboard?.devices ?? EMPTY_DEVICES);
 	const saveParentalControl = useRouterStore((state) => state.saveParentalControl);
@@ -47,7 +59,13 @@ export function ScheduledBlockingPanel() {
 		return count;
 	}, [rules]);
 
-	const inlineErrorGuidance = inlineError ? getRouterErrorGuidance(inlineError) : null;
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const isFeatureUnsupported =
+		!capabilities.scheduledBlocking || isUnsupportedFeatureError(inlineError);
+	const inlineErrorGuidance =
+		inlineError && !isUnsupportedFeatureError(inlineError)
+			? getRouterErrorGuidance(inlineError)
+			: null;
 
 	function handleOpenCreate() {
 		setEditingRule(null);
@@ -86,10 +104,12 @@ export function ScheduledBlockingPanel() {
 				<div className="min-w-0 space-y-0.5">
 					<div className="flex flex-wrap items-baseline gap-2">
 						<h2 className="text-sm font-semibold text-foreground">Scheduled Internet Blocking</h2>
-						<span className="font-mono text-xs text-muted-foreground tabular-nums">
-							{formatRuleCount(rules.length)}
-							{rules.length > 0 ? ` · ${activeCount} active` : ""}
-						</span>
+						{!isFeatureUnsupported ? (
+							<span className="font-mono text-xs text-muted-foreground tabular-nums">
+								{formatRuleCount(rules.length)}
+								{rules.length > 0 ? ` · ${activeCount} active` : ""}
+							</span>
+						) : null}
 					</div>
 					<p className="text-xs text-muted-foreground">
 						Time-scheduled rules block internet access for Wi-Fi and wired LAN devices by MAC
@@ -97,7 +117,13 @@ export function ScheduledBlockingPanel() {
 					</p>
 				</div>
 
-				<Button type="button" size="sm" onClick={handleOpenCreate} className="shrink-0">
+				<Button
+					type="button"
+					size="sm"
+					disabled={isFeatureUnsupported}
+					onClick={handleOpenCreate}
+					className="shrink-0"
+				>
 					<PlusIcon className="size-4" aria-hidden="true" />
 					<span>Add Schedule</span>
 				</Button>
@@ -123,7 +149,13 @@ export function ScheduledBlockingPanel() {
 				</Alert>
 			) : null}
 
-			{rules.length === 0 ? (
+			{isFeatureUnsupported ? (
+				<UnsupportedCapabilityAlert
+					feature="Scheduled Internet Blocking"
+					adapterLabel={capabilities.adapterLabel}
+					description={isUnsupportedFeatureError(inlineError) ? inlineError?.message : undefined}
+				/>
+			) : rules.length === 0 ? (
 				<ParentalEmptyCard
 					onAddRule={handleOpenCreate}
 					onOpenDevices={() => setActiveView("devices")}

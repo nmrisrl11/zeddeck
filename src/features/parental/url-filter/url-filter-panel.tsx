@@ -10,6 +10,11 @@ import {
 	XIcon,
 } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	SuperadminAccountPhrase,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -25,6 +30,7 @@ import { UrlFilterRow } from "@/features/parental/url-filter/url-filter-row";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatCount, getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 import type { RouterErrorPayload, UrlFilterRule } from "@/types/router";
@@ -40,6 +46,13 @@ const POLICY_OPTIONS: readonly { readonly value: UrlPolicySegment; readonly labe
 const EMPTY_RULES: readonly UrlFilterRule[] = [];
 
 export function UrlFilterPanel() {
+	const routerInfo = useRouterStore((s) =>
+		s.dashboard?.info
+			? s.dashboard.info
+			: s.connection.status === "connected"
+				? s.connection.info
+				: null,
+	);
 	const urlFilterState = useRouterStore((s) => s.urlFilterState);
 	const status = useRouterStore((s) => s.urlFilterStatus);
 	const isRefreshing = useRouterStore((s) => s.isRefreshingUrlFilter);
@@ -60,11 +73,16 @@ export function UrlFilterPanel() {
 	const [inlineError, setInlineError] = useState<RouterErrorPayload | null>(null);
 	const searchInputRef = useRef<HTMLInputElement>(null);
 
+	const capabilities = resolveRouterCapabilities(routerInfo);
+
 	useEffect(() => {
+		if (!capabilities.urlFilter) {
+			return;
+		}
 		if (status === "idle") {
 			void refreshUrlFilterState();
 		}
-	}, [status, refreshUrlFilterState]);
+	}, [capabilities.urlFilter, status, refreshUrlFilterState]);
 
 	const deferredQuery = useDeferredValue(useDebouncedValue(searchQuery, 180));
 	const rules = urlFilterState?.rules ?? EMPTY_RULES;
@@ -118,10 +136,13 @@ export function UrlFilterPanel() {
 
 	const handleRequestDelete = useCallback((rule: UrlFilterRule) => setDeletingRule(rule), []);
 
-	const isUnsupported = status === "unsupported";
-	const showInitialLoading = (status === "idle" || status === "loading") && urlFilterState === null;
 	const activeError = inlineError ?? (status === "error" ? storeError : null);
-	const errorGuidance = activeError ? getRouterErrorGuidance(activeError) : null;
+	const isFeatureUnsupported = !capabilities.urlFilter || isUnsupportedFeatureError(activeError);
+	const isUnsupported = !isFeatureUnsupported && status === "unsupported";
+	const showInitialLoading =
+		!isFeatureUnsupported && (status === "idle" || status === "loading") && urlFilterState === null;
+	const errorGuidance =
+		!isFeatureUnsupported && activeError ? getRouterErrorGuidance(activeError) : null;
 
 	return (
 		<div className="space-y-4">
@@ -129,7 +150,7 @@ export function UrlFilterPanel() {
 				<div className="min-w-0 space-y-0.5">
 					<div className="flex flex-wrap items-baseline gap-2">
 						<h2 className="text-sm font-semibold text-foreground">URL Filtering</h2>
-						{status === "ready" ? (
+						{!isFeatureUnsupported && status === "ready" ? (
 							<span className="font-mono text-xs text-muted-foreground tabular-nums">
 								{formatRuleCount(rules.length)}
 							</span>
@@ -145,7 +166,7 @@ export function UrlFilterPanel() {
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={isRefreshing || updatingPolicy}
+						disabled={isFeatureUnsupported || isRefreshing || updatingPolicy}
 						onClick={() => {
 							setInlineError(null);
 							void refreshUrlFilterState({ force: true });
@@ -161,7 +182,7 @@ export function UrlFilterPanel() {
 					<Button
 						type="button"
 						size="sm"
-						disabled={isUnsupported || showInitialLoading}
+						disabled={isFeatureUnsupported || isUnsupported || showInitialLoading}
 						onClick={handleOpenCreate}
 					>
 						<PlusIcon className="size-4" aria-hidden="true" />
@@ -191,15 +212,21 @@ export function UrlFilterPanel() {
 				</Alert>
 			) : null}
 
-			{isUnsupported ? (
+			{isFeatureUnsupported ? (
+				<UnsupportedCapabilityAlert
+					feature="URL Filtering"
+					adapterLabel={capabilities.adapterLabel}
+					description={isUnsupportedFeatureError(activeError) ? activeError?.message : undefined}
+				/>
+			) : isUnsupported ? (
 				<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
 					<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
 						<LockIcon className="size-5" aria-hidden="true" />
 					</div>
 					<h3 className="text-sm font-semibold text-foreground">Superadmin account required</h3>
 					<p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-						URL filtering on PLDT ZTE F670L routers requires signing in with the superadmin account
-						(<span className="font-mono text-foreground">adminpldt</span>).
+						URL filtering requires signing in with{" "}
+						<SuperadminAccountPhrase routerInfo={routerInfo} />.
 					</p>
 				</Card>
 			) : showInitialLoading ? (

@@ -7,8 +7,10 @@ import {
 	getAdminPasswordChecks,
 	getUtf8ByteLength,
 	hasNonPrintableAscii,
+	MAX_LOGIN_PATH_LENGTH,
 	MAX_USERNAME_LENGTH,
 	normalizeGatewayUrlInput,
+	normalizeLoginPath,
 	stripControlChars,
 	validateAdminPassword,
 	validateAdminPasswordChange,
@@ -19,6 +21,7 @@ import {
 	validateDmzPayload,
 	validateFirewallConfigPayload,
 	validateGatewayUrl,
+	validateLoginPath,
 	validateMacAddress,
 	validateMaxClients,
 	validateParentalControlPayload,
@@ -198,6 +201,88 @@ describe("validateGatewayUrl", () => {
 		for (const input of rejectedInputs) {
 			const result = validateGatewayUrl(input);
 			expect(result.valid, `expected "${input}" to be rejected`).toBe(false);
+		}
+	});
+});
+
+describe("normalizeLoginPath & validateLoginPath", () => {
+	it("normalizes empty, whitespace, root slash, and trailing slash paths cleanly", () => {
+		expect(normalizeLoginPath(null)).toBeNull();
+		expect(normalizeLoginPath(undefined)).toBeNull();
+		expect(normalizeLoginPath("")).toBeNull();
+		expect(normalizeLoginPath("   ")).toBeNull();
+		expect(normalizeLoginPath("/")).toBeNull();
+		expect(normalizeLoginPath("  /  ")).toBeNull();
+		expect(normalizeLoginPath("/PLDTadminLogin")).toBe("/PLDTadminLogin");
+		expect(normalizeLoginPath("  /PLDTadminLogin/  ")).toBe("/PLDTadminLogin");
+		expect(normalizeLoginPath("/fh/")).toBe("/fh");
+		expect(normalizeLoginPath("/isp/admin-1_v2/")).toBe("/isp/admin-1_v2");
+		// Preserves duplicate slashes and control chars so validation rejects them instead of collapsing
+		expect(normalizeLoginPath("//")).toBe("//");
+		expect(normalizeLoginPath("/a//")).toBe("/a//");
+		expect(normalizeLoginPath("/PLDTadminLogin\n")).toBe("/PLDTadminLogin\n");
+		expect(normalizeLoginPath("\t")).toBe("\t");
+	});
+
+	it("accepts null, empty, root slash, and valid custom login portal paths up to 64 chars", () => {
+		const validInputs: ReadonlyArray<string | null | undefined> = [
+			null,
+			undefined,
+			"",
+			"   ",
+			"/",
+			" / ",
+			"/PLDTadminLogin",
+			"/PLDTadminLogin/",
+			"  /fh  ",
+			"/isp/admin-1_v2",
+			"/a/b/c",
+			`/${"a".repeat(MAX_LOGIN_PATH_LENGTH - 1)}`,
+			`/${"a".repeat(MAX_LOGIN_PATH_LENGTH - 1)}/`,
+		];
+
+		for (const input of validInputs) {
+			expect(validateLoginPath(input), `expected ${String(input)} to be valid`).toBeNull();
+		}
+	});
+
+	it("rejects paths without leading slash, >64 chars, traversal, duplicate slashes, query/fragment, whitespace, control chars, or disallowed characters", () => {
+		const rejectedInputs = [
+			"PLDTadminLogin",
+			"fh/",
+			`/${"a".repeat(MAX_LOGIN_PATH_LENGTH)}`,
+			"/..",
+			"/a/../b",
+			"//",
+			"///",
+			"/a//b",
+			"/PLDTadminLogin//",
+			"/login?next=1",
+			"/login#top",
+			"/PLDT admin",
+			"/PLDT\tadmin",
+			"/PLDT\nadmin",
+			"/PLDT\radmin",
+			"/PLDTadminLogin\n",
+			"/PLDTadminLogin\r",
+			"\t/PLDTadminLogin",
+			"\t",
+			"\n",
+			"/\n",
+			"/PLDT\x00admin",
+			"/PLDT\x7fadmin",
+			"\x00",
+			"/index.html",
+			"/admin%20login",
+			"/admin\\login",
+			"/admin@isp",
+			"/adminñ",
+		];
+
+		for (const input of rejectedInputs) {
+			const error = validateLoginPath(input);
+			expect(error, `expected "${input}" to be rejected`).not.toBeNull();
+			expect(typeof error).toBe("string");
 		}
 	});
 });

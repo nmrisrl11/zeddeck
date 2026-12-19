@@ -76,6 +76,15 @@ export function SavedProfilesList({
 							<span title={profile.username} className="truncate font-mono text-foreground">
 								{profile.username}
 							</span>
+							{profile.loginPath ? (
+								<Badge
+									variant="outline"
+									title={`Login portal path: ${profile.loginPath}`}
+									className="max-w-36 truncate px-1.5 py-0 font-mono text-[11px] text-muted-foreground"
+								>
+									{profile.loginPath}
+								</Badge>
+							) : null}
 						</p>
 
 						<div className="mt-2 flex flex-wrap items-center gap-1.5">

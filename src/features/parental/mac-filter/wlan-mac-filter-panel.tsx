@@ -1,6 +1,10 @@
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { AlertCircleIcon, WifiIcon, XIcon } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -12,6 +16,7 @@ import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { getDeviceLabel, useDeviceLabels } from "@/lib/device-labels";
 import { getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { useRouterStore } from "@/stores/router-store";
 import type {
 	ConnectedDevice,
@@ -28,6 +33,13 @@ const EMPTY_POLICIES: readonly WlanMacFilterPolicy[] = [];
 const EMPTY_RULES: readonly WlanMacFilterRule[] = [];
 
 export function WlanMacFilterPanel() {
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const wlanMacFilter = useRouterStore((state) => state.wlanMacFilter);
 	const devices = useRouterStore((state) => state.dashboard?.devices ?? EMPTY_DEVICES);
 	const wifiNetworks = useRouterStore((state) => state.dashboard?.wifi ?? EMPTY_WIFI);
@@ -91,7 +103,20 @@ export function WlanMacFilterPanel() {
 
 	const handleRequestDelete = useCallback((rule: WlanMacFilterRule) => setDeletingRule(rule), []);
 
-	const inlineErrorGuidance = inlineError ? getRouterErrorGuidance(inlineError) : null;
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const inlineErrorGuidance =
+		inlineError && !isUnsupportedFeatureError(inlineError)
+			? getRouterErrorGuidance(inlineError)
+			: null;
+
+	if (!capabilities.wlanMacFilter) {
+		return (
+			<UnsupportedCapabilityAlert
+				feature="Wi-Fi MAC Filtering"
+				adapterLabel={capabilities.adapterLabel}
+			/>
+		);
+	}
 
 	if (wlanMacFilter === null) {
 		return (
@@ -109,7 +134,13 @@ export function WlanMacFilterPanel() {
 
 	return (
 		<div className="space-y-4">
-			{inlineErrorGuidance ? (
+			{isUnsupportedFeatureError(inlineError) ? (
+				<UnsupportedCapabilityAlert
+					feature="Wi-Fi MAC Filtering"
+					adapterLabel={capabilities.adapterLabel}
+					description={inlineError?.message}
+				/>
+			) : inlineErrorGuidance ? (
 				<Alert variant="destructive" className="rounded-xl">
 					<AlertCircleIcon className="size-4" aria-hidden="true" />
 					<AlertTitle className="flex items-center justify-between gap-2">

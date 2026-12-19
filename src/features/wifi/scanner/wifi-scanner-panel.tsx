@@ -1,6 +1,10 @@
 import { useMemo } from "react";
 import { AlertCircleIcon, RadarIcon, RefreshCwIcon, WifiIcon } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,15 +12,27 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { WifiScannerTable } from "@/features/wifi/scanner/wifi-scanner-table";
 import { getWifiBandMeta } from "@/lib/device-display";
 import { getRouterErrorGuidance } from "@/lib/formatters";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 
 export function WifiScannerPanel() {
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const nearbyNetworks = useRouterStore((state) => state.nearbyNetworks);
 	const nearbyScanBand = useRouterStore((state) => state.nearbyScanBand);
 	const isScanningNearby = useRouterStore((state) => state.isScanningNearby);
 	const nearbyScanError = useRouterStore((state) => state.nearbyScanError);
 	const scanSurroundingWifi = useRouterStore((state) => state.scanSurroundingWifi);
+
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const isFeatureUnsupported =
+		!capabilities.wifiNearbyScan || isUnsupportedFeatureError(nearbyScanError);
 
 	const sortedNetworks = useMemo(() => {
 		return [...nearbyNetworks].sort((a, b) => {
@@ -29,7 +45,8 @@ export function WifiScannerPanel() {
 		});
 	}, [nearbyNetworks]);
 
-	const errorGuidance = nearbyScanError ? getRouterErrorGuidance(nearbyScanError) : null;
+	const errorGuidance =
+		!isFeatureUnsupported && nearbyScanError ? getRouterErrorGuidance(nearbyScanError) : null;
 	const activeBandMeta = nearbyScanBand ? getWifiBandMeta(nearbyScanBand) : null;
 	const scanning24g = isScanningNearby && nearbyScanBand === "2.4G";
 	const scanning5g = isScanningNearby && nearbyScanBand === "5G";
@@ -57,7 +74,7 @@ export function WifiScannerPanel() {
 							type="button"
 							variant="outline"
 							size="sm"
-							disabled={isScanningNearby}
+							disabled={isFeatureUnsupported || isScanningNearby}
 							onClick={() => void scanSurroundingWifi("2.4G")}
 						>
 							{scanning24g ? (
@@ -75,7 +92,7 @@ export function WifiScannerPanel() {
 							type="button"
 							variant="outline"
 							size="sm"
-							disabled={isScanningNearby}
+							disabled={isFeatureUnsupported || isScanningNearby}
 							onClick={() => void scanSurroundingWifi("5G")}
 						>
 							{scanning5g ? (
@@ -91,30 +108,42 @@ export function WifiScannerPanel() {
 					</div>
 				</CardHeader>
 
-				<CardContent className="px-5 py-3">
-					<div
-						role="status"
-						aria-live="polite"
-						className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
-					>
-						<span>
-							{isScanningNearby && activeBandMeta
-								? `Scanning ${activeBandMeta.longLabel} spectrum — this can take up to 20 seconds…`
-								: activeBandMeta
-									? `Last scan: ${activeBandMeta.longLabel} (${sortedNetworks.length} ${apNoun}, sorted by signal strength)`
-									: "Run a 2.4 GHz or 5 GHz scan to detect neighboring wireless networks."}
-						</span>
-						{activeBandMeta && !isScanningNearby ? (
-							<Badge
-								variant="outline"
-								className={cn("shrink-0 rounded-md font-mono text-xs", activeBandMeta.badgeClass)}
-							>
-								{activeBandMeta.label}
-							</Badge>
-						) : null}
-					</div>
-				</CardContent>
+				{!isFeatureUnsupported ? (
+					<CardContent className="px-5 py-3">
+						<div
+							role="status"
+							aria-live="polite"
+							className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+						>
+							<span>
+								{isScanningNearby && activeBandMeta
+									? `Scanning ${activeBandMeta.longLabel} spectrum — this can take up to 20 seconds…`
+									: activeBandMeta
+										? `Last scan: ${activeBandMeta.longLabel} (${sortedNetworks.length} ${apNoun}, sorted by signal strength)`
+										: "Run a 2.4 GHz or 5 GHz scan to detect neighboring wireless networks."}
+							</span>
+							{activeBandMeta && !isScanningNearby ? (
+								<Badge
+									variant="outline"
+									className={cn("shrink-0 rounded-md font-mono text-xs", activeBandMeta.badgeClass)}
+								>
+									{activeBandMeta.label}
+								</Badge>
+							) : null}
+						</div>
+					</CardContent>
+				) : null}
 			</Card>
+
+			{isFeatureUnsupported ? (
+				<UnsupportedCapabilityAlert
+					feature="Nearby Wi-Fi Scanner"
+					adapterLabel={capabilities.adapterLabel}
+					description={
+						isUnsupportedFeatureError(nearbyScanError) ? nearbyScanError?.message : undefined
+					}
+				/>
+			) : null}
 
 			{errorGuidance ? (
 				<Alert variant="destructive" className="rounded-xl">
@@ -124,7 +153,7 @@ export function WifiScannerPanel() {
 				</Alert>
 			) : null}
 
-			{sortedNetworks.length === 0 ? (
+			{isFeatureUnsupported ? null : sortedNetworks.length === 0 ? (
 				<Card className="flex flex-col items-center justify-center rounded-xl border-border bg-card px-6 py-12 text-center shadow-none">
 					<div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
 						{isScanningNearby ? (

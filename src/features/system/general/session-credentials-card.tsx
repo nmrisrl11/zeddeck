@@ -43,6 +43,13 @@ export function SessionCredentialsCard({
 	onForgetSavedProfile,
 	onDisconnect,
 }: SessionCredentialsCardProps) {
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const savedProfiles = useRouterStore((state) => state.savedProfiles);
 	const savedProfilesLoaded = useRouterStore((state) => state.savedProfilesLoaded);
 	const loadSavedProfiles = useRouterStore((state) => state.loadSavedProfiles);
@@ -197,6 +204,9 @@ export function SessionCredentialsCard({
 											name: activeHost !== "—" ? activeHost : "Home Router",
 											gatewayUrl,
 											username: savedProfile?.username ?? APP_CONFIG.defaults.username,
+											loginPath: savedProfile?.loginPath ?? null,
+											adapterId:
+												routerInfo?.capabilities?.adapterId ?? savedProfile?.adapterId ?? null,
 											mode: "saveCurrent",
 										})
 									}
@@ -218,6 +228,8 @@ export function SessionCredentialsCard({
 									name: profile.name || host,
 									gatewayUrl: profile.gatewayUrl,
 									username: profile.username,
+									loginPath: profile.loginPath ?? null,
+									adapterId: profile.adapterId ?? null,
 									mode: "rename",
 								})
 							}

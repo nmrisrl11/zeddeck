@@ -1,4 +1,43 @@
+import { getDeviceLabel, readDeviceLabels } from "@/lib/device-labels";
 import type { DeviceInterface, WifiBand } from "@/types/router";
+
+export const DEFAULT_UNKNOWN_DEVICE_NAME = "Unknown Device";
+
+export interface ResolveDeviceDisplayNameInput {
+	readonly macAddress?: string | null;
+	readonly hostname?: string | null;
+	readonly nickname?: string | null;
+	readonly labels?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Single DRY display-name resolver for network devices across notifications,
+ * desktop toasts, and simulators:
+ * 1. Explicit `nickname` or saved local nickname for `macAddress` (trimmed non-empty)
+ * 2. Router-reported `hostname` (trimmed non-empty)
+ * 3. `"Unknown Device"`
+ */
+export function resolveDeviceDisplayName(input: ResolveDeviceDisplayNameInput): string {
+	const directNickname = input.nickname?.trim();
+	if (directNickname) {
+		return directNickname;
+	}
+
+	if (input.macAddress) {
+		const labelMap = input.labels ?? readDeviceLabels();
+		const savedNickname = getDeviceLabel(labelMap, input.macAddress)?.trim();
+		if (savedNickname) {
+			return savedNickname;
+		}
+	}
+
+	const hostname = input.hostname?.trim();
+	if (hostname) {
+		return hostname;
+	}
+
+	return DEFAULT_UNKNOWN_DEVICE_NAME;
+}
 
 export interface DeviceInterfaceMeta {
 	readonly label: string;

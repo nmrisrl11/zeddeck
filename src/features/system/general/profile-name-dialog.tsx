@@ -16,9 +16,12 @@ import { Label } from "@/components/ui/label";
 import { APP_CONFIG } from "@/config/app";
 import { formatGatewayHost } from "@/lib/formatters";
 import {
+	MAX_LOGIN_PATH_LENGTH,
 	MAX_PROFILE_NAME_LENGTH,
 	MAX_USERNAME_LENGTH,
+	normalizeLoginPath,
 	stripControlChars,
+	validateLoginPath,
 	validateProfileName,
 	validateUsername,
 } from "@/lib/validators";
@@ -29,6 +32,8 @@ export interface ProfileDialogTarget {
 	name: string;
 	gatewayUrl: string;
 	username: string;
+	loginPath?: string | null;
+	adapterId?: string | null;
 	mode: "rename" | "saveCurrent";
 }
 
@@ -51,6 +56,8 @@ function ProfileNameDialogForm({
 }) {
 	const [name, setName] = useState(target.name);
 	const [username, setUsername] = useState(target.username || APP_CONFIG.defaults.username);
+	const [loginPath, setLoginPath] = useState(target.loginPath ?? "");
+	const [loginPathTouched, setLoginPathTouched] = useState(false);
 	const [submitted, setSubmitted] = useState(false);
 	const [isSaving, setIsSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -65,14 +72,21 @@ function ProfileNameDialogForm({
 			? usernameValidation.error
 			: null;
 
+	const loginPathValidationError = validateLoginPath(loginPath);
+	const loginPathError =
+		(loginPathTouched || submitted) && loginPathValidationError !== null
+			? loginPathValidationError
+			: null;
+
 	const host = formatGatewayHost(target.gatewayUrl) || target.gatewayUrl;
 
 	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		setSubmitted(true);
+		setLoginPathTouched(true);
 		setError(null);
 
-		if (!nameValidation.valid) {
+		if (!nameValidation.valid || loginPathValidationError !== null) {
 			return;
 		}
 		let resolvedUsername = target.username;
@@ -90,6 +104,8 @@ function ProfileNameDialogForm({
 			name: nameValidation.value,
 			gatewayUrl: target.gatewayUrl,
 			username: resolvedUsername,
+			loginPath: normalizeLoginPath(loginPath),
+			...(target.adapterId !== undefined ? { adapterId: target.adapterId } : {}),
 		});
 		setIsSaving(false);
 		onSavingChange(false);
@@ -175,6 +191,54 @@ function ProfileNameDialogForm({
 					</div>
 				) : null}
 
+				<div className="space-y-1.5">
+					<div className="flex items-center justify-between gap-2">
+						<Label htmlFor={`${baseId}-login-path`} className="text-xs font-medium text-foreground">
+							Login Portal Path
+						</Label>
+						<span className="text-[11px] text-muted-foreground">Optional</span>
+					</div>
+					<Input
+						id={`${baseId}-login-path`}
+						type="text"
+						value={loginPath}
+						maxLength={MAX_LOGIN_PATH_LENGTH}
+						disabled={isSaving}
+						placeholder="/PLDTadminLogin"
+						autoComplete="off"
+						spellCheck={false}
+						aria-invalid={loginPathError !== null}
+						aria-describedby={
+							loginPathError
+								? `${baseId}-login-path-hint ${baseId}-login-path-err`
+								: `${baseId}-login-path-hint`
+						}
+						onBlur={() => setLoginPathTouched(true)}
+						onChange={(event) => {
+							setLoginPath(stripControlChars(event.target.value).slice(0, MAX_LOGIN_PATH_LENGTH));
+							if (error) setError(null);
+						}}
+						className="font-mono text-sm"
+					/>
+					<p
+						id={`${baseId}-login-path-hint`}
+						className="text-[11px] leading-relaxed text-muted-foreground"
+					>
+						Leave blank for the default root (<span className="font-mono text-foreground">/</span>)
+						portal. Set a custom path like <span className="font-mono text-foreground">/fh</span>{" "}
+						only when required by your ISP firmware.
+					</p>
+					{loginPathError ? (
+						<p
+							id={`${baseId}-login-path-err`}
+							role="alert"
+							className="text-xs text-destructive-text"
+						>
+							{loginPathError}
+						</p>
+					) : null}
+				</div>
+
 				{error ? (
 					<Alert variant="destructive" className="rounded-lg">
 						<AlertCircleIcon className="size-4" aria-hidden="true" />
@@ -209,7 +273,7 @@ export function ProfileNameDialog({ target, onOpenChange, onSave }: ProfileNameD
 			>
 				{target ? (
 					<ProfileNameDialogForm
-						key={`${target.mode}-${target.id ?? target.gatewayUrl}-${target.name}`}
+						key={`${target.mode}-${target.id ?? target.gatewayUrl}-${target.name}-${target.loginPath ?? ""}`}
 						target={target}
 						onClose={() => onOpenChange(false)}
 						onSave={onSave}

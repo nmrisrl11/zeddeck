@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
 	ClockIcon,
 	LogInIcon,
@@ -31,15 +31,22 @@ export function DesktopPreferencesCard() {
 	const baseId = useId();
 	const [busyKey, setBusyKey] = useState<string | null>(null);
 	const [autostartError, setAutostartError] = useState<string | null>(null);
+	const mountedRef = useRef(true);
 
 	useEffect(() => {
+		mountedRef.current = true;
 		void useRouterStore.getState().loadAutostartEnabled();
+		return () => {
+			mountedRef.current = false;
+		};
 	}, []);
 
 	async function runToggle(key: string, fn: () => Promise<void>) {
 		setBusyKey(key);
 		await fn();
-		setBusyKey(null);
+		if (mountedRef.current) {
+			setBusyKey(null);
+		}
 	}
 
 	return (
@@ -57,7 +64,7 @@ export function DesktopPreferencesCard() {
 			</CardHeader>
 
 			<CardContent className="px-5 pb-5">
-				<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+				<div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
 					<PreferenceRow
 						icon={SunMoonIcon}
 						title="Appearance"

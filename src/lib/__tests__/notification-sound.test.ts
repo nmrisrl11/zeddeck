@@ -40,6 +40,7 @@ function installMockAudioContext(initialState: AudioContextState = "running") {
 	const oscillators: MockOscillatorNode[] = [];
 	const gains: MockGainNode[] = [];
 	const resumeSpy = vi.fn().mockResolvedValue(undefined);
+	const closeSpy = vi.fn().mockResolvedValue(undefined);
 	let currentState: AudioContextState = initialState;
 
 	class MockAudioContext {
@@ -53,6 +54,11 @@ function installMockAudioContext(initialState: AudioContextState = "running") {
 		resume = vi.fn(() => {
 			currentState = "running";
 			return resumeSpy();
+		});
+
+		close = vi.fn(() => {
+			currentState = "closed";
+			return closeSpy();
 		});
 
 		createOscillator(): MockOscillatorNode {
@@ -90,7 +96,7 @@ function installMockAudioContext(initialState: AudioContextState = "running") {
 		value: MockAudioContext,
 	});
 
-	return { oscillators, gains, resumeSpy };
+	return { oscillators, gains, resumeSpy, closeSpy };
 }
 
 beforeEach(() => {
@@ -196,5 +202,12 @@ describe("notification-sound engine", () => {
 		now += SOUND_BURST_THROTTLE_MS;
 		expect(playNotificationSound("critical")).toBe(true);
 		expect(oscillators.length).toBeGreaterThan(afterPreview);
+	});
+
+	it("closes an active AudioContext cleanly on resetNotificationAudioState", () => {
+		const { closeSpy } = installMockAudioContext("running");
+		expect(unlockNotificationAudio()).toBe(true);
+		resetNotificationAudioState();
+		expect(closeSpy).toHaveBeenCalledTimes(1);
 	});
 });

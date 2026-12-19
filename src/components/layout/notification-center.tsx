@@ -23,8 +23,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useDeviceLabels } from "@/lib/device-labels";
 import { formatLastSynced } from "@/lib/formatters";
-import type { AppNotification, NotificationType } from "@/lib/notifications";
+import {
+	resolveNotificationDescription,
+	type AppNotification,
+	type NotificationType,
+} from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 import { useRouterStore } from "@/stores/router-store";
 
@@ -47,12 +52,14 @@ const NOTIFICATION_ICONS: Readonly<Record<NotificationType, LucideIcon>> = {
 
 interface NotificationRowProps {
 	notification: AppNotification;
+	description: string;
 	nowMs: number;
 	onSelect: (notification: AppNotification) => void;
 }
 
 const NotificationRow = memo(function NotificationRow({
 	notification,
+	description,
 	nowMs,
 	onSelect,
 }: NotificationRowProps) {
@@ -105,9 +112,9 @@ const NotificationRow = memo(function NotificationRow({
 						</span>
 					</span>
 
-					{notification.description ? (
+					{description ? (
 						<span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
-							{notification.description}
+							{description}
 						</span>
 					) : null}
 
@@ -130,6 +137,7 @@ export function NotificationCenter({ open, onOpenChange }: NotificationCenterPro
 	const clearNotifications = useRouterStore((state) => state.clearNotifications);
 	const updateNotificationPrefs = useRouterStore((state) => state.updateNotificationPrefs);
 	const navigateToTarget = useRouterStore((state) => state.navigateToTarget);
+	const { labels: deviceLabels } = useDeviceLabels();
 
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	const contentRef = useRef<HTMLDivElement>(null);
@@ -323,6 +331,7 @@ export function NotificationCenter({ open, onOpenChange }: NotificationCenterPro
 								<NotificationRow
 									key={notification.id}
 									notification={notification}
+									description={resolveNotificationDescription(notification, deviceLabels)}
 									nowMs={nowMs}
 									onSelect={handleSelectNotification}
 								/>

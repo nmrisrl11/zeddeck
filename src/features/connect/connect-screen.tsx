@@ -71,6 +71,7 @@ export function ConnectScreen() {
 
 	const defaultGatewayUrl = activeProfile?.gatewayUrl ?? savedProfile?.gatewayUrl;
 	const defaultUsername = activeProfile?.username ?? savedProfile?.username;
+	const defaultLoginPath = activeProfile?.loginPath ?? savedProfile?.loginPath ?? null;
 	const savedGatewayHost = defaultGatewayUrl ? formatGatewayHost(defaultGatewayUrl) : undefined;
 
 	const datasheetSpecs: readonly DatasheetSpec[] = [
@@ -163,7 +164,7 @@ export function ConnectScreen() {
 						</div>
 
 						<div className="flex items-center justify-between gap-4 border-t border-border pt-3.5 font-mono text-xs text-muted-foreground">
-							<span className="truncate">Target · {APP_CONFIG.compatibility.defaultModel}</span>
+							<span className="truncate">Target · {APP_CONFIG.compatibility.supportedFamily}</span>
 							<span className="shrink-0">Scope · {APP_CONFIG.compatibility.networkScope}</span>
 						</div>
 					</div>
@@ -216,6 +217,7 @@ export function ConnectScreen() {
 							<ConnectForm
 								defaultGatewayUrl={defaultGatewayUrl}
 								defaultUsername={defaultUsername}
+								defaultLoginPath={defaultLoginPath}
 								hasSavedProfile={hasSavedProfiles}
 								isConnecting={isConnecting && attemptSource === "manual"}
 								disabled={isBusy}

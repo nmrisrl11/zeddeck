@@ -8,6 +8,10 @@ import {
 	Loader2Icon,
 } from "lucide-react";
 
+import {
+	isUnsupportedFeatureError,
+	UnsupportedCapabilityAlert,
+} from "@/components/unsupported-capability-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getRouterErrorGuidance } from "@/lib/formatters";
 import { getKeychainName } from "@/lib/platform";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { cn } from "@/lib/utils";
 import {
 	getAdminPasswordChecks,
@@ -57,6 +62,13 @@ const OK_CLS =
 	"flex items-center gap-2 rounded-md border border-status-online/25 bg-status-online/10 px-3 py-2 text-xs text-foreground";
 
 export function AdminPasswordCard({ hasSavedPassword }: AdminPasswordCardProps) {
+	const routerInfo = useRouterStore((state) =>
+		state.dashboard?.info
+			? state.dashboard.info
+			: state.connection.status === "connected"
+				? state.connection.info
+				: null,
+	);
 	const changeAdminPassword = useRouterStore((state) => state.changeAdminPassword);
 	const baseId = useId();
 	const [values, setValues] = useState(EMPTY);
@@ -66,8 +78,14 @@ export function AdminPasswordCard({ hasSavedPassword }: AdminPasswordCardProps) 
 	const [feedback, setFeedback] = useState<Feedback>({ kind: "idle" });
 	const [phase, setPhase] = useState<"closed" | "confirm" | "submitting">("closed");
 
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const isFeatureUnsupported = !capabilities.adminPasswordChange;
 	const keychain = getKeychainName();
-	const guidance = feedback.kind === "error" ? getRouterErrorGuidance(feedback.error) : null;
+	const isUnsupportedError = feedback.kind === "error" && isUnsupportedFeatureError(feedback.error);
+	const guidance =
+		feedback.kind === "error" && !isUnsupportedError
+			? getRouterErrorGuidance(feedback.error)
+			: null;
 	const busy = phase === "submitting";
 	const close = () => !busy && setPhase("closed");
 	const onOpen = (open: boolean) => !busy && setPhase(open ? "confirm" : "closed");
@@ -160,135 +178,148 @@ export function AdminPasswordCard({ hasSavedPassword }: AdminPasswordCardProps) 
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="flex flex-1 flex-col px-5 pb-5">
-					<form onSubmit={handleSubmit} noValidate className="flex flex-1 flex-col gap-3">
-						{FIELDS.map(([key, label, autoComplete]) => {
-							const id = `${baseId}-${key}`;
-							const errorId = `${baseId}-${key}-err`;
-							const error = fieldErrors[key];
-							const shown = visible[key];
-							const Icon = shown ? EyeOffIcon : EyeIcon;
-							const describedBy =
-								key === "next"
-									? error
-										? `${baseId}-p ${errorId}`
-										: `${baseId}-p`
-									: error
-										? errorId
-										: undefined;
+					{isFeatureUnsupported ? (
+						<UnsupportedCapabilityAlert
+							feature="Admin Password Change"
+							adapterLabel={capabilities.adapterLabel}
+						/>
+					) : (
+						<form onSubmit={handleSubmit} noValidate className="flex flex-1 flex-col gap-3">
+							{FIELDS.map(([key, label, autoComplete]) => {
+								const id = `${baseId}-${key}`;
+								const errorId = `${baseId}-${key}-err`;
+								const error = fieldErrors[key];
+								const shown = visible[key];
+								const Icon = shown ? EyeOffIcon : EyeIcon;
+								const describedBy =
+									key === "next"
+										? error
+											? `${baseId}-p ${errorId}`
+											: `${baseId}-p`
+										: error
+											? errorId
+											: undefined;
 
-							return (
-								<div key={key} className="space-y-1.5">
-									<div className="flex items-center justify-between gap-2">
-										<Label htmlFor={id} className="text-xs font-medium text-foreground">
-											{label}
-										</Label>
-										{key === "next" ? (
-											<span
-												title={`${values.next.length} of ${MAX_ADMIN_PASSWORD_LENGTH} characters`}
-												className={cn(
-													"shrink-0 font-mono text-[11px] tabular-nums",
-													error ? "text-destructive-text" : "text-muted-foreground",
-												)}
+								return (
+									<div key={key} className="space-y-1.5">
+										<div className="flex items-center justify-between gap-2">
+											<Label htmlFor={id} className="text-xs font-medium text-foreground">
+												{label}
+											</Label>
+											{key === "next" ? (
+												<span
+													title={`${values.next.length} of ${MAX_ADMIN_PASSWORD_LENGTH} characters`}
+													className={cn(
+														"shrink-0 font-mono text-[11px] tabular-nums",
+														error ? "text-destructive-text" : "text-muted-foreground",
+													)}
+												>
+													{values.next.length} / {MAX_ADMIN_PASSWORD_LENGTH}
+												</span>
+											) : null}
+										</div>
+										<div className="relative">
+											<Input
+												id={id}
+												type={shown ? "text" : "password"}
+												value={values[key]}
+												maxLength={MAX_ADMIN_PASSWORD_LENGTH}
+												disabled={busy}
+												autoComplete={autoComplete}
+												aria-required="true"
+												aria-describedby={describedBy}
+												aria-invalid={error !== null}
+												onBlur={() => setTouched((prev) => ({ ...prev, [key]: true }))}
+												onChange={(e) => {
+													const nextValue = e.target.value.slice(0, MAX_ADMIN_PASSWORD_LENGTH);
+													setValues((p) => ({ ...p, [key]: nextValue }));
+													if (feedback.kind !== "idle") setFeedback({ kind: "idle" });
+												}}
+												className="pr-9 font-mono text-sm"
+											/>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-xs"
+												disabled={busy}
+												aria-label={`${shown ? "Hide" : "Show"} ${label.toLowerCase()}`}
+												aria-pressed={shown}
+												onClick={() => setVisible((p) => ({ ...p, [key]: !p[key] }))}
+												className={EYE_CLS}
 											>
-												{values.next.length} / {MAX_ADMIN_PASSWORD_LENGTH}
-											</span>
+												<Icon className="size-3.5" aria-hidden="true" />
+											</Button>
+										</div>
+										{error ? (
+											<p id={errorId} role="alert" className="text-xs text-destructive-text">
+												{error}
+											</p>
 										) : null}
 									</div>
-									<div className="relative">
-										<Input
-											id={id}
-											type={shown ? "text" : "password"}
-											value={values[key]}
-											maxLength={MAX_ADMIN_PASSWORD_LENGTH}
-											disabled={busy}
-											autoComplete={autoComplete}
-											aria-required="true"
-											aria-describedby={describedBy}
-											aria-invalid={error !== null}
-											onBlur={() => setTouched((prev) => ({ ...prev, [key]: true }))}
-											onChange={(e) => {
-												const nextValue = e.target.value.slice(0, MAX_ADMIN_PASSWORD_LENGTH);
-												setValues((p) => ({ ...p, [key]: nextValue }));
-												if (feedback.kind !== "idle") setFeedback({ kind: "idle" });
-											}}
-											className="pr-9 font-mono text-sm"
-										/>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-xs"
-											disabled={busy}
-											aria-label={`${shown ? "Hide" : "Show"} ${label.toLowerCase()}`}
-											aria-pressed={shown}
-											onClick={() => setVisible((p) => ({ ...p, [key]: !p[key] }))}
-											className={EYE_CLS}
-										>
-											<Icon className="size-3.5" aria-hidden="true" />
-										</Button>
-									</div>
-									{error ? (
-										<p id={errorId} role="alert" className="text-xs text-destructive-text">
-											{error}
-										</p>
-									) : null}
-								</div>
-							);
-						})}
+								);
+							})}
 
-						{values.next.length > 0 ? (
-							<ul
-								id={`${baseId}-p`}
-								aria-label="Password requirements"
-								className="flex flex-wrap gap-x-3 gap-y-1 text-xs"
-							>
-								{requirementItems.map((item) => (
-									<li
-										key={item.label}
-										className={cn(
-											"flex items-center gap-1",
-											item.invalid
-												? "text-destructive-text"
-												: item.met
-													? "text-foreground"
-													: "text-muted-foreground",
-										)}
-									>
-										<CheckIcon
+							{values.next.length > 0 ? (
+								<ul
+									id={`${baseId}-p`}
+									aria-label="Password requirements"
+									className="flex flex-wrap gap-x-3 gap-y-1 text-xs"
+								>
+									{requirementItems.map((item) => (
+										<li
+											key={item.label}
 											className={cn(
-												"size-3 shrink-0",
-												item.met ? "text-status-online" : "opacity-35",
+												"flex items-center gap-1",
+												item.invalid
+													? "text-destructive-text"
+													: item.met
+														? "text-foreground"
+														: "text-muted-foreground",
 											)}
-											aria-hidden="true"
-										/>
-										<span>{item.label}</span>
-									</li>
-								))}
-							</ul>
-						) : (
-							<p id={`${baseId}-p`} className="text-xs leading-relaxed text-muted-foreground">
-								8–63 printable ASCII chars; at least 15 chars or 3 of uppercase, lowercase, digits,
-								and symbols.
-							</p>
-						)}
+										>
+											<CheckIcon
+												className={cn(
+													"size-3 shrink-0",
+													item.met ? "text-status-online" : "opacity-35",
+												)}
+												aria-hidden="true"
+											/>
+											<span>{item.label}</span>
+										</li>
+									))}
+								</ul>
+							) : (
+								<p id={`${baseId}-p`} className="text-xs leading-relaxed text-muted-foreground">
+									8–63 printable ASCII chars; at least 15 chars or 3 of uppercase, lowercase,
+									digits, and symbols.
+								</p>
+							)}
 
-						{guidance ? (
-							<Alert variant="destructive" className="rounded-lg">
-								<AlertCircleIcon className="size-4" aria-hidden="true" />
-								<AlertTitle>{guidance.title}</AlertTitle>
-								<AlertDescription>{guidance.description}</AlertDescription>
-							</Alert>
-						) : null}
-						{feedback.kind === "success" ? (
-							<div role="status" aria-live="polite" className={OK_CLS}>
-								<CheckIcon className="size-3.5 shrink-0 text-status-online" aria-hidden="true" />
-								<span>{successText}</span>
-							</div>
-						) : null}
-						<Button type="submit" size="sm" disabled={!ready || busy} className="mt-auto w-fit">
-							<KeyRoundIcon className="size-3.5" aria-hidden="true" />
-							Update Admin Password
-						</Button>
-					</form>
+							{isUnsupportedError && feedback.kind === "error" ? (
+								<UnsupportedCapabilityAlert
+									feature="Admin Password Change"
+									adapterLabel={capabilities.adapterLabel}
+									description={feedback.error.message}
+								/>
+							) : guidance ? (
+								<Alert variant="destructive" className="rounded-lg">
+									<AlertCircleIcon className="size-4" aria-hidden="true" />
+									<AlertTitle>{guidance.title}</AlertTitle>
+									<AlertDescription>{guidance.description}</AlertDescription>
+								</Alert>
+							) : null}
+							{feedback.kind === "success" ? (
+								<div role="status" aria-live="polite" className={OK_CLS}>
+									<CheckIcon className="size-3.5 shrink-0 text-status-online" aria-hidden="true" />
+									<span>{successText}</span>
+								</div>
+							) : null}
+							<Button type="submit" size="sm" disabled={!ready || busy} className="mt-auto w-fit">
+								<KeyRoundIcon className="size-3.5" aria-hidden="true" />
+								Update Admin Password
+							</Button>
+						</form>
+					)}
 				</CardContent>
 			</Card>
 			<Dialog open={phase !== "closed"} onOpenChange={onOpen}>

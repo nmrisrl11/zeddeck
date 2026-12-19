@@ -5,12 +5,39 @@
  * camelCase JSON serialization across the Tauri v2 IPC boundary.
  */
 
+/**
+ * Capability flags reported by the active router adapter/firmware.
+ *
+ * Mirrors `src-tauri/src/models.rs::RouterCapabilities`.
+ */
+export interface RouterCapabilities {
+	adapterId: string;
+	adapterLabel: string;
+	ponOptical: boolean;
+	dhcpStaticLeases: boolean;
+	wifiNetworks: boolean;
+	wifiRadioAdvanced: boolean;
+	wifiManualRf: boolean;
+	wifiNearbyScan: boolean;
+	wlanMacFilter: boolean;
+	scheduledBlocking: boolean;
+	portForwarding: boolean;
+	urlFilter: boolean;
+	routerSecurity: boolean;
+	ddns: boolean;
+	routerDiagnostics: boolean;
+	routerLogs: boolean;
+	adminPasswordChange: boolean;
+	reboot: boolean;
+}
+
 export interface RouterInfo {
 	model: string;
 	gatewayUrl: string;
 	firmwareVersion: string | null;
 	hardwareVersion: string | null;
 	serialNumber: string | null;
+	capabilities?: RouterCapabilities;
 }
 
 export interface RouterStatus {
@@ -562,6 +589,8 @@ export interface SavedProfile {
 	gatewayUrl: string;
 	username: string;
 	hasSavedPassword: boolean;
+	loginPath?: string | null;
+	adapterId?: string | null;
 }
 
 export interface SavedRouterProfile {
@@ -571,6 +600,8 @@ export interface SavedRouterProfile {
 	username: string;
 	hasSavedPassword: boolean;
 	lastConnectedAt: number | null;
+	loginPath?: string | null;
+	adapterId?: string | null;
 }
 
 export interface SavedProfilesStore {
@@ -585,6 +616,8 @@ export interface SaveRouterProfilePayload {
 	username: string;
 	password?: string;
 	savePassword?: boolean;
+	loginPath?: string | null;
+	adapterId?: string | null;
 }
 
 export type ProjectLinkTarget = "github" | "support";
@@ -596,6 +629,8 @@ export interface ConnectRouterPayload {
 	save: boolean;
 	profileId?: string;
 	profileName?: string;
+	loginPath?: string | null;
+	adapterId?: string | null;
 }
 
 export interface NotificationStatus {
@@ -644,6 +679,8 @@ export const ROUTER_ERROR_CODES = [
 	"sessionLocked",
 	"sessionExpired",
 	"unsupportedPrivilege",
+	"unsupportedRouter",
+	"unsupportedFeature",
 	"validationError",
 	"parseError",
 	"keychainError",

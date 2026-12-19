@@ -24,11 +24,12 @@ export const APP_CONFIG = {
 		"Inspect connected devices, configure Wi-Fi networks, and manage access rules directly over your local network.",
 	compatibility: {
 		defaultModel: "ZTE F670L",
+		supportedFamily: "ZTE F670L & V9+",
 		networkScope: "RFC1918 LAN",
 		localOnlyLabel: "100% Local",
-		localLanSummary: "100% Local LAN · Direct HTTPS to gateway",
+		localLanSummary: "100% Local LAN · Direct HTTP/HTTPS to gateway",
 		disclaimer:
-			"Open-source local tool for ZTE F670L routers. Not affiliated with ZTE Corporation or PLDT.",
+			"Open-source local tool for ZTE F670L & V9+ ISP routers. Not affiliated with ZTE Corporation or PLDT.",
 	},
 	defaults: {
 		gatewayUrl: "https://192.168.1.1",

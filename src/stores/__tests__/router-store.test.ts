@@ -92,6 +92,7 @@ import { readKnownMacs, writeKnownMacs } from "@/hooks/use-unknown-device-alerts
 import { writeDeviceEvents } from "@/lib/device-events";
 import { setDeviceLabel } from "@/lib/device-labels";
 import { DEFAULT_NOTIFICATION_PREFS, NOTIFICATIONS_STORAGE_KEY } from "@/lib/notifications";
+import { DEFAULT_ZTE_LUA_CAPABILITIES } from "@/lib/router-capabilities";
 import { clearDemoStorage, setStorageScope } from "@/lib/storage-scope";
 import { RouterApiError } from "@/lib/tauri-api";
 import {
@@ -1527,5 +1528,369 @@ describe("useRouterStore", () => {
 		}
 		useRouterStore.getState().markAllNotificationsRead();
 		expect(useRouterStore.getState().notifications.every((n) => n.read)).toBe(true);
+	});
+
+	it("forwards loginPath & adapterId cleanly on connect/saveRouterProfile and preserves them in savedProfile", async () => {
+		setupHealthyConnectMocks();
+		mockApi.getSavedProfiles.mockResolvedValue({
+			activeProfileId: "profile-pldt",
+			profiles: [
+				{
+					id: "profile-pldt",
+					name: "Fiber ONT",
+					gatewayUrl: "https://192.168.1.1",
+					username: "adminpldt",
+					hasSavedPassword: true,
+					lastConnectedAt: 1_700_000_000,
+					loginPath: "/PLDTadminLogin",
+					adapterId: "zte_lua_v9",
+				},
+			],
+		});
+
+		await useRouterStore.getState().connect({
+			gateway: "https://192.168.1.1",
+			username: "adminpldt",
+			password: "SecretPassword123!",
+			save: true,
+			loginPath: "/PLDTadminLogin",
+			adapterId: "zte_lua_v9",
+		});
+
+		expect(mockApi.connectRouter).toHaveBeenCalledWith({
+			gateway: "https://192.168.1.1",
+			username: "adminpldt",
+			password: "SecretPassword123!",
+			save: true,
+			loginPath: "/PLDTadminLogin",
+			adapterId: "zte_lua_v9",
+		});
+		expect(useRouterStore.getState().savedProfile).toEqual({
+			gatewayUrl: "https://192.168.1.1",
+			username: "adminpldt",
+			hasSavedPassword: true,
+			loginPath: "/PLDTadminLogin",
+			adapterId: "zte_lua_v9",
+		});
+
+		mockApi.saveRouterProfile.mockResolvedValueOnce({
+			id: "profile-fh",
+			name: "Backup ONT",
+			gatewayUrl: "http://192.168.1.1",
+			username: "admin",
+			hasSavedPassword: true,
+			lastConnectedAt: null,
+			loginPath: "/fh",
+			adapterId: "zte_lua_v9",
+		});
+		expect(
+			await useRouterStore.getState().saveRouterProfile({
+				name: "Backup ONT",
+				gatewayUrl: "http://192.168.1.1",
+				username: "admin",
+				password: "SecretPassword123!",
+				savePassword: true,
+				loginPath: "/fh",
+				adapterId: "zte_lua_v9",
+			}),
+		).toBeNull();
+		expect(mockApi.saveRouterProfile).toHaveBeenCalledWith(
+			expect.objectContaining({
+				loginPath: "/fh",
+				adapterId: "zte_lua_v9",
+			}),
+		);
+	});
+
+	it("skips IPC when RouterCapabilities flags are false and handles runtime unsupportedFeature calmly", async () => {
+		const restrictedCaps = {
+			...DEFAULT_ZTE_LUA_CAPABILITIES,
+			ponOptical: false,
+			dhcpStaticLeases: false,
+			wifiRadioAdvanced: false,
+			wifiManualRf: false,
+			wifiNearbyScan: false,
+			wlanMacFilter: false,
+			portForwarding: false,
+			urlFilter: false,
+			routerSecurity: false,
+			ddns: false,
+			routerDiagnostics: false,
+			routerLogs: false,
+		};
+		const restrictedInfo: RouterInfo = {
+			...sampleInfo,
+			model: "F670L (ISP-Locked)",
+			capabilities: restrictedCaps,
+		};
+		const restrictedDashboard: DashboardState = {
+			...sampleDashboard,
+			info: restrictedInfo,
+		};
+
+		setupHealthyConnectMocks();
+		mockApi.connectRouter.mockResolvedValueOnce(restrictedInfo);
+		mockApi.fetchDashboardState.mockResolvedValueOnce(restrictedDashboard);
+
+		await useRouterStore.getState().connect({
+			gateway: "https://192.168.1.1",
+			username: "admin",
+			password: "SecretPassword123!",
+			save: false,
+		});
+
+		// Auxiliary sync skipped wlanMacFilter & wifiRadioAdvanced IPC cleanly
+		expect(mockApi.getWlanMacFilterState).not.toHaveBeenCalled();
+		expect(mockApi.getWifiAdvancedSettings).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().wlanMacFilter).toEqual({ policies: [], rules: [] });
+
+		// All capability-disabled lazy loaders skip IPC and transition cleanly to unsupported
+		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+		expect(mockApi.getPonOpticalInfo).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("unsupported");
+
+		expect(await useRouterStore.getState().refreshDhcpState({ force: true })).toBeNull();
+		expect(mockApi.getDhcpState).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().dhcpStatus).toBe("unsupported");
+
+		expect(await useRouterStore.getState().refreshPortForwardingRules({ force: true })).toBeNull();
+		expect(mockApi.getPortForwardingRules).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().portForwardingStatus).toBe("unsupported");
+
+		expect(await useRouterStore.getState().refreshSecurityState({ force: true })).toBeNull();
+		expect(mockApi.getRouterSecurityState).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().securityStatus).toBe("unsupported");
+
+		expect(await useRouterStore.getState().refreshUrlFilterState({ force: true })).toBeNull();
+		expect(mockApi.getUrlFilterState).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().urlFilterStatus).toBe("unsupported");
+
+		expect(await useRouterStore.getState().refreshDdnsConfig({ force: true })).toBeNull();
+		expect(mockApi.getDdnsConfig).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().ddnsStatus).toBe("unsupported");
+
+		expect(await useRouterStore.getState().refreshRouterLogs({ force: true })).toBeNull();
+		expect(mockApi.getRouterLogs).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().routerLogsStatus).toBe("unsupported");
+
+		expect(await useRouterStore.getState().refreshWifiRfConfigs({ force: true })).toBeNull();
+		expect(mockApi.getWifiRfConfigs).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().wifiRfStatus).toBe("unsupported");
+
+		expect(
+			await useRouterStore.getState().runRouterDiagnostic({ kind: "ping", target: "1.1.1.1" }),
+		).toBeNull();
+		expect(mockApi.runRouterDiagnostic).not.toHaveBeenCalled();
+		expect(useRouterStore.getState().routerDiagnosticUnsupported).toBe(true);
+
+		expect(await useRouterStore.getState().scanSurroundingWifi("5G")).toBeNull();
+		expect(mockApi.scanSurroundingWifi).not.toHaveBeenCalled();
+
+		// Runtime unsupportedFeature flips capabilities[key] to false on both dashboard.info & connection.info
+		// and survives subsequent refreshDashboard polls, while unsupportedPrivilege keeps capabilities[key] true.
+		vi.clearAllMocks();
+		setupHealthyConnectMocks();
+		await useRouterStore.getState().connectSaved();
+		useRouterStore.getState().clearNotifications();
+
+		mockApi.getPonOpticalInfo.mockRejectedValueOnce(
+			new RouterApiError("unsupportedFeature", "PON optical endpoint omitted by ISP firmware."),
+		);
+		await useRouterStore.getState().refreshPonOpticalInfo({ force: true });
+		expect(useRouterStore.getState().ponOpticalStatus).toBe("unsupported");
+		expect(useRouterStore.getState().ponOpticalError).toBeNull();
+		expect(useRouterStore.getState().dashboard?.info.capabilities?.ponOptical).toBe(false);
+		const connAfterPon = useRouterStore.getState().connection;
+		expect(connAfterPon.status).toBe("connected");
+		if (connAfterPon.status === "connected") {
+			expect(connAfterPon.info.capabilities?.ponOptical).toBe(false);
+		}
+
+		// Account-role unsupportedPrivilege keeps capability true so views render the superadmin prompt
+		mockApi.getDhcpState.mockRejectedValueOnce(
+			new RouterApiError("unsupportedPrivilege", "Requires superadmin router account."),
+		);
+		expect(await useRouterStore.getState().refreshDhcpState({ force: true })).toBeNull();
+		expect(useRouterStore.getState().dhcpStatus).toBe("unsupported");
+		expect(useRouterStore.getState().dashboard?.info.capabilities?.dhcpStaticLeases).toBe(true);
+
+		mockApi.getDdnsConfig.mockRejectedValueOnce(
+			new RouterApiError("unsupportedFeature", "DDNS omitted by ISP firmware."),
+		);
+		expect(await useRouterStore.getState().refreshDdnsConfig({ force: true })).toBeNull();
+		expect(useRouterStore.getState().ddnsStatus).toBe("unsupported");
+		expect(useRouterStore.getState().ddnsError).toBeNull();
+		expect(useRouterStore.getState().dashboard?.info.capabilities?.ddns).toBe(false);
+
+		// Subsequent dashboard refresh preserves runtime-discovered unsupported capabilities for the session
+		mockApi.fetchDashboardState.mockResolvedValueOnce(sampleDashboard);
+		mockApi.getNetworkTelemetry.mockResolvedValueOnce(sampleTelemetry);
+		await useRouterStore.getState().refreshDashboard({ force: true });
+		expect(useRouterStore.getState().dashboard?.info.capabilities?.ponOptical).toBe(false);
+		expect(useRouterStore.getState().dashboard?.info.capabilities?.ddns).toBe(false);
+		expect(useRouterStore.getState().dashboard?.info.capabilities?.dhcpStaticLeases).toBe(true);
+
+		mockApi.fetchDashboardState.mockRejectedValueOnce(
+			new RouterApiError("unsupportedFeature", "Optional dashboard tag unsupported."),
+		);
+		await useRouterStore.getState().refreshDashboard({ force: true });
+		expect(useRouterStore.getState().connection.status).toBe("connected");
+		expect(
+			useRouterStore.getState().notifications.filter((n) => n.type === "sync_error"),
+		).toHaveLength(0);
+	});
+
+	it("resolves saved nicknames over router hostnames and falls back to Unknown Device for live join/leave/ip_changed/unknown_device notifications", async () => {
+		setupHealthyConnectMocks();
+		useRouterStore.getState().updateNotificationPrefs({
+			notifyDeviceActivity: true,
+			notifyUnknownDevice: true,
+		});
+
+		// Saved nicknames for MACs whose router hostnames are raw or blank/"Unknown Device"
+		setDeviceLabel("AA:BB:CC:DD:EE:01", "Ate Len");
+		setDeviceLabel("AA:BB:CC:DD:EE:10", "TV");
+		setDeviceLabel("AA:BB:CC:DD:EE:11", "Kesh");
+
+		await useRouterStore.getState().connectSaved();
+		useRouterStore.getState().clearNotifications();
+
+		// 1. Poll 2:
+		// - AA:BB:CC:DD:EE:01 (Ate Len) changes IP
+		// - AA:BB:CC:DD:EE:10 (TV, router hostname "Unknown Device") joins on 2.4 GHz
+		// - AA:BB:CC:DD:EE:12 (no nickname, hostname "Xiaomi-12-Pro") joins on 5 GHz
+		// - AA:BB:CC:DD:EE:13 (no nickname, empty hostname) joins on LAN
+		mockApi.fetchDashboardState.mockResolvedValueOnce({
+			...sampleDashboard,
+			devices: [
+				{
+					...sampleDashboard.devices[0],
+					hostname: "Xiaomi-12-Pro",
+					ipAddress: "192.168.1.99",
+					macAddress: "AA:BB:CC:DD:EE:01",
+				},
+				{
+					...sampleDashboard.devices[0],
+					id: "dev-tv",
+					hostname: "Unknown Device",
+					ipAddress: "192.168.1.20",
+					macAddress: "AA:BB:CC:DD:EE:10",
+					interface: "wifi_24g",
+				},
+				{
+					...sampleDashboard.devices[0],
+					id: "dev-raw",
+					hostname: "Xiaomi-12-Pro",
+					ipAddress: "192.168.1.21",
+					macAddress: "AA:BB:CC:DD:EE:12",
+					interface: "wifi_5g",
+				},
+				{
+					...sampleDashboard.devices[0],
+					id: "dev-anon",
+					hostname: "   ",
+					ipAddress: "192.168.1.22",
+					macAddress: "AA:BB:CC:DD:EE:13",
+					interface: "lan",
+				},
+			],
+		});
+		mockApi.getNetworkTelemetry.mockResolvedValueOnce(sampleTelemetry);
+		await useRouterStore.getState().refreshDashboard({ force: true });
+
+		const notifsAfterPoll2 = useRouterStore.getState().notifications;
+		const ipNotif = notifsAfterPoll2.find((n) => n.type === "device_ip_changed");
+		expect(ipNotif?.description).toBe("Ate Len moved from 192.168.1.10 to 192.168.1.99.");
+		expect(ipNotif?.device?.macAddress).toBe("AA:BB:CC:DD:EE:01");
+
+		const joinedNotifs = notifsAfterPoll2.filter((n) => n.type === "device_joined");
+		expect(joinedNotifs.map((n) => n.description)).toEqual(
+			expect.arrayContaining([
+				"TV joined on 2.4 GHz Wi-Fi.",
+				"Xiaomi-12-Pro joined on 5 GHz Wi-Fi.",
+				"Unknown Device joined on LAN.",
+			]),
+		);
+
+		// 2. Poll 3: TV (nicknamed) and anonymous device (blank hostname) leave the network
+		mockApi.fetchDashboardState.mockResolvedValueOnce({
+			...sampleDashboard,
+			devices: [
+				{
+					...sampleDashboard.devices[0],
+					hostname: "Xiaomi-12-Pro",
+					ipAddress: "192.168.1.99",
+					macAddress: "AA:BB:CC:DD:EE:01",
+				},
+				{
+					...sampleDashboard.devices[0],
+					id: "dev-raw",
+					hostname: "Xiaomi-12-Pro",
+					ipAddress: "192.168.1.21",
+					macAddress: "AA:BB:CC:DD:EE:12",
+					interface: "wifi_5g",
+				},
+			],
+		});
+		mockApi.getNetworkTelemetry.mockResolvedValueOnce(sampleTelemetry);
+		await useRouterStore.getState().refreshDashboard({ force: true });
+
+		const leftNotifs = useRouterStore
+			.getState()
+			.notifications.filter((n) => n.type === "device_left");
+		expect(leftNotifs.map((n) => n.description)).toEqual(
+			expect.arrayContaining(["TV left the network.", "Unknown Device left the network."]),
+		);
+
+		// 3. Unknown device alerts: nickname -> hostname -> "Unknown Device" (single & batch)
+		useRouterStore.getState().recordUnknownDevices([
+			{
+				...sampleDashboard.devices[0],
+				id: "unk-kesh",
+				hostname: "Unknown Device",
+				macAddress: "aa:bb:cc:dd:ee:11",
+			},
+		]);
+		expect(useRouterStore.getState().notifications[0]?.description).toBe(
+			"Kesh (AA:BB:CC:DD:EE:11)",
+		);
+
+		useRouterStore.getState().recordUnknownDevices([
+			{
+				...sampleDashboard.devices[0],
+				id: "unk-blank",
+				hostname: "  ",
+				macAddress: "aa:bb:cc:dd:ee:14",
+			},
+		]);
+		expect(useRouterStore.getState().notifications[0]?.description).toBe(
+			"Unknown Device (AA:BB:CC:DD:EE:14)",
+		);
+
+		useRouterStore.getState().recordUnknownDevices([
+			{
+				...sampleDashboard.devices[0],
+				id: "unk-batch-1",
+				hostname: "",
+				macAddress: "AA:BB:CC:DD:EE:15",
+			},
+			{
+				...sampleDashboard.devices[0],
+				id: "unk-batch-2",
+				hostname: "GuestPhone",
+				macAddress: "AA:BB:CC:DD:EE:16",
+			},
+		]);
+		expect(useRouterStore.getState().notifications[0]?.description).toBe(
+			"Unknown Device and 1 more",
+		);
+
+		// No-op read/clear guards skip redundant writes when state is already read/empty
+		useRouterStore.getState().markAllNotificationsRead();
+		const snapshotAfterReadAll = useRouterStore.getState().notifications;
+		useRouterStore.getState().markAllNotificationsRead();
+		expect(useRouterStore.getState().notifications).toBe(snapshotAfterReadAll);
+		useRouterStore.getState().markNotificationRead(snapshotAfterReadAll[0].id);
+		expect(useRouterStore.getState().notifications).toBe(snapshotAfterReadAll);
 	});
 });

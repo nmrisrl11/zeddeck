@@ -7,10 +7,6 @@ import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DeviceActivityPanel } from "@/features/devices/activity/device-activity-panel";
 import { DeviceDetailsDialog } from "@/features/devices/details/device-details-dialog";
-import {
-	downloadLocalTextFile,
-	formatLocalDateStamp,
-} from "@/features/devices/details/device-metrics";
 import { useQuickWakeOnLan } from "@/features/devices/details/use-quick-wake-on-lan";
 import { DeviceRow } from "@/features/devices/device-row";
 import { DevicesEmptyState } from "@/features/devices/devices-empty-state";
@@ -31,9 +27,12 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { exportDevicesToCsv, exportDevicesToJson } from "@/lib/device-events";
 import { getDeviceLabel, normalizeMac, useDeviceLabels } from "@/lib/device-labels";
 import { formatCount, getRouterErrorGuidance } from "@/lib/formatters";
+import { downloadLocalTextFile, formatLocalDateStamp } from "@/lib/local-download";
+import { resolveRouterCapabilities } from "@/lib/router-capabilities";
 import { type DevicesSubTab, useRouterStore } from "@/stores/router-store";
 import type {
 	ConnectedDevice,
+	DhcpStaticLease,
 	ParentalControlRule,
 	WifiNetwork,
 	WlanMacFilterPolicy,
@@ -41,6 +40,7 @@ import type {
 } from "@/types/router";
 
 const EMPTY_DEVICES: readonly ConnectedDevice[] = [];
+const EMPTY_LEASES: readonly DhcpStaticLease[] = [];
 const EMPTY_RULES: readonly ParentalControlRule[] = [];
 const EMPTY_WIFI: readonly WifiNetwork[] = [];
 const EMPTY_POLICIES: readonly WlanMacFilterPolicy[] = [];
@@ -51,6 +51,14 @@ const formatDeviceCount = (count: number) =>
 	count === 1 ? "1 device" : `${formatCount(count)} devices`;
 
 export function DevicesView() {
+	const connection = useRouterStore((s) => s.connection);
+	const routerInfo = useRouterStore((s) =>
+		s.dashboard?.info
+			? s.dashboard.info
+			: s.connection.status === "connected"
+				? s.connection.info
+				: null,
+	);
 	const devices = useRouterStore((s) => s.dashboard?.devices ?? EMPTY_DEVICES);
 	const wifiNetworks = useRouterStore((s) => s.dashboard?.wifi ?? EMPTY_WIFI);
 	const parentalControls = useRouterStore((s) => s.dashboard?.parentalControls ?? EMPTY_RULES);
@@ -82,12 +90,18 @@ export function DevicesView() {
 	const [reserveSession, setReserveSession] = useState(0);
 	const [statusAnnouncement, setStatusAnnouncement] = useState("");
 	const deferredQuery = useDeferredValue(useDebouncedValue(searchQuery, 180));
+	const capabilities = resolveRouterCapabilities(routerInfo);
+	const canUseDhcp = capabilities.dhcpStaticLeases;
+	const canQuickBlock = capabilities.wlanMacFilter || capabilities.scheduledBlocking;
 
 	useEffect(() => {
+		if (connection.status !== "connected" || !canUseDhcp) {
+			return;
+		}
 		if (dhcpStatus === "idle") {
 			void refreshDhcpState();
 		}
-	}, [dhcpStatus, refreshDhcpState]);
+	}, [connection.status, canUseDhcp, dhcpStatus, refreshDhcpState]);
 
 	const { wolPendingId, wolSentId, wolError, triggerQuickWol } = useQuickWakeOnLan({
 		sendWakeOnLan,
@@ -216,7 +230,7 @@ export function DevicesView() {
 					<TabsTrigger value="dhcp" className="rounded-lg px-3 py-1.5 text-xs">
 						<NetworkIcon className="size-3.5 shrink-0" aria-hidden="true" />
 						<span>DHCP &amp; Static Leases</span>
-						{dhcpStatus === "ready" ? (
+						{canUseDhcp && dhcpStatus === "ready" ? (
 							<span className="ml-0.5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
 								{formatCount(dhcpLeaseCount)}
 							</span>
@@ -289,7 +303,7 @@ export function DevicesView() {
 												onCopy={copy}
 												onInspect={handleInspectDevice}
 												onWakeOnLan={triggerQuickWol}
-												onToggleBlock={handleToggleBlock}
+												onToggleBlock={canQuickBlock ? handleToggleBlock : undefined}
 											/>
 										);
 									})}
@@ -343,18 +357,18 @@ export function DevicesView() {
 						}
 					}
 				}}
-				onToggleBlock={handleToggleBlock}
+				onToggleBlock={canQuickBlock ? handleToggleBlock : undefined}
 				onSendWakeOnLan={sendWakeOnLan}
-				onReserveIp={dhcpStatus !== "unsupported" ? handleReserveDeviceIp : undefined}
+				onReserveIp={canUseDhcp && dhcpStatus !== "unsupported" ? handleReserveDeviceIp : undefined}
 			/>
 
 			<DhcpLeaseDialog
 				key={`reserve-${reserveSession}`}
-				open={reservePrefill !== null}
+				open={canUseDhcp && reservePrefill !== null}
 				onOpenChange={(nextOpen) => !nextOpen && setReservePrefill(null)}
 				lease={null}
 				prefill={reservePrefill}
-				existingLeases={dhcpState?.staticLeases ?? []}
+				existingLeases={dhcpState?.staticLeases ?? EMPTY_LEASES}
 				devices={devices}
 				deviceLabels={labels}
 				onSave={saveDhcpStaticLease}
@@ -364,6 +378,9 @@ export function DevicesView() {
 				target={blockTarget}
 				wlanPolicies={wlanMacFilter?.policies ?? EMPTY_POLICIES}
 				wifiNetworks={wifiNetworks}
+				canUseWlanMacFilter={capabilities.wlanMacFilter}
+				canUseScheduledBlocking={capabilities.scheduledBlocking}
+				adapterLabel={capabilities.adapterLabel}
 				onOpenChange={(nextOpen) => !nextOpen && setBlockTarget(null)}
 				onSaveParentalRule={saveParentalControl}
 				onSaveWlanRule={saveWlanMacFilterRule}
