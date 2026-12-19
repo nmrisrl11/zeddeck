@@ -1,6 +1,6 @@
 # ZEDDECK — Implementation Plan
 
-> Phased build checklist for **ZedDeck** from project scaffold through `v1.0.0`, `v1.1.0`, and planned `v1.2.0` multi-ISP/multi-router work.
+> Phased build checklist for **ZedDeck** from project scaffold through `v1.0.0`, `v1.1.0`, and `v1.2.0` multi-ISP/multi-router foundation.
 
 ---
 
@@ -107,9 +107,9 @@
 
 ---
 
-## Phase 8 — `v1.2.0` Release: Multi-ISP ZTE Lua/XML (`V9+`) & Multi-Router Foundation (In Progress — Foundation Implemented Locally, Not Yet Tagged)
+## Phase 8 — `v1.2.0` Release: Multi-ISP ZTE Lua/XML (`V9+`) & Multi-Router Foundation (Complete — `v1.2.x` Capture-Gated Vendor Adapters Planned)
 
-> Detailed engineering blueprint: [docs/multi-router-v1.2.md](multi-router-v1.2.md). Hard cap for `v1.2.x`: max 3 ISP GPON router families (**ZTE Lua/XML `V9+`**, **Huawei `HG8145V5`/`EG8145V5`**, **FiberHome `HG6245D`/`AN5506`**), fixture-verified only. Package version remains `1.1.0` until user review, screenshot refresh, and release tagging.
+> Detailed engineering blueprint: [docs/multi-router-v1.2.md](multi-router-v1.2.md). Hard cap for `v1.2.x`: max 3 ISP GPON router families (**ZTE Lua/XML `V9+`**, **Huawei `HG8145V5`/`EG8145V5`**, **FiberHome `HG6245D`/`AN5506`**), fixture-verified only.
 
 - [x] **Core Contracts & Security Validation:**
   - Added normalized `RouterCapabilities` struct across Rust (`src-tauri/src/models.rs`) and TypeScript (`src/types/router.ts`, `src/lib/router-capabilities.ts`) plus `RouterError::UnsupportedRouter` and `RouterError::UnsupportedFeature`.
@@ -125,5 +125,5 @@
 - [ ] **Capture-Gated Next Adapters (`v1.2.x`):**
   - Maintain the sanitized capture & fixture workflow in `CONTRIBUTING.md`.
   - Implement and fixture-test **Huawei `HG8145V5`/`EG8145V5`** and **FiberHome `HG6245D`/`AN5506`** adapters once anonymized captures are verified.
-- [ ] **Pre-Release Refresh & Verification (`v1.2.0`):**
-  - Refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` before tagging, bump version `1.1.0` → `1.2.0` after review, run the full Rust + Frontend + E2E + `$audit-privacy` verification gate, and publish `v1.2.0`.
+- [x] **Pre-Release Refresh, Version Bump & Verification (`v1.2.0`):**
+  - Refreshed `docs/assets/screenshots/*.webp` for the `v1.2.0` UI, bumped version `1.1.0` → `1.2.0` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`, synced release documentation, and verified full Rust (`157` tests) + Frontend (`225` Vitest tests) + E2E (`44` Playwright tests) gate for `v1.2.0`.

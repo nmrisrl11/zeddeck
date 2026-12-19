@@ -2,7 +2,7 @@
 
 > Focused engineering specification for **ZedDeck `v1.2.x`**: generalizing the ZTE Lua/XML (`V9+`) adapter across ISPs & sibling models, introducing `RouterCapabilities` + gateway auto-detection, and establishing a fixture-verified onboarding pipeline for Huawei and FiberHome GPON ONTs.
 >
-> **Status:** `v1.2.0` foundation & multi-ISP ZTE Lua/XML (`V9+`) **implemented locally** (pending user review, pre-release screenshot refresh, version bump, and `v1.2.0` tag); `v1.2.x` Huawei & FiberHome adapters remain capture-gated.
+> **Status:** `v1.2.0` foundation & multi-ISP ZTE Lua/XML (`V9+`) **complete** (released in `v1.2.0`); `v1.2.x` Huawei & FiberHome adapters remain capture-gated.
 
 ---
 

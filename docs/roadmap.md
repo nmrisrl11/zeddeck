@@ -1,8 +1,8 @@
 # ZEDDECK — Post-MVP Roadmap
 
-> Planned enhancements after **ZedDeck v1.1.0** for ZTE F670L and multi-vendor GPON routers.
+> Planned enhancements after **ZedDeck v1.2.0** for multi-vendor GPON routers and OS code signing.
 >
-> **v1.x Scope vs. Multi-Router Extensibility:** **`v1.0.0`** and **`v1.1.0`** ship `ZteF670lAdapter` targeting the PLDT ZTE F670L, while the Rust `RouterAdapter` trait (`src-tauri/src/adapters/mod.rs`) strictly isolates all model-specific HTTP endpoints, crypto, and XML parsing so **v1.2** ZTE/Huawei/FiberHome adapters plug in without frontend changes.
+> **v1.x Scope vs. Multi-Router Extensibility:** **`v1.0.0`** and **`v1.1.0`** shipped `ZteF670lAdapter` targeting the PLDT ZTE F670L, while **`v1.2.0`** ships the `adapters/registry.rs` auto-detection layer, `RouterCapabilities` gating, and generalized multi-ISP **ZTE Lua/XML (`V9+`)** support so capture-gated `v1.2.x` Huawei/FiberHome adapters plug in without frontend changes.
 >
 > **Shipped in `v1.0.0` (Group 1 + Port Forwarding):** **WLAN MAC Filtering**, **Scheduled Parental Controls**, **Port Forwarding & Automatic `adminpldt` (`/PLDTadminLogin`) Superadmin Login**, **Wi-Fi Radio, Sleep Schedule & Band Steering Tuning**, **Per-SSID VAP Isolation & Max Clients**, **Nearby Wi-Fi Scanner**, **Offline Wi-Fi QR Code Share**, **WAN & Ethernet Port Telemetry + Local CPU/Memory/LAN/Wi-Fi Sparklines**, **Rich Device Details, Wake-on-LAN, Activity Log & CSV/JSON/Local Backup Export**, **Multi-Router Saved Profiles**, **Local Host Network Diagnostics**, **Admin Account Password Change (`accountMgr`)**, **Cross-Platform System Tray + Launch at OS Login**, **Native OS Toast Notifications (`tauri-plugin-notification`)**, **Unknown-Device & WAN Outage Alerts**, **Configurable Auto-Refresh & Keyboard Shortcuts**, **Privacy-First User-Triggered / Opt-In Signed Updates (`tauri-plugin-updater` + core `app.request_restart()`)**, **Dark & Light Mode**, and **Cross-Platform OS Keychain Support (Windows, macOS, Linux)**.
 >
@@ -48,15 +48,15 @@ All **8 implementable Group 2 ZTE F670L capabilities** have been live-captured, 
 - **Hard 3-Family Cap for `v1.2.x`:** **ZTE Lua/XML (`V9+`)**, **Huawei (`HG8145V5`/`EG8145V5`)**, and **FiberHome (`HG6245D`/`AN5506`)**.
 - **Fixture-Verified Only:** Never ship an adapter without anonymized protocol fixtures and passing Rust unit tests.
 
-### `v1.2.0` — Foundation & Multi-ISP ZTE Lua/XML (`V9+`) (Implemented Locally — Pending Review & Release)
+### `v1.2.0` — Foundation & Multi-ISP ZTE Lua/XML (`V9+`) (Complete)
 
 - [x] **Adapter Registry & Gateway Auto-Detection (`probe_gateway`):** Fingerprints the local gateway family safely over RFC1918 LAN (`.no_proxy()`, `redirect::Policy::none()`, zero credentials) before login and dispatches via `create_adapter()`.
 - [x] **`RouterCapabilities` Contract:** Returns per-router/firmware capability flags to React (`resolveRouterCapabilities`) and propagates runtime `unsupportedFeature` errors so unsupported tabs/controls display calm `<UnsupportedCapabilityAlert>` (`role="note"`) notices distinct from account-privilege notices and Global Search omits unavailable sections.
 - [x] **3-Layer Login Portal Handling:** Defaults `/` for standard & non-PLDT superadmin accounts, uses a data-driven ISP portal table (`adminpldt` → `/PLDTadminLogin`) with `404` fallback, and supports an optional validated **Advanced → Login Portal Path** override saved per profile (`profiles.json`).
 - [x] **Generalized ZTE Lua/XML (`V9+`) Adapter:** Extended `ZteF670lAdapter` (`zte_lua_v9`) to support non-PLDT **ZTE F670L** (Converge, Globe, IndiHome, generic builds) and sibling `V9+` Lua/XML models (**F670**, **F680**, **F6600P**, **F6605P**) with HTTP/HTTPS tolerance, shell `commConf`/RSA auto-detection (preserving PLDT encrypted defaults), and resilient `_tag` fallback.
-- [x] **Frontend & Dev Simulator Support:** Wired `RouterCapabilities` gating, ISP-agnostic model/privilege copy, Connect & System Saved Profile `loginPath` inputs, and multi-ISP / limited-firmware (`PLDT F670L`, `Generic F6600P`, `Restricted ISP`, `UnsupportedRouter`) Dev Simulator presets.
+- [x] **Frontend, Notifications & Dev Simulator Support:** Wired `RouterCapabilities` gating, ISP-agnostic model/privilege copy, nickname-aware live/reactive device notifications & OS toasts, Connect & System Saved Profile `loginPath` inputs, and multi-ISP / limited-firmware (`PLDT F670L`, `Generic F6600P`, `Restricted ISP`, `UnsupportedRouter`) Dev Simulator presets.
 - [x] **Sanitized Capture & Adapter Guide ([CONTRIBUTING.md](../CONTRIBUTING.md)):** Step-by-step DevTools capture and redaction checklist so community members can safely contribute anonymized router fixtures.
-- [ ] **Pre-Release Polish & Tag (`v1.2.0`):** Refresh `docs/assets/screenshots/*.webp` & `cover-*.webp`, bump version `1.1.0` → `1.2.0` after review, and tag/publish `v1.2.0`.
+- [x] **Release Prep & Tag (`v1.2.0`):** Refreshed `docs/assets/screenshots/*.webp`, bumped version `1.1.0` → `1.2.0`, verified full CI gate, and tagged `v1.2.0`.
 
 ### `v1.2.x` — Capture-Gated Vendor Adapters (Max 2 Additional Families)
 

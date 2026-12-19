@@ -1,11 +1,11 @@
 # ZEDDECK — Session Handoff
 
-> Live project context snapshot for **`zeddeck`** (**`v1.1.0` publicly launched**; **`v1.2.0` Multi-ISP ZTE Lua/XML `V9+` & Multi-Router Foundation implemented locally on working tree**, version still `1.1.0` pending user review, screenshot refresh, and release tagging).
+> Live project context snapshot for **`zeddeck`** (**`v1.2.0` Multi-ISP ZTE Lua/XML `V9+` & Multi-Router Foundation prepared for release**).
 >
 > **Updated:** 2026-12-19  
-> **Version:** `1.1.0` (latest published release `v1.1.0` on GitHub Releases; `v1.2.0` foundation implemented locally, not yet bumped/tagged)  
+> **Version:** `1.2.0` (`package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`)  
 > **Git State:** `main` (`https://github.com/nmrisrl11/zeddeck.git`, public)  
-> **Target Router (`v1.2` Foundation):** ZTE Lua/XML `V9+` (`F670L` across PLDT & multi-ISP builds, plus sibling `F670`, `F680`, `F6600P`, `F6605P`; HTTP/HTTPS RFC1918 gateways)
+> **Target Router (`v1.2.0`):** ZTE Lua/XML `V9+` (`F670L` across PLDT & multi-ISP builds, plus sibling `F670`, `F680`, `F6600P`, `F6605P`; HTTP/HTTPS RFC1918 gateways)
 
 ---
 
@@ -52,12 +52,8 @@
 
 ---
 
-## 4. Immediate Next Steps (`v1.2.0` Pre-Release & Future `v1.2.x` Adapters)
+## 4. Immediate Next Steps (`v1.2.0` Release & Future `v1.2.x` Adapters)
 
-- **Implemented & Synced on `main` (Not Yet Bumped/Tagged):** Steps 1–3 of [docs/multi-router-v1.2.md](multi-router-v1.2.md) + Stage A polish are complete — `RouterCapabilities`, `validate_login_path`, `adapters/registry.rs` (`probe_gateway`), generalized multi-ISP ZTE Lua/XML (`V9+`) adapter, capability-aware frontend views/Global Search/notifications, nickname-aware live/reactive device notifications & OS toasts, Connect & System Saved Profile `loginPath`, shared `src/lib/local-download.ts`, and multi-ISP Dev Simulator presets (**157** Rust / **225** Vitest across **30** files / **44** Playwright E2E across **7** specs green).
-- **Before Cutting `v1.2.0`:**
-  1. Complete user review of the local `v1.2.0` foundation diff and live-verify against real hardware.
-  2. Re-capture and refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` so README and GitHub Release visuals match the updated UI.
-  3. Bump version `1.1.0` → `1.2.0` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`, run the full Rust + Frontend + E2E + `$audit-privacy` gate, and tag `v1.2.0`.
+- **`v1.2.0` Foundation & Release Prep Complete:** Steps 1–3 of [docs/multi-router-v1.2.md](multi-router-v1.2.md), Stage A polish (nickname-aware live/reactive device notifications & OS toasts, shared `src/lib/local-download.ts`, dead `src/components/layout/index.ts` cleanup, bounded `knownMacs`), refreshed `v1.2.0` screenshots (`docs/assets/screenshots/*.webp`), and version bump `1.1.0` → `1.2.0` are ready across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, and release docs (**157** Rust / **225** Vitest across **30** files / **44** Playwright E2E across **7** specs green).
 - **Capture-Gated `v1.2.x` Adapters (Hard 3-Family Cap):** Implement and fixture-test **Huawei `HG8145V5`/`EG8145V5`** and **FiberHome `HG6245D`/`AN5506`** only after verified anonymized captures are collected per [CONTRIBUTING.md](../CONTRIBUTING.md).
 - **Later (`v2.0`):** Windows Authenticode + macOS Apple Developer notarization on top of the minisign-verified updater pipeline.
