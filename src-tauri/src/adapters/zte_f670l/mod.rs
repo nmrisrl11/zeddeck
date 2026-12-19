@@ -14,17 +14,19 @@ use reqwest::header::{CONTENT_TYPE, REFERER};
 use tokio::sync::Mutex;
 use url::Url;
 
+use crate::adapters::registry::{ZTE_LUA_V9_ADAPTER_ID, ZTE_LUA_V9_ADAPTER_LABEL};
 use crate::adapters::{BoxFuture, RouterAdapter};
 use crate::error::RouterError;
 use crate::models::{
     AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, DdnsConfig, DdnsUpdatePayload,
     DhcpState, DhcpStaticLeasePayload, DmzPayload, FirewallConfigPayload, NearbyWifiNetwork,
     NetworkTelemetry, ParentalControlPayload, ParentalControlRule, PonOpticalInfo,
-    PortForwardingPayload, PortForwardingRule, RouterDiagnosticRequest, RouterDiagnosticResult,
-    RouterInfo, RouterLogState, RouterSecurityState, RouterStatus, UpnpConfigPayload,
-    UrlFilterPolicyPayload, UrlFilterRulePayload, UrlFilterState, WifiAdvancedSettings, WifiBand,
-    WifiNetwork, WifiRadioRfConfig, WifiRadioRfPayload, WifiRadioSchedule, WifiUpdatePayload,
-    WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
+    PortForwardingPayload, PortForwardingRule, RouterCapabilities, RouterDiagnosticRequest,
+    RouterDiagnosticResult, RouterInfo, RouterLogState, RouterSecurityState, RouterStatus,
+    UpnpConfigPayload, UrlFilterPolicyPayload, UrlFilterRulePayload, UrlFilterState,
+    WifiAdvancedSettings, WifiBand, WifiNetwork, WifiRadioRfConfig, WifiRadioRfPayload,
+    WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload,
+    WlanMacFilterState,
 };
 use crate::security;
 
@@ -48,8 +50,40 @@ const VIEW_MENU3_PARAMS: &[(&str, &str)] = &[("Menu3Location", "0")];
 
 const FORM_URLENCODED_UTF8: &str = "application/x-www-form-urlencoded; charset=UTF-8";
 
+/// Shared DRY helper classifying HTTP status codes from ZTE `menuView` / `menuData` endpoints:
+/// - `3xx` -> `SessionExpired`
+/// - `401` / `403` -> `UnsupportedPrivilege` (account role lacks permission)
+/// - `404` -> `UnsupportedFeature` (ISP firmware omits this view/endpoint `_tag`)
+/// - other non-2xx -> `HttpError`
+fn classify_endpoint_http_status(
+    status_code: u16,
+    kind: &str,
+    tag: &str,
+) -> Result<(), RouterError> {
+    if (200..=299).contains(&status_code) {
+        return Ok(());
+    }
+    if (300..=399).contains(&status_code) {
+        return Err(RouterError::SessionExpired);
+    }
+    if status_code == 401 || status_code == 403 {
+        return Err(RouterError::UnsupportedPrivilege(format!(
+            "Router denied access to {kind} '{tag}' (HTTP {status_code})."
+        )));
+    }
+    if status_code == 404 {
+        return Err(RouterError::UnsupportedFeature(format!(
+            "Router firmware does not expose {kind} '{tag}' (HTTP 404)."
+        )));
+    }
+    Err(RouterError::HttpError(format!(
+        "Router returned HTTP {status_code} for {kind} '{tag}'."
+    )))
+}
+
 /// Shared DRY helper verifying that a `menuView` HTML response rendered an expected UI marker
-/// (returning `SessionExpired` on timeout or `UnsupportedPrivilege(err_msg)` on standard-`admin` denial).
+/// (returning `SessionExpired` on timeout, `UnsupportedFeature` on missing `_tag`, or
+/// `UnsupportedPrivilege(err_msg)` on standard-account denial).
 fn check_view_markers_or_err(
     html: &str,
     markers: &[&str],
@@ -57,6 +91,11 @@ fn check_view_markers_or_err(
 ) -> Result<(), RouterError> {
     if xml::is_session_timeout(html) {
         return Err(RouterError::SessionExpired);
+    }
+    if xml::is_unsupported_tag_body(html) {
+        return Err(RouterError::UnsupportedFeature(
+            "This feature is not exposed on this router model or ISP firmware.".into(),
+        ));
     }
     if markers.iter().any(|marker| html.contains(marker)) {
         Ok(())
@@ -66,7 +105,8 @@ fn check_view_markers_or_err(
 }
 
 /// Shared DRY helper verifying that a `menuData` XML response contains at least one expected
-/// `<OBJ_*` container (returning `SessionExpired` on timeout or `UnsupportedPrivilege(err_msg)` on denial).
+/// `<OBJ_*` container (returning `SessionExpired` on timeout, `UnsupportedFeature` on missing
+/// `_tag`, or `UnsupportedPrivilege(err_msg)` on denial).
 fn check_xml_objects_or_err(
     body: &str,
     expected_objects: &[&str],
@@ -75,6 +115,11 @@ fn check_xml_objects_or_err(
     if xml::is_session_timeout(body) {
         return Err(RouterError::SessionExpired);
     }
+    if xml::is_unsupported_tag_body(body) {
+        return Err(RouterError::UnsupportedFeature(
+            "This feature is not exposed on this router model or ISP firmware.".into(),
+        ));
+    }
     if expected_objects.iter().any(|obj| body.contains(obj)) {
         Ok(())
     } else {
@@ -82,7 +127,7 @@ fn check_xml_objects_or_err(
     }
 }
 
-/// In-memory session state for an active ZTE F670L connection.
+/// In-memory session state for an active ZTE Lua/XML (`V9+`) connection.
 ///
 /// Security invariant: `password` and `session_token` are kept strictly in memory
 /// (for transparent auto-relogin on idle timeout) and redacted in `Debug`.
@@ -90,6 +135,7 @@ fn check_xml_objects_or_err(
 struct SessionInner {
     username: Option<String>,
     password: Option<String>,
+    effective_portal_path: Option<String>,
     session_token: Option<String>,
     comm_conf: crypto::CommConfFlags,
     rsa_pubkey_pem: Option<String>,
@@ -101,6 +147,7 @@ impl fmt::Debug for SessionInner {
         f.debug_struct("SessionInner")
             .field("username", &self.username)
             .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .field("effective_portal_path", &self.effective_portal_path)
             .field(
                 "session_token",
                 &self.session_token.as_ref().map(|_| "[REDACTED]"),
@@ -112,7 +159,7 @@ impl fmt::Debug for SessionInner {
     }
 }
 
-/// Local LAN adapter for PLDT **ZTE F670L** routers.
+/// Local LAN adapter for ZTE Lua/XML (`V9+`) ISP fiber routers (e.g. F670L, F670, F680, F6600P, F6605P).
 pub(crate) struct ZteF670lAdapter {
     client: reqwest::Client,
     gateway_url: Url,
@@ -122,6 +169,8 @@ pub(crate) struct ZteF670lAdapter {
 impl fmt::Debug for ZteF670lAdapter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ZteF670lAdapter")
+            .field("adapter_id", &self.adapter_id())
+            .field("adapter_label", &self.adapter_label())
             .field(
                 "gateway_url",
                 &security::normalize_gateway_str(&self.gateway_url),
@@ -151,13 +200,18 @@ impl ZteF670lAdapter {
         security::normalize_gateway_str(&self.gateway_url)
     }
 
-    /// Performs the ZTE F670L login handshake and stores session state in memory.
-    ///
-    /// Automatically primes `/PLDTadminLogin` and attaches `Referer: <gateway>/PLDTadminLogin`
-    /// when logging in as `adminpldt` (case-insensitive), leaving standard `admin` on `/`.
-    async fn authenticate_with(&self, username: &str, password: &str) -> Result<(), RouterError> {
-        let referer = auth::login_referer_url(&self.gateway_url, username);
-        auth::prime_login_portal(&self.client, &self.gateway_url, username).await?;
+    /// Performs the ZTE Lua/XML (`V9+`) login handshake using a resolved 3-layer [`auth::LoginPortalPlan`]
+    /// and stores session state (including the effective portal path for `reauthenticate`) in memory.
+    async fn authenticate_with_plan(
+        &self,
+        username: &str,
+        password: &str,
+        plan: &auth::LoginPortalPlan,
+    ) -> Result<(), RouterError> {
+        let effective_portal_path =
+            auth::prime_login_portal(&self.client, &self.gateway_url, plan).await?;
+        let referer =
+            auth::referer_url_for_path(&self.gateway_url, effective_portal_path.as_deref());
 
         let boot = auth::bootstrap_login_entry(&self.client, &self.gateway_url, referer.as_deref())
             .await?;
@@ -185,23 +239,37 @@ impl ZteF670lAdapter {
         let mut guard = self.session.lock().await;
         guard.username = Some(username.to_string());
         guard.password = Some(password.to_string());
+        guard.effective_portal_path = effective_portal_path.clone();
         guard.session_token = latest_token;
         guard.authenticated = true;
         drop(guard);
 
         // Best-effort shell fetch to capture firmware-specific commConf flags, RSA public key,
-        // and refreshed `_sessionTmpToken` (`/` for standard `admin`, `/PLDTadminLogin` for `adminpldt`).
-        self.refresh_shell_crypto_config(username).await;
+        // and refreshed `_sessionTmpToken` using the resolved effective login portal path.
+        self.refresh_shell_crypto_config(effective_portal_path.as_deref())
+            .await;
 
         Ok(())
     }
 
-    /// Best-effort fetch of `/` (or `/PLDTadminLogin` for `adminpldt`) after login to pick up
-    /// firmware-specific `commConf` flags, RSA public key (`asyEncode`), and refreshed `_sessionTmpToken`.
-    async fn refresh_shell_crypto_config(&self, username: &str) {
-        let shell_url = auth::portal_shell_url(&self.gateway_url, username);
+    /// Performs the ZTE Lua/XML (`V9+`) login handshake with 3-layer portal resolution.
+    async fn authenticate_with(
+        &self,
+        username: &str,
+        password: &str,
+        login_path: Option<&str>,
+    ) -> Result<(), RouterError> {
+        let plan = auth::resolve_login_portal_plan(username, login_path)?;
+        self.authenticate_with_plan(username, password, &plan).await
+    }
+
+    /// Best-effort fetch of the resolved portal shell after login to detect firmware-specific
+    /// `commConf` flags (encrypted vs. plaintext ISP builds), RSA public key, and `_sessionTmpToken`.
+    async fn refresh_shell_crypto_config(&self, effective_portal_path: Option<&str>) {
+        let shell_url = auth::portal_shell_url_for_path(&self.gateway_url, effective_portal_path);
         let mut req = self.client.get(shell_url);
-        if let Some(referer) = auth::login_referer_url(&self.gateway_url, username) {
+        if let Some(referer) = auth::referer_url_for_path(&self.gateway_url, effective_portal_path)
+        {
             req = req.header(REFERER, referer);
         }
 
@@ -215,16 +283,15 @@ impl ZteF670lAdapter {
             return;
         };
 
-        let comm_conf = crypto::extract_comm_conf_flags(&html);
-        let pubkey = crypto::extract_rsa_pubkey_pem(&html);
+        let detected_crypto = crypto::detect_shell_crypto_config(&html);
         let token = auth::extract_session_token(&html);
 
         let mut guard = self.session.lock().await;
-        if let Some(flags) = comm_conf {
-            guard.comm_conf = flags;
-        }
-        if let Some(pem) = pubkey {
-            guard.rsa_pubkey_pem = Some(pem);
+        if let Some(detected) = detected_crypto {
+            guard.comm_conf = detected.comm_conf;
+            if let Some(pem) = detected.rsa_pubkey_pem {
+                guard.rsa_pubkey_pem = Some(pem);
+            }
         }
         if let Some(tok) = token.filter(|t| !t.trim().is_empty()) {
             guard.session_token = Some(tok);
@@ -236,29 +303,35 @@ impl ZteF670lAdapter {
         (guard.comm_conf, guard.rsa_pubkey_pem.clone())
     }
 
-    /// Re-authenticates once using the active in-memory session credentials.
+    /// Re-authenticates once using the active in-memory session credentials and resolved portal path.
     async fn reauthenticate(&self) -> Result<(), RouterError> {
         let creds = {
             let guard = self.session.lock().await;
             match (&guard.username, &guard.password) {
-                (Some(u), Some(p)) => Some((u.clone(), p.clone())),
+                (Some(u), Some(p)) => {
+                    Some((u.clone(), p.clone(), guard.effective_portal_path.clone()))
+                }
                 _ => None,
             }
         };
 
-        let Some((username, password)) = creds else {
+        let Some((username, password, effective_portal_path)) = creds else {
             return Err(RouterError::SessionExpired);
         };
 
-        self.authenticate_with(&username, &password).await
+        // Reuse the already-resolved effective portal path directly so 404 fallbacks stay on `/`
+        // and custom/mapped portals re-prime their exact working path cleanly.
+        let plan = match effective_portal_path {
+            Some(path) => auth::LoginPortalPlan::Explicit(path),
+            None => auth::LoginPortalPlan::Root,
+        };
+        self.authenticate_with_plan(&username, &password, &plan)
+            .await
     }
 
     async fn session_referer(&self) -> Option<String> {
         let guard = self.session.lock().await;
-        guard
-            .username
-            .as_deref()
-            .and_then(|user| auth::login_referer_url(&self.gateway_url, user))
+        auth::referer_url_for_path(&self.gateway_url, guard.effective_portal_path.as_deref())
     }
 
     async fn update_session_token(&self, token: Option<String>) {
@@ -285,6 +358,7 @@ impl ZteF670lAdapter {
         let mut guard = self.session.lock().await;
         guard.username = None;
         guard.password = None;
+        guard.effective_portal_path = None;
         guard.authenticated = false;
         guard.session_token.take()
     }
@@ -310,24 +384,14 @@ impl ZteF670lAdapter {
         }
 
         let resp = req.send().await?;
-        let status = resp.status();
-        if status.is_redirection() {
-            return Err(RouterError::SessionExpired);
-        }
-        if status.as_u16() == 401 || status.as_u16() == 403 || status.as_u16() == 404 {
-            return Err(RouterError::UnsupportedPrivilege(format!(
-                "Router denied access to view '{menu_view_tag}' (HTTP {}).",
-                status.as_u16()
-            )));
-        }
-        if !status.is_success() {
-            return Err(RouterError::HttpError(format!(
-                "Router returned HTTP {} while priming view '{menu_view_tag}'.",
-                status.as_u16()
-            )));
-        }
+        classify_endpoint_http_status(resp.status().as_u16(), "view", menu_view_tag)?;
 
         let html = resp.text().await?;
+        if xml::is_unsupported_tag_body(&html) {
+            return Err(RouterError::UnsupportedFeature(format!(
+                "Router firmware does not expose view '{menu_view_tag}'."
+            )));
+        }
         let token = auth::extract_session_token(&html);
         self.update_session_token(token).await;
         Ok(html)
@@ -378,24 +442,14 @@ impl ZteF670lAdapter {
         }
 
         let resp = req.send().await?;
-        let status = resp.status();
-        if status.is_redirection() {
-            return Err(RouterError::SessionExpired);
-        }
-        if status.as_u16() == 401 || status.as_u16() == 403 || status.as_u16() == 404 {
-            return Err(RouterError::UnsupportedPrivilege(format!(
-                "Router denied access to endpoint '{menu_data_tag}' (HTTP {}).",
-                status.as_u16()
-            )));
-        }
-        if !status.is_success() {
-            return Err(RouterError::HttpError(format!(
-                "Router returned HTTP {} for endpoint '{menu_data_tag}'.",
-                status.as_u16()
-            )));
-        }
+        classify_endpoint_http_status(resp.status().as_u16(), "endpoint", menu_data_tag)?;
 
         let body = resp.text().await?;
+        if xml::is_unsupported_tag_body(&body) {
+            return Err(RouterError::UnsupportedFeature(format!(
+                "Router firmware does not expose endpoint '{menu_data_tag}'."
+            )));
+        }
         self.update_session_token(auth::extract_session_token(&body))
             .await;
         Ok(body)
@@ -567,21 +621,14 @@ impl ZteF670lAdapter {
 
         match req.body(body).send().await {
             Ok(resp) => {
-                let status = resp.status();
-                if status.as_u16() == 401 || status.as_u16() == 403 || status.as_u16() == 404 {
-                    return Err(RouterError::UnsupportedPrivilege(format!(
-                        "Router denied access to endpoint '{menu_data_tag}' (HTTP {}).",
-                        status.as_u16()
-                    )));
-                }
-                if !status.is_success() {
-                    return Err(RouterError::HttpError(format!(
-                        "Router rejected request to '{menu_data_tag}' with HTTP status {}.",
-                        status.as_u16()
-                    )));
-                }
+                classify_endpoint_http_status(resp.status().as_u16(), "endpoint", menu_data_tag)?;
                 match resp.text().await {
                     Ok(resp_body) => {
+                        if xml::is_unsupported_tag_body(&resp_body) {
+                            return Err(RouterError::UnsupportedFeature(format!(
+                                "Router firmware does not expose endpoint '{menu_data_tag}'."
+                            )));
+                        }
                         self.update_session_token(auth::extract_session_token(&resp_body))
                             .await;
                         Ok(Some(resp_body))
@@ -811,11 +858,28 @@ fn merge_connected_devices(
 }
 
 impl RouterAdapter for ZteF670lAdapter {
+    fn adapter_id(&self) -> &'static str {
+        ZTE_LUA_V9_ADAPTER_ID
+    }
+
+    fn adapter_label(&self) -> &'static str {
+        ZTE_LUA_V9_ADAPTER_LABEL
+    }
+
+    fn capabilities(&self) -> RouterCapabilities {
+        RouterCapabilities {
+            adapter_id: self.adapter_id().into(),
+            adapter_label: self.adapter_label().into(),
+            ..RouterCapabilities::zte_lua_v9_full()
+        }
+    }
+
     fn login<'a>(
         &'a self,
         gateway: &'a str,
         username: &'a str,
         password: &'a str,
+        login_path: Option<&'a str>,
     ) -> BoxFuture<'a, Result<RouterInfo, RouterError>> {
         Box::pin(async move {
             let validated_gateway = security::validate_gateway_url(gateway)?;
@@ -832,29 +896,36 @@ impl RouterAdapter for ZteF670lAdapter {
                 ));
             }
 
-            self.authenticate_with(trimmed_user, password).await?;
+            self.authenticate_with(trimmed_user, password, login_path)
+                .await?;
 
             let gateway_str = self.gateway_str();
+            let capabilities = self.capabilities();
             match self
                 .get_primed_menu_data(VIEW_STATUS_MGR, DATA_STATUS_MGR)
                 .await
             {
                 Ok(status_xml) => match xml::parse_router_status(&status_xml, &gateway_str) {
-                    Ok((info, _uptime)) => Ok(info),
+                    Ok((mut info, _uptime)) => {
+                        info.capabilities = capabilities;
+                        Ok(info)
+                    }
                     Err(_) => Ok(RouterInfo {
-                        model: "ZTE F670L".into(),
+                        model: "ZTE Router".into(),
                         gateway_url: gateway_str,
                         firmware_version: None,
                         hardware_version: None,
                         serial_number: None,
+                        capabilities,
                     }),
                 },
                 Err(_) => Ok(RouterInfo {
-                    model: "ZTE F670L".into(),
+                    model: "ZTE Router".into(),
                     gateway_url: gateway_str,
                     firmware_version: None,
                     hardware_version: None,
                     serial_number: None,
+                    capabilities,
                 }),
             }
         })
@@ -946,8 +1017,10 @@ impl RouterAdapter for ZteF670lAdapter {
                 .unwrap_or_else(|| format!("{}.PSK1", validated.id));
 
             let (comm_conf, rsa_pubkey_pem) = self.crypto_context().await;
-            let encode_passphrase =
-                comm_conf.set_encode && xml::is_field_encoded(&current_xml, "KeyPassphrase");
+            let encode_passphrase = crypto::should_encode_write_field(
+                comm_conf,
+                xml::is_field_encoded(&current_xml, "KeyPassphrase"),
+            );
 
             let fields = build_wifi_update_fields(
                 &validated,
@@ -1297,6 +1370,7 @@ mod tests {
         let session = SessionInner {
             username: Some("admin".into()),
             password: Some("SuperSecretAdminPass!".into()),
+            effective_portal_path: Some("/PLDTadminLogin".into()),
             session_token: Some("tok_super_secret_999".into()),
             comm_conf: crypto::CommConfFlags::default(),
             rsa_pubkey_pem: None,
@@ -1304,9 +1378,169 @@ mod tests {
         };
         let debug_str = format!("{session:?}");
         assert!(debug_str.contains("admin"));
+        assert!(debug_str.contains("/PLDTadminLogin"));
         assert!(!debug_str.contains("SuperSecretAdminPass!"));
         assert!(!debug_str.contains("tok_super_secret_999"));
         assert!(debug_str.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn classify_endpoint_http_status_and_tag_helpers_distinguish_privilege_and_unsupported() {
+        assert!(classify_endpoint_http_status(200, "view", "ponopticalinfo").is_ok());
+        assert!(matches!(
+            classify_endpoint_http_status(302, "view", "ponopticalinfo"),
+            Err(RouterError::SessionExpired)
+        ));
+        assert!(matches!(
+            classify_endpoint_http_status(401, "view", "ponopticalinfo"),
+            Err(RouterError::UnsupportedPrivilege(_))
+        ));
+        assert!(matches!(
+            classify_endpoint_http_status(403, "endpoint", "optical_info_lua.lua"),
+            Err(RouterError::UnsupportedPrivilege(_))
+        ));
+        assert!(matches!(
+            classify_endpoint_http_status(404, "endpoint", "optical_info_lua.lua"),
+            Err(RouterError::UnsupportedFeature(_))
+        ));
+        assert!(matches!(
+            classify_endpoint_http_status(500, "endpoint", "optical_info_lua.lua"),
+            Err(RouterError::HttpError(_))
+        ));
+
+        assert!(matches!(
+            check_view_markers_or_err("<html>NoSuchPage</html>", &["id=\"Pon\""], "denied"),
+            Err(RouterError::UnsupportedFeature(_))
+        ));
+        assert!(matches!(
+            check_xml_objects_or_err(
+                "<ajax_response_xml_root><IF_ERRORSTR>InvalidTag</IF_ERRORSTR></ajax_response_xml_root>",
+                &["<OBJ_OPTICAL_ID"],
+                "denied"
+            ),
+            Err(RouterError::UnsupportedFeature(_))
+        ));
+        assert!(matches!(
+            check_xml_objects_or_err(
+                "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR></ajax_response_xml_root>",
+                &["<OBJ_OPTICAL_ID"],
+                "denied"
+            ),
+            Err(RouterError::UnsupportedPrivilege(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn login_and_reauthenticate_preserve_resolved_portal_path_and_referer() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("loopback listener should bind");
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+        let expected_referer = format!("{base_url}/isp/custom");
+
+        // Initial login does 5 HTTP requests (prime, bootstrap, login_token, submit, shell)
+        // + 2 for statusMgr (menuView + menuData); reauthenticate does 5 more requests = 12 total.
+        let seen_paths = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let seen_paths_srv = std::sync::Arc::clone(&seen_paths);
+        let expected_ref_srv = expected_referer.clone();
+
+        let server = tokio::spawn(async move {
+            for _ in 0..12 {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req_str = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req_str.lines().next().unwrap_or("");
+                let target = first_line.split_whitespace().nth(1).unwrap_or("/");
+                seen_paths_srv.lock().unwrap().push(target.to_string());
+
+                // Verify Referer is sent on login_entry and menu requests after priming.
+                if target.starts_with("/?_type=") {
+                    let has_ref = req_str
+                        .lines()
+                        .any(|l| l.eq_ignore_ascii_case(&format!("referer: {expected_ref_srv}")));
+                    assert!(
+                        has_ref,
+                        "expected Referer {expected_ref_srv} on {target}, got headers:\n{req_str}"
+                    );
+                }
+
+                let (content_type, body) = if target == "/isp/custom" {
+                    (
+                        "text/html",
+                        r#"<html><script>var _sessionTmpToken = "tok_shell_1"; loadPage("/?_type=menuView");</script></html>"#,
+                    )
+                } else if target.contains("_tag=login_entry") {
+                    (
+                        "application/json",
+                        r#"{"sess_token":"tok_boot_1","login_need_refresh":true,"loginErrMsg":"","lockingTime":0}"#,
+                    )
+                } else if target.contains("_tag=login_token") {
+                    (
+                        "application/xml",
+                        "<ajax_response_xml_root>12345678</ajax_response_xml_root>",
+                    )
+                } else if target.contains("_tag=statusMgr") {
+                    (
+                        "text/html",
+                        r#"<html><script>var _sessionTmpToken = "tok_view_1";</script></html>"#,
+                    )
+                } else {
+                    (
+                        "application/xml",
+                        r#"<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR><OBJ_DEVINFO_ID><Instance><ParaName>ModelName</ParaName><ParaValue>F680</ParaValue></Instance></OBJ_DEVINFO_ID></ajax_response_xml_root>"#,
+                    )
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+
+        let adapter = ZteF670lAdapter::new(&base_url).unwrap();
+        let info = adapter
+            .login(&base_url, "telecomadmin", "pass1234", Some("/isp/custom/"))
+            .await
+            .expect("HTTP login with explicit login_path should succeed");
+        assert_eq!(info.model, "F680");
+        assert_eq!(info.capabilities.adapter_id, ZTE_LUA_V9_ADAPTER_ID);
+        assert_eq!(
+            adapter.session_referer().await.as_deref(),
+            Some(expected_referer.as_str())
+        );
+
+        // Plaintext ZTE shell without commConf/RSA markers detected cleanly.
+        let (comm_conf, rsa_pem) = adapter.crypto_context().await;
+        assert_eq!(comm_conf, crypto::CommConfFlags::plaintext());
+        assert_eq!(rsa_pem, None);
+
+        // Reauthenticate preserves `/isp/custom` and its Referer header seamlessly.
+        adapter
+            .reauthenticate()
+            .await
+            .expect("reauthenticate should preserve custom portal path");
+        assert_eq!(
+            adapter.session_referer().await.as_deref(),
+            Some(expected_referer.as_str())
+        );
+
+        let _ = server.await;
+        let recorded = seen_paths.lock().unwrap();
+        let custom_hits = recorded
+            .iter()
+            .filter(|p| p.as_str() == "/isp/custom")
+            .count();
+        assert_eq!(custom_hits, 4); // initial prime + initial shell + reauth prime + reauth shell
     }
 
     #[test]

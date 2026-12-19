@@ -6,13 +6,15 @@ use crate::models::{
     AdminPasswordPayload, BandSteeringConfig, ConnectedDevice, DdnsConfig, DdnsUpdatePayload,
     DhcpState, DhcpStaticLeasePayload, DmzPayload, FirewallConfigPayload, NearbyWifiNetwork,
     NetworkTelemetry, ParentalControlPayload, ParentalControlRule, PonOpticalInfo,
-    PortForwardingPayload, PortForwardingRule, RouterDiagnosticRequest, RouterDiagnosticResult,
-    RouterInfo, RouterLogState, RouterSecurityState, RouterStatus, UpnpConfigPayload,
-    UrlFilterPolicyPayload, UrlFilterRulePayload, UrlFilterState, WifiAdvancedSettings, WifiBand,
-    WifiNetwork, WifiRadioRfConfig, WifiRadioRfPayload, WifiRadioSchedule, WifiUpdatePayload,
-    WlanMacFilterMode, WlanMacFilterRulePayload, WlanMacFilterState,
+    PortForwardingPayload, PortForwardingRule, RouterCapabilities, RouterDiagnosticRequest,
+    RouterDiagnosticResult, RouterInfo, RouterLogState, RouterSecurityState, RouterStatus,
+    UpnpConfigPayload, UrlFilterPolicyPayload, UrlFilterRulePayload, UrlFilterState,
+    WifiAdvancedSettings, WifiBand, WifiNetwork, WifiRadioRfConfig, WifiRadioRfPayload,
+    WifiRadioSchedule, WifiUpdatePayload, WlanMacFilterMode, WlanMacFilterRulePayload,
+    WlanMacFilterState,
 };
 
+pub(crate) mod registry;
 pub(crate) mod zte_f670l;
 
 /// Heap-allocated, `Send` future alias so [`RouterAdapter`] remains object-safe
@@ -26,11 +28,18 @@ pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// token rotation, and XML/JSON response parsing must remain isolated inside
 /// adapter implementations (such as [`zte_f670l`]).
 pub(crate) trait RouterAdapter: Send + Sync {
+    fn adapter_id(&self) -> &'static str;
+
+    fn adapter_label(&self) -> &'static str;
+
+    fn capabilities(&self) -> RouterCapabilities;
+
     fn login<'a>(
         &'a self,
         gateway: &'a str,
         username: &'a str,
         password: &'a str,
+        login_path: Option<&'a str>,
     ) -> BoxFuture<'a, Result<RouterInfo, RouterError>>;
 
     fn logout(&self) -> BoxFuture<'_, Result<(), RouterError>>;
@@ -53,7 +62,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         &self,
     ) -> BoxFuture<'_, Result<Vec<ParentalControlRule>, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Parental controls are not supported by this router adapter.".into(),
             ))
         })
@@ -65,7 +74,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: ParentalControlPayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Parental controls are not supported by this router adapter.".into(),
             ))
         })
@@ -77,7 +86,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _id: &'a str,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Parental controls are not supported by this router adapter.".into(),
             ))
         })
@@ -86,7 +95,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Reads per-SSID WLAN MAC filter policies and configured MAC filter rules.
     fn get_wlan_mac_filter_state(&self) -> BoxFuture<'_, Result<WlanMacFilterState, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "WLAN MAC filtering is not supported by this router adapter.".into(),
             ))
         })
@@ -99,7 +108,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _mode: WlanMacFilterMode,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "WLAN MAC filtering is not supported by this router adapter.".into(),
             ))
         })
@@ -111,7 +120,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: WlanMacFilterRulePayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "WLAN MAC filtering is not supported by this router adapter.".into(),
             ))
         })
@@ -123,7 +132,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _id: &'a str,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "WLAN MAC filtering is not supported by this router adapter.".into(),
             ))
         })
@@ -134,7 +143,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         &self,
     ) -> BoxFuture<'_, Result<WifiAdvancedSettings, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Advanced Wi-Fi controls are not supported by this router adapter.".into(),
             ))
         })
@@ -147,7 +156,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _enabled: bool,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Wi-Fi radio power controls are not supported by this router adapter.".into(),
             ))
         })
@@ -159,7 +168,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _schedule: WifiRadioSchedule,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Wi-Fi radio scheduling is not supported by this router adapter.".into(),
             ))
         })
@@ -168,7 +177,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Enables or disables Wi-Fi Band Steering / primary SSID sync.
     fn set_band_steering_enabled(&self, _enabled: bool) -> BoxFuture<'_, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Band steering is not supported by this router adapter.".into(),
             ))
         })
@@ -180,7 +189,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _config: BandSteeringConfig,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Band steering configuration is not supported by this router adapter.".into(),
             ))
         })
@@ -189,7 +198,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Enables or disables client isolation across all SSIDs.
     fn set_isolate_all_ssid(&self, _enabled: bool) -> BoxFuture<'_, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "SSID isolation is not supported by this router adapter.".into(),
             ))
         })
@@ -198,7 +207,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Enables or disables WPS across Wi-Fi radios.
     fn set_wps_enabled(&self, _enabled: bool) -> BoxFuture<'_, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "WPS controls are not supported by this router adapter.".into(),
             ))
         })
@@ -207,7 +216,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Triggers an automatic Wi-Fi channel refresh scan on the router.
     fn trigger_channel_refresh(&self) -> BoxFuture<'_, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Automatic channel refresh is not supported by this router adapter.".into(),
             ))
         })
@@ -219,7 +228,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _band: WifiBand,
     ) -> BoxFuture<'_, Result<Vec<NearbyWifiNetwork>, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Surrounding Wi-Fi scanning is not supported by this router adapter.".into(),
             ))
         })
@@ -228,7 +237,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Reads WAN uplink status and physical LAN Ethernet port link/counter telemetry.
     fn get_network_telemetry(&self) -> BoxFuture<'_, Result<NetworkTelemetry, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "WAN and Ethernet telemetry are not supported by this router adapter.".into(),
             ))
         })
@@ -237,7 +246,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Reads Fiber / GPON optical transceiver telemetry (requires superadmin on ZTE F670L).
     fn get_pon_optical_info(&self) -> BoxFuture<'_, Result<PonOpticalInfo, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Fiber / PON optical telemetry is not supported by this router adapter.".into(),
             ))
         })
@@ -249,7 +258,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: AdminPasswordPayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Changing the router admin password is not supported by this router adapter."
                     .into(),
             ))
@@ -261,7 +270,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         &self,
     ) -> BoxFuture<'_, Result<Vec<PortForwardingRule>, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Port forwarding is not supported by this router adapter.".into(),
             ))
         })
@@ -273,7 +282,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: PortForwardingPayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Port forwarding is not supported by this router adapter.".into(),
             ))
         })
@@ -285,7 +294,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _id: &'a str,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Port forwarding is not supported by this router adapter.".into(),
             ))
         })
@@ -294,7 +303,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Reads the LAN IPv4 DHCP server pool configuration and static IP reservations.
     fn get_dhcp_state(&self) -> BoxFuture<'_, Result<DhcpState, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "DHCP configuration is not supported by this router adapter.".into(),
             ))
         })
@@ -306,7 +315,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: DhcpStaticLeasePayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "DHCP static leases are not supported by this router adapter.".into(),
             ))
         })
@@ -318,7 +327,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _id: &'a str,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "DHCP static leases are not supported by this router adapter.".into(),
             ))
         })
@@ -327,7 +336,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Reads per-band Wi-Fi RF channel, channel width, and transmit power settings.
     fn get_wifi_rf_configs(&self) -> BoxFuture<'_, Result<Vec<WifiRadioRfConfig>, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Manual Wi-Fi RF controls are not supported by this router adapter.".into(),
             ))
         })
@@ -339,7 +348,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: WifiRadioRfPayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Manual Wi-Fi RF controls are not supported by this router adapter.".into(),
             ))
         })
@@ -348,7 +357,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Reads aggregated DMZ, Firewall/Anti-DoS, and UPnP IGD configuration.
     fn get_router_security_state(&self) -> BoxFuture<'_, Result<RouterSecurityState, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Router security and UPnP controls are not supported by this router adapter."
                     .into(),
             ))
@@ -361,7 +370,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: DmzPayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "DMZ configuration is not supported by this router adapter.".into(),
             ))
         })
@@ -373,7 +382,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: FirewallConfigPayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Firewall configuration is not supported by this router adapter.".into(),
             ))
         })
@@ -385,7 +394,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: UpnpConfigPayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "UPnP configuration is not supported by this router adapter.".into(),
             ))
         })
@@ -394,7 +403,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Reads the router's global URL filtering policy and configured URL filter rules.
     fn get_url_filter_state(&self) -> BoxFuture<'_, Result<UrlFilterState, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "URL filtering is not supported by this router adapter.".into(),
             ))
         })
@@ -406,7 +415,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: UrlFilterPolicyPayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "URL filtering is not supported by this router adapter.".into(),
             ))
         })
@@ -418,7 +427,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: UrlFilterRulePayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "URL filtering is not supported by this router adapter.".into(),
             ))
         })
@@ -430,7 +439,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _id: &'a str,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "URL filtering is not supported by this router adapter.".into(),
             ))
         })
@@ -442,7 +451,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _request: RouterDiagnosticRequest,
     ) -> BoxFuture<'a, Result<RouterDiagnosticResult, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Router-side network diagnostics are not supported by this router adapter.".into(),
             ))
         })
@@ -451,7 +460,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Reads a bounded, sanitized snapshot of the router's internal syslog.
     fn get_router_logs(&self) -> BoxFuture<'_, Result<RouterLogState, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Router system logs are not supported by this router adapter.".into(),
             ))
         })
@@ -460,7 +469,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
     /// Reads the router's Dynamic DNS configuration without returning any password.
     fn get_ddns_config(&self) -> BoxFuture<'_, Result<DdnsConfig, RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Dynamic DNS configuration is not supported by this router adapter.".into(),
             ))
         })
@@ -472,7 +481,7 @@ pub(crate) trait RouterAdapter: Send + Sync {
         _payload: DdnsUpdatePayload,
     ) -> BoxFuture<'a, Result<(), RouterError>> {
         Box::pin(async {
-            Err(RouterError::UnsupportedPrivilege(
+            Err(RouterError::UnsupportedFeature(
                 "Dynamic DNS configuration is not supported by this router adapter.".into(),
             ))
         })

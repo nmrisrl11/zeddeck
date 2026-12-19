@@ -473,7 +473,8 @@ impl ZteF670lAdapter {
         let validated = security::validate_ddns_update_payload(&payload)?;
         let (providers, existing) = self.fetch_ddns_raw().await?;
         let (comm_conf, rsa_pubkey_pem) = self.crypto_context().await;
-        let encode_password = comm_conf.set_encode && existing.password_encoded;
+        let encode_password =
+            crypto::should_encode_write_field(comm_conf, existing.password_encoded);
 
         let fields = build_ddns_update_fields(
             &existing,

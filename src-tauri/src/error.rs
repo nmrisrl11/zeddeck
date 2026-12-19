@@ -26,6 +26,12 @@ pub enum RouterError {
     #[error("This router account does not have permission for that action: {0}")]
     UnsupportedPrivilege(String),
 
+    #[error("Unsupported router model or firmware: {0}")]
+    UnsupportedRouter(String),
+
+    #[error("Not supported on this router model or firmware: {0}")]
+    UnsupportedFeature(String),
+
     #[error("Validation error: {0}")]
     ValidationError(String),
 
@@ -49,6 +55,8 @@ impl RouterError {
             Self::SessionLocked(_) => "sessionLocked",
             Self::SessionExpired => "sessionExpired",
             Self::UnsupportedPrivilege(_) => "unsupportedPrivilege",
+            Self::UnsupportedRouter(_) => "unsupportedRouter",
+            Self::UnsupportedFeature(_) => "unsupportedFeature",
             Self::ValidationError(_) => "validationError",
             Self::ParseError(_) => "parseError",
             Self::KeychainError(_) => "keychainError",
@@ -110,6 +118,29 @@ mod tests {
         assert_eq!(
             json["message"],
             "Invalid gateway address: public IPs are not allowed"
+        );
+    }
+
+    #[test]
+    fn serializes_unsupported_router_and_feature_variants() {
+        let unsupported_router =
+            RouterError::UnsupportedRouter("Detected unknown gateway web panel.".into());
+        let router_json =
+            serde_json::to_value(&unsupported_router).expect("UnsupportedRouter should serialize");
+        assert_eq!(router_json["code"], "unsupportedRouter");
+        assert_eq!(
+            router_json["message"],
+            "Unsupported router model or firmware: Detected unknown gateway web panel."
+        );
+
+        let unsupported_feature =
+            RouterError::UnsupportedFeature("PON optical diagnostics unavailable.".into());
+        let feature_json = serde_json::to_value(&unsupported_feature)
+            .expect("UnsupportedFeature should serialize");
+        assert_eq!(feature_json["code"], "unsupportedFeature");
+        assert_eq!(
+            feature_json["message"],
+            "Not supported on this router model or firmware: PON optical diagnostics unavailable."
         );
     }
 }

@@ -1,5 +1,4 @@
 use std::fmt;
-use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
@@ -7,8 +6,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
-use crate::adapters::RouterAdapter;
-use crate::adapters::zte_f670l::ZteF670lAdapter;
+use crate::adapters::registry;
 use crate::diagnostics::{self, DiagnosticRequest, DiagnosticResult};
 use crate::error::RouterError;
 use crate::models::{
@@ -73,6 +71,10 @@ pub struct ConnectRouterPayload {
     pub profile_id: Option<String>,
     #[serde(default)]
     pub profile_name: Option<String>,
+    #[serde(default)]
+    pub login_path: Option<String>,
+    #[serde(default)]
+    pub adapter_id: Option<String>,
 }
 
 impl fmt::Debug for ConnectRouterPayload {
@@ -84,6 +86,8 @@ impl fmt::Debug for ConnectRouterPayload {
             .field("save", &self.save)
             .field("profile_id", &self.profile_id)
             .field("profile_name", &self.profile_name)
+            .field("login_path", &self.login_path)
+            .field("adapter_id", &self.adapter_id)
             .finish()
     }
 }
@@ -104,6 +108,10 @@ pub struct SaveRouterProfilePayload {
     pub password: Option<String>,
     #[serde(default)]
     pub save_password: Option<bool>,
+    #[serde(default)]
+    pub login_path: Option<String>,
+    #[serde(default)]
+    pub adapter_id: Option<String>,
 }
 
 impl fmt::Debug for SaveRouterProfilePayload {
@@ -115,22 +123,30 @@ impl fmt::Debug for SaveRouterProfilePayload {
             .field("username", &self.username)
             .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
             .field("save_password", &self.save_password)
+            .field("login_path", &self.login_path)
+            .field("adapter_id", &self.adapter_id)
             .finish()
     }
 }
 
 /// Shared session-establishment flow used by both manual and saved-credential login.
 ///
-/// Validates the LAN gateway and username, logs out any prior active session cleanly,
-/// authenticates a fresh `ZteF670lAdapter`, and stores the active session in `AppState`.
+/// Validates the LAN gateway, username, optional custom login portal path, and optional adapter ID,
+/// logs out any prior active session cleanly, probes the gateway via [`registry::probe_gateway`]
+/// when `adapter_id` is unset, instantiates the adapter via [`registry::create_adapter`],
+/// authenticates, and stores the active session in `AppState`.
 async fn establish_session(
     state: &AppState,
     gateway: &str,
     username: &str,
     password: &str,
-) -> Result<RouterInfo, RouterError> {
+    login_path: Option<&str>,
+    adapter_id: Option<&str>,
+) -> Result<(RouterInfo, &'static str), RouterError> {
     let validated_gateway = security::validate_gateway_url(gateway)?;
     let normalized_gateway = security::normalize_gateway_str(&validated_gateway);
+    let validated_login_path = security::validate_login_path(login_path)?;
+    let validated_adapter_id = state::validate_optional_adapter_id(adapter_id)?;
 
     let trimmed_user = username.trim();
     if trimmed_user.is_empty() {
@@ -142,10 +158,28 @@ async fn establish_session(
     // Release any prior admin session slot cleanly before starting a new session.
     state.best_effort_logout(LOGOUT_TIMEOUT).await;
 
-    let adapter: Arc<dyn RouterAdapter> = Arc::new(ZteF670lAdapter::new(&normalized_gateway)?);
-    let info = adapter
-        .login(&normalized_gateway, trimmed_user, password)
+    let resolved_adapter_id = match validated_adapter_id.as_deref() {
+        Some(explicit_id) => explicit_id.to_string(),
+        None => registry::probe_gateway(&normalized_gateway, validated_login_path.as_deref())
+            .await?
+            .to_string(),
+    };
+
+    let adapter = registry::create_adapter(&resolved_adapter_id, &normalized_gateway)?;
+    let canonical_adapter_id = adapter.adapter_id();
+    let mut info = adapter
+        .login(
+            &normalized_gateway,
+            trimmed_user,
+            password,
+            validated_login_path.as_deref(),
+        )
         .await?;
+    if info.capabilities.adapter_id.trim().is_empty()
+        || info.capabilities.adapter_label.trim().is_empty()
+    {
+        info.capabilities = adapter.capabilities();
+    }
 
     state
         .set_session(
@@ -156,7 +190,7 @@ async fn establish_session(
         )
         .await;
 
-    Ok(info)
+    Ok((info, canonical_adapter_id))
 }
 
 fn validate_non_empty_id<'a>(
@@ -214,11 +248,16 @@ pub async fn connect_router(
     state: State<'_, AppState>,
     payload: ConnectRouterPayload,
 ) -> Result<RouterInfo, RouterError> {
-    let info = establish_session(
+    let validated_login_path = security::validate_login_path(payload.login_path.as_deref())?;
+    let validated_adapter_id = state::validate_optional_adapter_id(payload.adapter_id.as_deref())?;
+
+    let (info, resolved_adapter_id) = establish_session(
         &state,
         &payload.gateway,
         &payload.username,
         &payload.password,
+        validated_login_path.as_deref(),
+        validated_adapter_id.as_deref(),
     )
     .await?;
 
@@ -263,6 +302,8 @@ pub async fn connect_router(
             username: trimmed_user.to_string(),
             has_saved_password: true,
             last_connected_at: Some(current_epoch_ms()),
+            login_path: validated_login_path,
+            adapter_id: Some(resolved_adapter_id.to_string()),
         };
         let _ = state::upsert_saved_profile(&app, profile)?;
     }
@@ -291,9 +332,21 @@ pub async fn connect_saved_router(
             )
         })?;
 
-    let info =
-        establish_session(&state, &profile.gateway_url, &profile.username, &password).await?;
-    let _ = state::touch_profile_last_connected(&app, &profile.id, current_epoch_ms());
+    let (info, resolved_adapter_id) = establish_session(
+        &state,
+        &profile.gateway_url,
+        &profile.username,
+        &password,
+        profile.login_path.as_deref(),
+        profile.adapter_id.as_deref(),
+    )
+    .await?;
+    let _ = state::touch_profile_last_connected(
+        &app,
+        &profile.id,
+        current_epoch_ms(),
+        Some(resolved_adapter_id),
+    );
     Ok(info)
 }
 
@@ -321,9 +374,21 @@ pub async fn connect_saved_profile(
             )
         })?;
 
-    let info =
-        establish_session(&state, &profile.gateway_url, &profile.username, &password).await?;
-    let _ = state::touch_profile_last_connected(&app, &profile.id, current_epoch_ms());
+    let (info, resolved_adapter_id) = establish_session(
+        &state,
+        &profile.gateway_url,
+        &profile.username,
+        &password,
+        profile.login_path.as_deref(),
+        profile.adapter_id.as_deref(),
+    )
+    .await?;
+    let _ = state::touch_profile_last_connected(
+        &app,
+        &profile.id,
+        current_epoch_ms(),
+        Some(resolved_adapter_id),
+    );
     Ok(info)
 }
 
@@ -350,6 +415,8 @@ pub async fn get_saved_profile(app: AppHandle) -> Result<Option<SavedProfile>, R
         gateway_url: profile.gateway_url,
         username: profile.username,
         has_saved_password,
+        login_path: profile.login_path,
+        adapter_id: profile.adapter_id,
     }))
 }
 
@@ -386,6 +453,8 @@ pub async fn save_router_profile(
             "Username cannot be empty or contain control characters.".into(),
         ));
     }
+    let validated_login_path = security::validate_login_path(payload.login_path.as_deref())?;
+    let validated_adapter_id = state::validate_optional_adapter_id(payload.adapter_id.as_deref())?;
 
     let existing_store = state::load_saved_profiles(&app)?;
     let requested_id = payload
@@ -424,17 +493,20 @@ pub async fn save_router_profile(
         )
     };
 
-    let existing_last_connected = if !requested_id.is_empty() {
-        existing_store
-            .find_by_id(&requested_id)
-            .and_then(|p| p.last_connected_at)
+    let existing_profile = if !requested_id.is_empty() {
+        existing_store.find_by_id(&requested_id)
     } else {
         existing_store
             .profiles
             .iter()
             .find(|p| p.gateway_url == validated_gateway && p.username == trimmed_user)
-            .and_then(|p| p.last_connected_at)
     };
+    let existing_last_connected = existing_profile.and_then(|p| p.last_connected_at);
+    let resolved_adapter_id = validated_adapter_id.or_else(|| {
+        existing_profile
+            .filter(|p| p.gateway_url == validated_gateway)
+            .and_then(|p| p.adapter_id.clone())
+    });
 
     let profile = SavedRouterProfile {
         id: requested_id,
@@ -443,6 +515,8 @@ pub async fn save_router_profile(
         username: trimmed_user.to_string(),
         has_saved_password,
         last_connected_at: existing_last_connected,
+        login_path: validated_login_path,
+        adapter_id: resolved_adapter_id,
     };
 
     state::upsert_saved_profile(&app, profile)
@@ -509,7 +583,9 @@ pub async fn fetch_dashboard_state(
     let wifi = adapter.get_wifi_networks().await?;
     let parental_controls = match adapter.get_parental_controls().await {
         Ok(rules) => rules,
-        Err(RouterError::UnsupportedPrivilege(_)) => Vec::new(),
+        Err(RouterError::UnsupportedPrivilege(_) | RouterError::UnsupportedFeature(_)) => {
+            Vec::new()
+        }
         Err(err) => return Err(err),
     };
     let raw_status = adapter.get_status().await?;
@@ -1099,11 +1175,15 @@ mod tests {
             save: true,
             profile_id: Some("profile-abc123".into()),
             profile_name: Some("Home Fiber".into()),
+            login_path: Some("/PLDTadminLogin".into()),
+            adapter_id: Some("zte_lua_v9".into()),
         };
 
         let debug_str = format!("{payload:?}");
         assert!(debug_str.contains("https://192.168.1.1"));
         assert!(debug_str.contains("admin"));
+        assert!(debug_str.contains("/PLDTadminLogin"));
+        assert!(debug_str.contains("zte_lua_v9"));
         assert!(debug_str.contains("[REDACTED]"));
         assert!(!debug_str.contains("SuperSecretRouterPassword!99"));
     }
@@ -1118,12 +1198,16 @@ mod tests {
         assert!(!legacy.save);
         assert_eq!(legacy.profile_id, None);
         assert_eq!(legacy.profile_name, None);
+        assert_eq!(legacy.login_path, None);
+        assert_eq!(legacy.adapter_id, None);
 
-        let extended_json = r#"{"gateway":"https://192.168.1.1","username":"admin","password":"secret","save":true,"profileId":"profile-1","profileName":"Office"}"#;
+        let extended_json = r#"{"gateway":"https://192.168.1.1","username":"admin","password":"secret","save":true,"profileId":"profile-1","profileName":"Office","loginPath":"/PLDTadminLogin","adapterId":"zte_lua_v9"}"#;
         let extended: ConnectRouterPayload = serde_json::from_str(extended_json)
             .expect("extended ConnectRouterPayload should deserialize");
         assert_eq!(extended.profile_id.as_deref(), Some("profile-1"));
         assert_eq!(extended.profile_name.as_deref(), Some("Office"));
+        assert_eq!(extended.login_path.as_deref(), Some("/PLDTadminLogin"));
+        assert_eq!(extended.adapter_id.as_deref(), Some("zte_lua_v9"));
     }
 
     #[test]
@@ -1135,22 +1219,62 @@ mod tests {
             username: "admin".into(),
             password: Some("UltraSecretKeychainPass!42".into()),
             save_password: Some(true),
+            login_path: Some("/fh".into()),
+            adapter_id: Some("zte_lua_v9".into()),
         };
         let debug_str = format!("{payload:?}");
         assert!(debug_str.contains("Home Router"));
+        assert!(debug_str.contains("/fh"));
+        assert!(debug_str.contains("zte_lua_v9"));
         assert!(debug_str.contains("[REDACTED]"));
         assert!(!debug_str.contains("UltraSecretKeychainPass!42"));
+
+        let json = r#"{"name":"Home Router","gatewayUrl":"https://192.168.1.1","username":"admin","loginPath":"/PLDTadminLogin","adapterId":"zte_lua_v9"}"#;
+        let parsed: SaveRouterProfilePayload = serde_json::from_str(json)
+            .expect("SaveRouterProfilePayload with loginPath and adapterId should deserialize");
+        assert_eq!(parsed.login_path.as_deref(), Some("/PLDTadminLogin"));
+        assert_eq!(parsed.adapter_id.as_deref(), Some("zte_lua_v9"));
     }
 
     #[tokio::test]
-    async fn establish_session_rejects_public_gateway_and_empty_username() {
+    async fn establish_session_rejects_public_gateway_empty_username_and_bad_login_path() {
         let state = AppState::new();
 
-        let bad_gw = establish_session(&state, "https://8.8.8.8", "admin", "password").await;
+        let bad_gw =
+            establish_session(&state, "https://8.8.8.8", "admin", "password", None, None).await;
         assert!(matches!(bad_gw, Err(RouterError::InvalidGateway(_))));
 
-        let bad_user = establish_session(&state, "https://192.168.1.1", "   ", "password").await;
+        let bad_user =
+            establish_session(&state, "https://192.168.1.1", "   ", "password", None, None).await;
         assert!(matches!(bad_user, Err(RouterError::ValidationError(_))));
+
+        let bad_login_path = establish_session(
+            &state,
+            "https://192.168.1.1",
+            "admin",
+            "password",
+            Some("/../etc"),
+            None,
+        )
+        .await;
+        assert!(matches!(
+            bad_login_path,
+            Err(RouterError::ValidationError(_))
+        ));
+
+        let unsupported_adapter = establish_session(
+            &state,
+            "https://192.168.1.1",
+            "admin",
+            "password",
+            None,
+            Some("unknown_vendor_v1"),
+        )
+        .await;
+        assert!(matches!(
+            unsupported_adapter,
+            Err(RouterError::UnsupportedRouter(_))
+        ));
     }
 
     #[test]

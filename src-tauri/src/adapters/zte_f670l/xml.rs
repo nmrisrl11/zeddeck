@@ -8,10 +8,10 @@ use crate::error::RouterError;
 use crate::models::{
     BandSteeringConfig, ConnectedDevice, DeviceInterface, DhcpPoolConfig, DhcpStaticLease,
     DmzConfig, FirewallLevel, LanPortStatus, NearbyWifiNetwork, ParentalControlAction,
-    ParentalControlRule, PonOpticalInfo, PortForwardingProtocol, PortForwardingRule, RouterInfo,
-    RouterLogState, UpnpConfig, UrlFilterMode, UrlFilterRule, WanConnectionStatus, WifiBand,
-    WifiNetwork, WifiRadioRfConfig, WifiRadioSchedule, WifiRadioState, WlanMacFilterMode,
-    WlanMacFilterPolicy, WlanMacFilterRule,
+    ParentalControlRule, PonOpticalInfo, PortForwardingProtocol, PortForwardingRule,
+    RouterCapabilities, RouterInfo, RouterLogState, UpnpConfig, UrlFilterMode, UrlFilterRule,
+    WanConnectionStatus, WifiBand, WifiNetwork, WifiRadioRfConfig, WifiRadioSchedule,
+    WifiRadioState, WlanMacFilterMode, WlanMacFilterPolicy, WlanMacFilterRule,
 };
 
 use super::crypto;
@@ -225,10 +225,28 @@ fn decode_tag_name(raw: &[u8]) -> Result<String, RouterError> {
         .map_err(|_| RouterError::ParseError("Invalid UTF-8 XML tag name.".into()))
 }
 
+fn is_unsupported_error_str(err_str: &str) -> bool {
+    let trimmed = err_str.trim();
+    trimmed.eq_ignore_ascii_case("NoSuchPage")
+        || trimmed.eq_ignore_ascii_case("InvalidTag")
+        || trimmed.eq_ignore_ascii_case("NoSuchTag")
+        || trimmed.eq_ignore_ascii_case("NotSupport")
+        || trimmed.eq_ignore_ascii_case("NotSupported")
+        || trimmed.eq_ignore_ascii_case("NoSuchObject")
+        || trimmed.eq_ignore_ascii_case("ObjectNotExist")
+        || trimmed.eq_ignore_ascii_case("PageNotFound")
+        || trimmed.eq_ignore_ascii_case("InvalidMenu")
+}
+
 fn check_doc_error(doc: &ZteXmlDocument) -> Result<(), RouterError> {
     if let Some(err_str) = doc.error_str.as_deref() {
         if err_str.eq_ignore_ascii_case("SessionTimeout") {
             return Err(RouterError::SessionExpired);
+        }
+        if is_unsupported_error_str(err_str) {
+            return Err(RouterError::UnsupportedFeature(format!(
+                "Router firmware does not expose this feature ({err_str})."
+            )));
         }
         if !err_str.is_empty() && !err_str.eq_ignore_ascii_case("SUCC") {
             return Err(RouterError::ParseError(format!(
@@ -347,8 +365,45 @@ pub(super) fn is_field_encoded(xml: &str, field_name: &str) -> bool {
         .is_some_and(|doc| doc.encoded_fields.contains(field_name))
 }
 
+/// Returns `true` when an HTML/XML/JSON body indicates an ISP-omitted or missing `_tag`
+/// (distinct from `SessionTimeout` and account privilege denials).
+pub(super) fn is_unsupported_tag_body(body: &str) -> bool {
+    if is_session_timeout(body) {
+        return false;
+    }
+
+    let trimmed = body.trim_start();
+    if trimmed.starts_with('{') {
+        return serde_json::from_str::<serde_json::Value>(trimmed)
+            .ok()
+            .and_then(|v| {
+                v.get("IF_ERRORSTR")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            })
+            .is_some_and(|s| is_unsupported_error_str(&s));
+    }
+
+    if let Ok(doc) = parse_zte_xml(body)
+        && doc
+            .error_str
+            .as_deref()
+            .is_some_and(is_unsupported_error_str)
+    {
+        return true;
+    }
+
+    // Plain HTML/text error responses returned by ISP builds that omit an optional view `_tag`.
+    !body.contains("<OBJ_")
+        && (body.contains("NoSuchPage")
+            || body.contains("InvalidTag")
+            || body.contains("NoSuchTag")
+            || body.contains("PageNotFound"))
+}
+
 /// Validates `<IF_ERRORSTR>` in any ZTE XML response (or `IF_ERRORSTR` in JSON endpoints such as
-/// `isolation_model.lua`), returning `SessionExpired` on timeout or `ParseError` on any non-`SUCC` error status.
+/// `isolation_model.lua`), returning `SessionExpired` on timeout, `UnsupportedFeature` on missing
+/// `_tag` markers, or `ParseError` on any other non-`SUCC` error status.
 pub(super) fn check_xml_error(body: &str) -> Result<(), RouterError> {
     let trimmed = body.trim_start();
     if trimmed.starts_with('{') {
@@ -357,6 +412,11 @@ pub(super) fn check_xml_error(body: &str) -> Result<(), RouterError> {
         if let Some(err_str) = val.get("IF_ERRORSTR").and_then(serde_json::Value::as_str) {
             if err_str.eq_ignore_ascii_case("SessionTimeout") {
                 return Err(RouterError::SessionExpired);
+            }
+            if is_unsupported_error_str(err_str) {
+                return Err(RouterError::UnsupportedFeature(format!(
+                    "Router firmware does not expose this feature ({err_str})."
+                )));
             }
             if !err_str.is_empty() && !err_str.eq_ignore_ascii_case("SUCC") {
                 return Err(RouterError::ParseError(format!(
@@ -667,8 +727,8 @@ pub(super) fn parse_router_status(
 
     let dev_info = doc.instances("OBJ_DEVINFO_ID").first();
     let model = dev_info
-        .and_then(|inst| non_empty(inst, "ModelName"))
-        .unwrap_or_else(|| "ZTE F670L".into());
+        .and_then(|inst| non_empty(inst, "ModelName").or_else(|| non_empty(inst, "ProductClass")))
+        .unwrap_or_else(|| "ZTE Router".into());
     let firmware_version = dev_info.and_then(|inst| non_empty(inst, "SoftwareVer"));
     let hardware_version = dev_info.and_then(|inst| non_empty(inst, "HardwareVer"));
 
@@ -689,6 +749,7 @@ pub(super) fn parse_router_status(
             firmware_version,
             hardware_version,
             serial_number,
+            capabilities: RouterCapabilities::zte_lua_v9_full(),
         },
         uptime_seconds,
     ))
@@ -2603,6 +2664,53 @@ mod tests {
         assert_eq!(m_uptime, Some(93784));
         assert_eq!(cpu, Some(10));
         assert_eq!(mem, Some(41));
+    }
+
+    #[test]
+    fn preserves_sibling_zte_model_names_and_maps_missing_tag_errors_to_unsupported_feature() {
+        for sibling_model in ["F670", "F680", "F6600P", "F6605P"] {
+            let xml = format!(
+                r#"<ajax_response_xml_root>
+                    <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+                    <OBJ_DEVINFO_ID>
+                        <Instance>
+                            <ParaName>ModelName</ParaName><ParaValue>{sibling_model}</ParaValue>
+                            <ParaName>SoftwareVer</ParaName><ParaValue>V9.1.10P1N2</ParaValue>
+                        </Instance>
+                    </OBJ_DEVINFO_ID>
+                </ajax_response_xml_root>"#
+            );
+            let (info, _) = parse_router_status(&xml, "http://192.168.100.1")
+                .expect("sibling ZTE model XML should parse");
+            assert_eq!(info.model, sibling_model);
+            assert_eq!(info.gateway_url, "http://192.168.100.1");
+            assert_eq!(info.capabilities.adapter_id, "zte_lua_v9");
+        }
+
+        // Missing _tag markers map to UnsupportedFeature (distinct from SessionExpired & ParseError).
+        for marker in ["NoSuchPage", "InvalidTag", "NoSuchTag", "NotSupported"] {
+            let err_xml = format!(
+                "<ajax_response_xml_root><IF_ERRORSTR>{marker}</IF_ERRORSTR></ajax_response_xml_root>"
+            );
+            assert!(is_unsupported_tag_body(&err_xml));
+            assert!(matches!(
+                check_xml_error(&err_xml),
+                Err(RouterError::UnsupportedFeature(_))
+            ));
+
+            let err_json = format!(r#"{{"IF_ERRORSTR":"{marker}"}}"#);
+            assert!(is_unsupported_tag_body(&err_json));
+            assert!(matches!(
+                check_xml_error(&err_json),
+                Err(RouterError::UnsupportedFeature(_))
+            ));
+        }
+
+        assert!(is_unsupported_tag_body(
+            "<html><body>NoSuchPage</body></html>"
+        ));
+        assert!(!is_unsupported_tag_body(FIXTURE_SESSION_TIMEOUT));
+        assert!(!is_unsupported_tag_body(FIXTURE_ROUTER_STATUS));
     }
 
     #[test]

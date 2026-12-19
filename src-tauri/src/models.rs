@@ -2,6 +2,65 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+/// Normalized feature capability matrix reported by a router adapter on connect.
+///
+/// Distinguishes hardware/firmware feature support from account-level privilege
+/// restrictions (`RouterError::UnsupportedPrivilege`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterCapabilities {
+    pub adapter_id: String,
+    pub adapter_label: String,
+    pub pon_optical: bool,
+    pub dhcp_static_leases: bool,
+    pub wifi_networks: bool,
+    pub wifi_radio_advanced: bool,
+    pub wifi_manual_rf: bool,
+    pub wifi_nearby_scan: bool,
+    pub wlan_mac_filter: bool,
+    pub scheduled_blocking: bool,
+    pub port_forwarding: bool,
+    pub url_filter: bool,
+    pub router_security: bool,
+    pub ddns: bool,
+    pub router_diagnostics: bool,
+    pub router_logs: bool,
+    pub admin_password_change: bool,
+    pub reboot: bool,
+}
+
+impl RouterCapabilities {
+    /// Full capability matrix for the ZTE Lua/XML (`V9+`) adapter family.
+    pub fn zte_lua_v9_full() -> Self {
+        Self {
+            adapter_id: "zte_lua_v9".into(),
+            adapter_label: "ZTE Lua/XML (V9+)".into(),
+            pon_optical: true,
+            dhcp_static_leases: true,
+            wifi_networks: true,
+            wifi_radio_advanced: true,
+            wifi_manual_rf: true,
+            wifi_nearby_scan: true,
+            wlan_mac_filter: true,
+            scheduled_blocking: true,
+            port_forwarding: true,
+            url_filter: true,
+            router_security: true,
+            ddns: true,
+            router_diagnostics: true,
+            router_logs: true,
+            admin_password_change: true,
+            reboot: true,
+        }
+    }
+}
+
+impl Default for RouterCapabilities {
+    fn default() -> Self {
+        Self::zte_lua_v9_full()
+    }
+}
+
 /// Normalized router hardware & firmware metadata returned after login.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,6 +70,8 @@ pub struct RouterInfo {
     pub firmware_version: Option<String>,
     pub hardware_version: Option<String>,
     pub serial_number: Option<String>,
+    #[serde(default)]
+    pub capabilities: RouterCapabilities,
 }
 
 /// High-level router health and connected-client counts for the Overview dashboard.
@@ -755,6 +816,10 @@ pub struct SavedProfile {
     pub gateway_url: String,
     pub username: String,
     pub has_saved_password: bool,
+    #[serde(default)]
+    pub login_path: Option<String>,
+    #[serde(default)]
+    pub adapter_id: Option<String>,
 }
 
 #[cfg(test)]
@@ -1373,5 +1438,83 @@ mod tests {
         )
         .expect("DdnsUpdatePayload without optional password should deserialize");
         assert_eq!(no_pass_payload.password, None);
+    }
+
+    #[test]
+    fn router_capabilities_and_router_info_match_camel_case_contract() {
+        let caps = RouterCapabilities::default();
+        assert_eq!(caps, RouterCapabilities::zte_lua_v9_full());
+        assert_eq!(caps.adapter_id, "zte_lua_v9");
+        assert_eq!(caps.adapter_label, "ZTE Lua/XML (V9+)");
+
+        let json = serde_json::to_value(&caps).expect("RouterCapabilities should serialize");
+        let obj = json
+            .as_object()
+            .expect("RouterCapabilities JSON should be an object");
+        assert_eq!(obj.len(), 18);
+        assert_eq!(json["adapterId"], "zte_lua_v9");
+        assert_eq!(json["adapterLabel"], "ZTE Lua/XML (V9+)");
+        assert_eq!(json["ponOptical"], true);
+        assert_eq!(json["dhcpStaticLeases"], true);
+        assert_eq!(json["wifiNetworks"], true);
+        assert_eq!(json["wifiRadioAdvanced"], true);
+        assert_eq!(json["wifiManualRf"], true);
+        assert_eq!(json["wifiNearbyScan"], true);
+        assert_eq!(json["wlanMacFilter"], true);
+        assert_eq!(json["scheduledBlocking"], true);
+        assert_eq!(json["portForwarding"], true);
+        assert_eq!(json["urlFilter"], true);
+        assert_eq!(json["routerSecurity"], true);
+        assert_eq!(json["ddns"], true);
+        assert_eq!(json["routerDiagnostics"], true);
+        assert_eq!(json["routerLogs"], true);
+        assert_eq!(json["adminPasswordChange"], true);
+        assert_eq!(json["reboot"], true);
+
+        // Legacy RouterInfo JSON without `capabilities` defaults to zte_lua_v9_full().
+        let legacy_info_json = r#"{
+            "model": "ZTE F670L",
+            "gatewayUrl": "https://192.168.1.1",
+            "firmwareVersion": "V9.0.10P1N1",
+            "hardwareVersion": "V9.0",
+            "serialNumber": "ZTEGC1234567"
+        }"#;
+        let parsed_info: RouterInfo = serde_json::from_str(legacy_info_json)
+            .expect("legacy RouterInfo without capabilities should deserialize");
+        assert_eq!(
+            parsed_info.capabilities,
+            RouterCapabilities::zte_lua_v9_full()
+        );
+
+        let info_json = serde_json::to_value(&parsed_info).expect("RouterInfo should serialize");
+        assert_eq!(info_json["capabilities"]["adapterId"], "zte_lua_v9");
+        assert_eq!(info_json["capabilities"]["ponOptical"], true);
+    }
+
+    #[test]
+    fn saved_profile_supports_optional_login_path_and_adapter_id() {
+        let legacy_json = r#"{
+            "gatewayUrl": "https://192.168.1.1",
+            "username": "admin",
+            "hasSavedPassword": true
+        }"#;
+        let legacy: SavedProfile = serde_json::from_str(legacy_json)
+            .expect("legacy SavedProfile without loginPath/adapterId should deserialize");
+        assert_eq!(legacy.login_path, None);
+        assert_eq!(legacy.adapter_id, None);
+
+        let full = SavedProfile {
+            gateway_url: "https://192.168.1.1".into(),
+            username: "adminpldt".into(),
+            has_saved_password: true,
+            login_path: Some("/PLDTadminLogin".into()),
+            adapter_id: Some("zte_lua_v9".into()),
+        };
+        let json = serde_json::to_value(&full).expect("SavedProfile should serialize");
+        assert_eq!(json["gatewayUrl"], "https://192.168.1.1");
+        assert_eq!(json["username"], "adminpldt");
+        assert_eq!(json["hasSavedPassword"], true);
+        assert_eq!(json["loginPath"], "/PLDTadminLogin");
+        assert_eq!(json["adapterId"], "zte_lua_v9");
     }
 }

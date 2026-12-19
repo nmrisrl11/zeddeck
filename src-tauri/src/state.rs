@@ -44,6 +44,10 @@ pub struct SavedRouterProfile {
     pub has_saved_password: bool,
     #[serde(default)]
     pub last_connected_at: Option<u64>,
+    #[serde(default)]
+    pub login_path: Option<String>,
+    #[serde(default)]
+    pub adapter_id: Option<String>,
 }
 
 impl SavedRouterProfile {
@@ -53,6 +57,8 @@ impl SavedRouterProfile {
             gateway_url: self.gateway_url.clone(),
             username: self.username.clone(),
             has_saved_password: self.has_saved_password,
+            login_path: self.login_path.clone(),
+            adapter_id: self.adapter_id.clone(),
         }
     }
 }
@@ -279,6 +285,33 @@ fn validate_optional_profile_id(id: &str) -> Result<String, RouterError> {
     Ok(trimmed.to_string())
 }
 
+/// Validates and normalizes an optional router adapter identifier (e.g. `"zte_lua_v9"`).
+pub fn validate_optional_adapter_id(input: Option<&str>) -> Result<Option<String>, RouterError> {
+    let Some(raw) = input else {
+        return Ok(None);
+    };
+    if raw.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Router adapter identifier cannot contain control characters.".into(),
+        ));
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err(RouterError::ValidationError(
+            "Router adapter identifier may only contain letters, digits, '_', and '-' (max 64 chars)."
+                .into(),
+        ));
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
 fn unique_profile_id(store: &SavedProfilesStore, gateway_url: &str, username: &str) -> String {
     let base = generate_profile_id(gateway_url, username);
     if store.find_by_id(&base).is_none() {
@@ -380,6 +413,13 @@ fn load_saved_profiles_from_dir(config_dir: &Path) -> Result<SavedProfilesStore,
     let id = generate_profile_id(&normalized_gateway, &username);
     let name = default_profile_name(&normalized_gateway);
 
+    let login_path = security::validate_login_path(legacy.login_path.as_deref())
+        .ok()
+        .flatten();
+    let adapter_id = validate_optional_adapter_id(legacy.adapter_id.as_deref())
+        .ok()
+        .flatten();
+
     let migrated = SavedRouterProfile {
         id: id.clone(),
         name,
@@ -387,6 +427,8 @@ fn load_saved_profiles_from_dir(config_dir: &Path) -> Result<SavedProfilesStore,
         username,
         has_saved_password: legacy.has_saved_password,
         last_connected_at: None,
+        login_path,
+        adapter_id,
     };
 
     let store = SavedProfilesStore {
@@ -407,6 +449,8 @@ fn upsert_saved_profile_in_dir(
     let validated_gateway =
         security::normalize_gateway_str(&security::validate_gateway_url(&profile.gateway_url)?);
     let validated_username = validate_profile_username(&profile.username)?;
+    let validated_login_path = security::validate_login_path(profile.login_path.as_deref())?;
+    let validated_adapter_id = validate_optional_adapter_id(profile.adapter_id.as_deref())?;
 
     let mut store = load_saved_profiles_from_dir(config_dir)?;
 
@@ -438,6 +482,8 @@ fn upsert_saved_profile_in_dir(
             username: validated_username,
             has_saved_password: profile.has_saved_password,
             last_connected_at,
+            login_path: validated_login_path,
+            adapter_id: validated_adapter_id,
         };
         store.profiles[idx] = updated.clone();
         updated
@@ -459,6 +505,8 @@ fn upsert_saved_profile_in_dir(
             username: validated_username,
             has_saved_password: profile.has_saved_password,
             last_connected_at: profile.last_connected_at,
+            login_path: validated_login_path,
+            adapter_id: validated_adapter_id,
         };
         store.profiles.push(created.clone());
         created
@@ -500,22 +548,28 @@ fn delete_saved_profile_by_id_in_dir(
     Ok(Some(removed))
 }
 
-/// Updates `last_connected_at` (Unix epoch milliseconds) and marks `profile_id` active.
+/// Updates `last_connected_at` (Unix epoch milliseconds), optionally persists the resolved
+/// `adapter_id`, and marks `profile_id` active.
 fn touch_profile_last_connected_in_dir(
     config_dir: &Path,
     profile_id: &str,
     timestamp_ms: u64,
+    adapter_id: Option<&str>,
 ) -> Result<Option<SavedRouterProfile>, RouterError> {
     let trimmed_id = profile_id.trim();
     if trimmed_id.is_empty() || trimmed_id.chars().any(char::is_control) {
         return Ok(None);
     }
+    let validated_adapter_id = validate_optional_adapter_id(adapter_id)?;
 
     let mut store = load_saved_profiles_from_dir(config_dir)?;
     let Some(profile) = store.profiles.iter_mut().find(|p| p.id == trimmed_id) else {
         return Ok(None);
     };
     profile.last_connected_at = Some(timestamp_ms);
+    if let Some(resolved_adapter) = validated_adapter_id {
+        profile.adapter_id = Some(resolved_adapter);
+    }
     let updated = profile.clone();
     store.active_profile_id = Some(updated.id.clone());
 
@@ -574,14 +628,16 @@ pub fn delete_saved_profile_by_id(
     delete_saved_profile_by_id_in_dir(&dir, profile_id)
 }
 
-/// Updates a profile's `last_connected_at` timestamp (Unix epoch ms) and marks it active.
+/// Updates a profile's `last_connected_at` timestamp (Unix epoch ms), optionally backfills
+/// its resolved `adapter_id`, and marks it active.
 pub fn touch_profile_last_connected(
     app: &AppHandle,
     profile_id: &str,
     timestamp_ms: u64,
+    adapter_id: Option<&str>,
 ) -> Result<Option<SavedRouterProfile>, RouterError> {
     let dir = app_config_dir(app)?;
-    touch_profile_last_connected_in_dir(&dir, profile_id, timestamp_ms)
+    touch_profile_last_connected_in_dir(&dir, profile_id, timestamp_ms, adapter_id)
 }
 
 /// Backwards-compatible wrapper returning the active saved profile from `<app_config_dir>/profiles.json`
@@ -603,7 +659,9 @@ mod tests {
 
     use super::*;
     use crate::adapters::BoxFuture;
-    use crate::models::{ConnectedDevice, RouterStatus, WifiNetwork, WifiUpdatePayload};
+    use crate::models::{
+        ConnectedDevice, RouterCapabilities, RouterStatus, WifiNetwork, WifiUpdatePayload,
+    };
 
     static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -649,11 +707,24 @@ mod tests {
     }
 
     impl RouterAdapter for MockAdapter {
+        fn adapter_id(&self) -> &'static str {
+            "zte_lua_v9"
+        }
+
+        fn adapter_label(&self) -> &'static str {
+            "ZTE Lua/XML (V9+)"
+        }
+
+        fn capabilities(&self) -> RouterCapabilities {
+            RouterCapabilities::zte_lua_v9_full()
+        }
+
         fn login<'a>(
             &'a self,
             _gateway: &'a str,
             _username: &'a str,
             _password: &'a str,
+            _login_path: Option<&'a str>,
         ) -> BoxFuture<'a, Result<RouterInfo, RouterError>> {
             Box::pin(async { Err(RouterError::InvalidCredentials) })
         }
@@ -719,6 +790,7 @@ mod tests {
             firmware_version: Some(firmware.into()),
             hardware_version: Some("V9.0".into()),
             serial_number: Some("ZTEGC1234567".into()),
+            capabilities: RouterCapabilities::zte_lua_v9_full(),
         }
     }
 
@@ -731,6 +803,8 @@ mod tests {
             gateway_url: "https://192.168.1.1".into(),
             username: "admin".into(),
             has_saved_password: true,
+            login_path: Some("/PLDTadminLogin".into()),
+            adapter_id: Some("zte_lua_v9".into()),
         };
 
         write_profile_to(&path, &profile).expect("profile write should succeed");
@@ -742,8 +816,8 @@ mod tests {
             .as_object()
             .expect("profile JSON should be an object");
 
-        // Strictly verify only the three non-sensitive keys are persisted.
-        assert_eq!(obj.len(), 3);
+        // Strictly verify only the five non-sensitive keys are persisted.
+        assert_eq!(obj.len(), 5);
         assert_eq!(
             obj.get("gatewayUrl").and_then(|v| v.as_str()),
             Some("https://192.168.1.1")
@@ -752,6 +826,14 @@ mod tests {
         assert_eq!(
             obj.get("hasSavedPassword").and_then(|v| v.as_bool()),
             Some(true)
+        );
+        assert_eq!(
+            obj.get("loginPath").and_then(|v| v.as_str()),
+            Some("/PLDTadminLogin")
+        );
+        assert_eq!(
+            obj.get("adapterId").and_then(|v| v.as_str()),
+            Some("zte_lua_v9")
         );
         assert!(!obj.contains_key("password"));
         assert!(!obj.contains_key("passphrase"));
@@ -783,6 +865,8 @@ mod tests {
             gateway_url: "https://192.168.1.1".into(),
             username: "admin".into(),
             has_saved_password: false,
+            login_path: None,
+            adapter_id: None,
         };
         write_profile_to(&path, &profile).expect("profile write should succeed");
         assert!(path.exists());
@@ -921,6 +1005,8 @@ mod tests {
             gateway_url: "https://192.168.1.1/".into(),
             username: " admin ".into(),
             has_saved_password: true,
+            login_path: None,
+            adapter_id: None,
         };
         write_profile_to(&legacy_path, &legacy).expect("legacy profile write should succeed");
         assert!(!profiles_path.exists());
@@ -939,6 +1025,8 @@ mod tests {
         assert_eq!(migrated.name, "Router (192.168.1.1)");
         assert!(migrated.has_saved_password);
         assert_eq!(migrated.last_connected_at, None);
+        assert_eq!(migrated.login_path, None);
+        assert_eq!(migrated.adapter_id, None);
 
         // Verify zero-secret camelCase JSON schema on disk.
         let raw = fs::read_to_string(&profiles_path).expect("profiles.json should exist");
@@ -948,13 +1036,15 @@ mod tests {
         let first = parsed["profiles"][0]
             .as_object()
             .expect("profile entry should be an object");
-        assert_eq!(first.len(), 6);
+        assert_eq!(first.len(), 8);
         assert!(first.contains_key("id"));
         assert!(first.contains_key("name"));
         assert!(first.contains_key("gatewayUrl"));
         assert!(first.contains_key("username"));
         assert!(first.contains_key("hasSavedPassword"));
         assert!(first.contains_key("lastConnectedAt"));
+        assert!(first.contains_key("loginPath"));
+        assert!(first.contains_key("adapterId"));
         assert!(!first.contains_key("password"));
         assert!(!first.contains_key("secret"));
         assert!(!first.contains_key("token"));
@@ -984,6 +1074,8 @@ mod tests {
                 username: " admin ".into(),
                 has_saved_password: true,
                 last_connected_at: Some(1_700_000_000_000),
+                login_path: Some(" /PLDTadminLogin/ ".into()),
+                adapter_id: Some(" zte_lua_v9 ".into()),
             },
         )
         .expect("creating home profile should succeed");
@@ -991,6 +1083,8 @@ mod tests {
         assert_eq!(home.name, "Home Main");
         assert_eq!(home.gateway_url, "https://192.168.1.1");
         assert_eq!(home.username, "admin");
+        assert_eq!(home.login_path.as_deref(), Some("/PLDTadminLogin"));
+        assert_eq!(home.adapter_id.as_deref(), Some("zte_lua_v9"));
 
         let office = upsert_saved_profile_in_dir(
             &temp.path,
@@ -1001,28 +1095,39 @@ mod tests {
                 username: "adminpldt".into(),
                 has_saved_password: false,
                 last_connected_at: None,
+                login_path: Some("/".into()),
+                adapter_id: None,
             },
         )
         .expect("creating office profile should succeed");
         assert_ne!(home.id, office.id);
+        assert_eq!(office.login_path, None);
+        assert_eq!(office.adapter_id, None);
 
         let store = load_saved_profiles_from_dir(&temp.path).unwrap();
         assert_eq!(store.profiles.len(), 2);
         assert_eq!(store.active_profile_id.as_deref(), Some(office.id.as_str()));
 
-        // Touching last_connected_at on home marks it active again.
-        let touched_home =
-            touch_profile_last_connected_in_dir(&temp.path, &home.id, 1_750_000_000_000)
-                .unwrap()
-                .expect("home profile should be updated");
+        // Touching last_connected_at on home marks it active again and can backfill adapter_id.
+        let touched_home = touch_profile_last_connected_in_dir(
+            &temp.path,
+            &home.id,
+            1_750_000_000_000,
+            Some("zte_lua_v9"),
+        )
+        .unwrap()
+        .expect("home profile should be updated");
         assert_eq!(touched_home.last_connected_at, Some(1_750_000_000_000));
+        assert_eq!(touched_home.adapter_id.as_deref(), Some("zte_lua_v9"));
 
-        // Legacy active helper returns home.
+        // Legacy active helper returns home including login_path and adapter_id.
         let active_legacy = load_active_saved_profile_in_dir(&temp.path)
             .unwrap()
             .expect("active profile should exist");
         assert_eq!(active_legacy.gateway_url, "https://192.168.1.1");
         assert_eq!(active_legacy.username, "admin");
+        assert_eq!(active_legacy.login_path.as_deref(), Some("/PLDTadminLogin"));
+        assert_eq!(active_legacy.adapter_id.as_deref(), Some("zte_lua_v9"));
 
         // Upserting by matching (gateway_url, username) preserves existing id and last_connected_at.
         let updated_home = upsert_saved_profile_in_dir(
@@ -1034,12 +1139,15 @@ mod tests {
                 username: "admin".into(),
                 has_saved_password: true,
                 last_connected_at: None,
+                login_path: Some("/fh".into()),
+                adapter_id: Some("zte_lua_v9".into()),
             },
         )
         .unwrap();
         assert_eq!(updated_home.id, home.id);
         assert_eq!(updated_home.name, "Home Main");
         assert_eq!(updated_home.last_connected_at, Some(1_750_000_000_000));
+        assert_eq!(updated_home.login_path.as_deref(), Some("/fh"));
 
         // Deleting active profile promotes remaining profile.
         delete_active_saved_profile_in_dir(&temp.path).unwrap();
@@ -1065,6 +1173,8 @@ mod tests {
                 username: "admin".into(),
                 has_saved_password: false,
                 last_connected_at: None,
+                login_path: None,
+                adapter_id: None,
             },
         );
         assert!(matches!(bad_gw, Err(RouterError::InvalidGateway(_))));
@@ -1078,6 +1188,8 @@ mod tests {
                 username: "admin".into(),
                 has_saved_password: false,
                 last_connected_at: None,
+                login_path: None,
+                adapter_id: None,
             },
         );
         assert!(matches!(bad_name, Err(RouterError::ValidationError(_))));
@@ -1091,8 +1203,111 @@ mod tests {
                 username: "admin\n".into(),
                 has_saved_password: false,
                 last_connected_at: None,
+                login_path: None,
+                adapter_id: None,
             },
         );
         assert!(matches!(bad_user, Err(RouterError::ValidationError(_))));
+
+        let bad_login_path = upsert_saved_profile_in_dir(
+            &temp.path,
+            SavedRouterProfile {
+                id: String::new(),
+                name: "Home".into(),
+                gateway_url: "https://192.168.1.1".into(),
+                username: "admin".into(),
+                has_saved_password: false,
+                last_connected_at: None,
+                login_path: Some("/../secret".into()),
+                adapter_id: None,
+            },
+        );
+        assert!(matches!(
+            bad_login_path,
+            Err(RouterError::ValidationError(_))
+        ));
+    }
+
+    #[test]
+    fn loads_legacy_profiles_json_without_login_path_or_adapter_id() {
+        let temp = TempDirGuard::new("legacy-profiles-schema");
+        let profiles_path = temp.path.join(PROFILES_FILE_NAME);
+        fs::create_dir_all(&temp.path).expect("temp dir should be created");
+
+        let legacy_json = r#"{
+            "activeProfileId": "profile-legacy1",
+            "profiles": [
+                {
+                    "id": "profile-legacy1",
+                    "name": "Home F670L",
+                    "gatewayUrl": "https://192.168.1.1",
+                    "username": "adminpldt",
+                    "hasSavedPassword": true,
+                    "lastConnectedAt": 1700000000000
+                }
+            ]
+        }"#;
+        fs::write(&profiles_path, legacy_json).expect("legacy profiles.json should be written");
+
+        let store = load_saved_profiles_from_dir(&temp.path)
+            .expect("existing v1.1 profiles.json should load cleanly");
+        assert_eq!(store.active_profile_id.as_deref(), Some("profile-legacy1"));
+        assert_eq!(store.profiles.len(), 1);
+        assert_eq!(store.profiles[0].login_path, None);
+        assert_eq!(store.profiles[0].adapter_id, None);
+    }
+
+    #[test]
+    fn persists_and_clears_login_path_on_saved_profiles() {
+        let temp = TempDirGuard::new("login-path-persist");
+
+        let saved = upsert_saved_profile_in_dir(
+            &temp.path,
+            SavedRouterProfile {
+                id: String::new(),
+                name: "PLDT Fiber".into(),
+                gateway_url: "https://192.168.1.1".into(),
+                username: "adminpldt".into(),
+                has_saved_password: true,
+                last_connected_at: None,
+                login_path: Some("/PLDTadminLogin/".into()),
+                adapter_id: Some("zte_lua_v9".into()),
+            },
+        )
+        .expect("saving profile with login_path should succeed");
+        assert_eq!(saved.login_path.as_deref(), Some("/PLDTadminLogin"));
+        assert_eq!(saved.adapter_id.as_deref(), Some("zte_lua_v9"));
+
+        // Reload from disk to confirm persistence.
+        let reloaded = load_saved_profiles_from_dir(&temp.path).expect("reload should succeed");
+        assert_eq!(
+            reloaded.profiles[0].login_path.as_deref(),
+            Some("/PLDTadminLogin")
+        );
+        assert_eq!(
+            reloaded.profiles[0].adapter_id.as_deref(),
+            Some("zte_lua_v9")
+        );
+
+        // Clearing login_path back to root "/" persists None.
+        let cleared = upsert_saved_profile_in_dir(
+            &temp.path,
+            SavedRouterProfile {
+                id: saved.id.clone(),
+                name: "PLDT Fiber".into(),
+                gateway_url: "https://192.168.1.1".into(),
+                username: "adminpldt".into(),
+                has_saved_password: true,
+                last_connected_at: None,
+                login_path: Some("/".into()),
+                adapter_id: Some("zte_lua_v9".into()),
+            },
+        )
+        .expect("clearing login_path should succeed");
+        assert_eq!(cleared.login_path, None);
+
+        let reloaded_after_clear =
+            load_saved_profiles_from_dir(&temp.path).expect("reload should succeed");
+        assert_eq!(reloaded_after_clear.profiles[0].login_path, None);
     }
 }

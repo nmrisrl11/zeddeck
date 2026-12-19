@@ -8,11 +8,34 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::error::RouterError;
+use crate::security;
 
 use super::xml;
 
-const PLDT_SUPERADMIN_USERNAME: &str = "adminpldt";
-const PLDT_SUPERADMIN_PATH: &str = "/PLDTadminLogin";
+/// Data-driven ISP portal path rule mapping a known superadmin username to its
+/// default custom login path. If a mapped path returns HTTP `404` on a router,
+/// priming gracefully falls back to `/` instead of hard-failing non-PLDT builds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct IspPortalRule {
+    username: &'static str,
+    portal_path: &'static str,
+}
+
+const ISP_PORTAL_RULES: &[IspPortalRule] = &[IspPortalRule {
+    username: "adminpldt",
+    portal_path: "/PLDTadminLogin",
+}];
+
+/// 3-layer login portal resolution plan for ZTE Lua/XML (`V9+`) gateways.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum LoginPortalPlan {
+    /// Layer 1: Explicit user-configured custom portal path (HTTP `404` returns an actionable error).
+    Explicit(String),
+    /// Layer 2: Data-driven ISP table guess (HTTP `404` gracefully falls back to `/`).
+    Mapped(&'static str),
+    /// Layer 3: Gateway root `/` default (no custom portal priming needed).
+    Root,
+}
 
 /// Deserializes a JSON boolean that ZTE firmware may encode as `bool`, `0`/`1`, or `"true"`/`"false"`.
 fn deserialize_flexible_bool<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
@@ -110,34 +133,91 @@ pub(super) fn build_query_url(base_url: &Url, params: &[(&str, &str)]) -> Result
     Ok(url)
 }
 
-/// Returns `true` when `username` targets the PLDT ZTE F670L superadmin portal (`/PLDTadminLogin`).
-fn is_superadmin_username(username: &str) -> bool {
-    username
-        .trim()
-        .eq_ignore_ascii_case(PLDT_SUPERADMIN_USERNAME)
+/// Looks up a data-driven ISP portal path for `username` (case-insensitive).
+fn lookup_isp_portal_path(username: &str) -> Option<&'static str> {
+    let trimmed = username.trim();
+    ISP_PORTAL_RULES
+        .iter()
+        .find(|rule| trimmed.eq_ignore_ascii_case(rule.username))
+        .map(|rule| rule.portal_path)
 }
 
-/// Returns the router portal shell URL for `username`:
-/// `<gateway>/PLDTadminLogin` for `adminpldt` (case-insensitive), or `<gateway>/` for standard `admin`.
-pub(super) fn portal_shell_url(base_url: &Url, username: &str) -> Url {
+/// Resolves the 3-layer login portal plan:
+/// 1. Explicit `login_path` override (validated via [`security::validate_login_path`]).
+/// 2. Data-driven [`ISP_PORTAL_RULES`] mapping (e.g. `adminpldt` -> `/PLDTadminLogin`).
+/// 3. Root `/` default for all other accounts (`admin`, `telecomadmin`, `user`, etc.).
+pub(super) fn resolve_login_portal_plan(
+    username: &str,
+    explicit_login_path: Option<&str>,
+) -> Result<LoginPortalPlan, RouterError> {
+    if let Some(validated) = security::validate_login_path(explicit_login_path)? {
+        return Ok(LoginPortalPlan::Explicit(validated));
+    }
+
+    if let Some(mapped) = lookup_isp_portal_path(username) {
+        return Ok(LoginPortalPlan::Mapped(mapped));
+    }
+
+    Ok(LoginPortalPlan::Root)
+}
+
+/// Builds the portal shell URL (`<gateway><path>`) for `effective_path` (or `/` when `None`),
+/// preserving both `http://` and `https://` schemes and custom ports.
+pub(super) fn portal_shell_url_for_path(base_url: &Url, effective_path: Option<&str>) -> Url {
     let mut url = base_url.clone();
     url.set_query(None);
     url.set_fragment(None);
-    if is_superadmin_username(username) {
-        url.set_path(PLDT_SUPERADMIN_PATH);
-    } else {
-        url.set_path("/");
-    }
+    let path = effective_path
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .unwrap_or("/");
+    url.set_path(path);
     url
 }
 
-/// Returns the `Referer` header value to attach to login/portal requests for `username`:
-/// `Some("<gateway>/PLDTadminLogin")` for `adminpldt`, or `None` for standard `admin`.
-pub(super) fn login_referer_url(base_url: &Url, username: &str) -> Option<String> {
-    if is_superadmin_username(username) {
-        Some(portal_shell_url(base_url, username).to_string())
-    } else {
-        None
+/// Builds the `Referer` header value for a resolved non-root `effective_path`,
+/// returning `None` when operating at the gateway root (`/`).
+pub(super) fn referer_url_for_path(base_url: &Url, effective_path: Option<&str>) -> Option<String> {
+    let path = effective_path
+        .map(str::trim)
+        .filter(|p| !p.is_empty() && *p != "/")?;
+    Some(portal_shell_url_for_path(base_url, Some(path)).to_string())
+}
+
+/// Pure status classifier for Step 0 portal priming:
+/// - `2xx`/`3xx` activates the portal path.
+/// - `404` on a data-driven [`LoginPortalPlan::Mapped`] path gracefully falls back to `/` (`Ok(None)`).
+/// - `404` on an explicit [`LoginPortalPlan::Explicit`] path returns a clear error.
+pub(super) fn classify_portal_prime_status(
+    plan: &LoginPortalPlan,
+    status_code: u16,
+) -> Result<Option<String>, RouterError> {
+    match plan {
+        LoginPortalPlan::Root => Ok(None),
+        LoginPortalPlan::Explicit(path) => {
+            if (200..=399).contains(&status_code) {
+                Ok(Some(path.clone()))
+            } else if status_code == 404 {
+                Err(RouterError::HttpError(format!(
+                    "Router does not expose the custom login portal path '{path}' (HTTP 404). Verify the Login Portal Path or clear it to use '/'."
+                )))
+            } else {
+                Err(RouterError::HttpError(format!(
+                    "Router rejected custom login portal '{path}' with HTTP status {status_code}."
+                )))
+            }
+        }
+        LoginPortalPlan::Mapped(path) => {
+            if (200..=399).contains(&status_code) {
+                Ok(Some((*path).to_string()))
+            } else if status_code == 404 {
+                Ok(None)
+            } else {
+                Err(RouterError::HttpError(format!(
+                    "Router rejected login portal '{path}' with HTTP status {status_code}."
+                )))
+            }
+        }
     }
 }
 
@@ -151,34 +231,22 @@ fn apply_optional_referer(
     }
 }
 
-/// Step 0 (superadmin only): primes `GET <gateway>/PLDTadminLogin` so ZTE firmware initializes
-/// the superadmin login portal context before `login_entry`. No-op for standard `admin`.
+/// Step 0: primes a custom or ISP-mapped login portal path before `login_entry` and returns
+/// the effective portal path (`Some("/...")` when active, or `None` for root `/`).
 pub(super) async fn prime_login_portal(
     client: &reqwest::Client,
     base_url: &Url,
-    username: &str,
-) -> Result<(), RouterError> {
-    if !is_superadmin_username(username) {
-        return Ok(());
-    }
+    plan: &LoginPortalPlan,
+) -> Result<Option<String>, RouterError> {
+    let target_path = match plan {
+        LoginPortalPlan::Root => return Ok(None),
+        LoginPortalPlan::Explicit(path) => path.as_str(),
+        LoginPortalPlan::Mapped(path) => *path,
+    };
 
-    let url = portal_shell_url(base_url, username);
+    let url = portal_shell_url_for_path(base_url, Some(target_path));
     let resp = client.get(url).send().await?;
-    let status = resp.status();
-
-    if status.is_success() || status.is_redirection() {
-        return Ok(());
-    }
-    if status.as_u16() == 404 {
-        return Err(RouterError::UnsupportedPrivilege(
-            "Router does not expose the /PLDTadminLogin superadmin login portal.".into(),
-        ));
-    }
-
-    Err(RouterError::HttpError(format!(
-        "Router rejected superadmin login portal with HTTP status {}.",
-        status.as_u16()
-    )))
+    classify_portal_prime_status(plan, resp.status().as_u16())
 }
 
 /// Computes the ZTE F670L login password hash: lowercase 64-char hex SHA-256 of `password + login_token`.
@@ -650,33 +718,160 @@ mod tests {
     }
 
     #[test]
-    fn superadmin_login_helpers_select_pldt_portal_and_referer_case_insensitively() {
-        let base = Url::parse("https://192.168.1.1/").unwrap();
-        let alt_port = Url::parse("https://10.0.0.1:8443/").unwrap();
+    fn three_layer_login_portal_resolution_and_http_https_urls() {
+        let https_base = Url::parse("https://192.168.1.1/").unwrap();
+        let http_base = Url::parse("http://192.168.100.1:8080/").unwrap();
+        let https_port = Url::parse("https://10.0.0.1:8443/").unwrap();
 
+        // Layer 1: Explicit override wins over both ISP table and root default.
+        assert_eq!(
+            resolve_login_portal_plan("admin", Some("/isp/custom/")).unwrap(),
+            LoginPortalPlan::Explicit("/isp/custom".into())
+        );
+        assert_eq!(
+            resolve_login_portal_plan("adminpldt", Some("/customPortal")).unwrap(),
+            LoginPortalPlan::Explicit("/customPortal".into())
+        );
+        // Blank or "/" explicit override falls through to Layer 2 / Layer 3.
+        assert_eq!(
+            resolve_login_portal_plan("adminpldt", Some("/")).unwrap(),
+            LoginPortalPlan::Mapped("/PLDTadminLogin")
+        );
+        assert_eq!(
+            resolve_login_portal_plan("telecomadmin", Some("  ")).unwrap(),
+            LoginPortalPlan::Root
+        );
+        // Invalid explicit path is rejected.
+        assert!(matches!(
+            resolve_login_portal_plan("admin", Some("/../etc")),
+            Err(RouterError::ValidationError(_))
+        ));
+
+        // Layer 2: Data-driven ISP portal table matches adminpldt case-insensitively.
         for superadmin in ["adminpldt", "ADMINPLDT", "AdminPldt", "  adminpldt  "] {
-            assert!(is_superadmin_username(superadmin));
             assert_eq!(
-                portal_shell_url(&base, superadmin).as_str(),
-                "https://192.168.1.1/PLDTadminLogin"
-            );
-            assert_eq!(
-                login_referer_url(&base, superadmin).as_deref(),
-                Some("https://192.168.1.1/PLDTadminLogin")
-            );
-            assert_eq!(
-                login_referer_url(&alt_port, superadmin).as_deref(),
-                Some("https://10.0.0.1:8443/PLDTadminLogin")
+                resolve_login_portal_plan(superadmin, None).unwrap(),
+                LoginPortalPlan::Mapped("/PLDTadminLogin")
             );
         }
 
-        for standard in ["admin", "ADMIN", "user", "adminpldt2", ""] {
-            assert!(!is_superadmin_username(standard));
+        // Layer 3: Root default for non-PLDT superadmins and standard accounts.
+        for root_user in ["admin", "ADMIN", "telecomadmin", "user", "adminpldt2", ""] {
             assert_eq!(
-                portal_shell_url(&base, standard).as_str(),
-                "https://192.168.1.1/"
+                resolve_login_portal_plan(root_user, None).unwrap(),
+                LoginPortalPlan::Root
             );
-            assert_eq!(login_referer_url(&base, standard), None);
         }
+
+        // Portal shell & Referer URLs preserve both HTTP and HTTPS schemes + custom ports.
+        assert_eq!(
+            portal_shell_url_for_path(&https_base, Some("/PLDTadminLogin")).as_str(),
+            "https://192.168.1.1/PLDTadminLogin"
+        );
+        assert_eq!(
+            portal_shell_url_for_path(&http_base, Some("/fh")).as_str(),
+            "http://192.168.100.1:8080/fh"
+        );
+        assert_eq!(
+            portal_shell_url_for_path(&http_base, None).as_str(),
+            "http://192.168.100.1:8080/"
+        );
+        assert_eq!(
+            referer_url_for_path(&https_port, Some("/PLDTadminLogin")).as_deref(),
+            Some("https://10.0.0.1:8443/PLDTadminLogin")
+        );
+        assert_eq!(
+            referer_url_for_path(&http_base, Some("/PLDTadminLogin")).as_deref(),
+            Some("http://192.168.100.1:8080/PLDTadminLogin")
+        );
+        assert_eq!(referer_url_for_path(&https_base, None), None);
+        assert_eq!(referer_url_for_path(&https_base, Some("/")), None);
+    }
+
+    #[test]
+    fn classify_portal_prime_status_falls_back_on_mapped_404_and_errors_on_explicit_404() {
+        let mapped = LoginPortalPlan::Mapped("/PLDTadminLogin");
+        assert_eq!(
+            classify_portal_prime_status(&mapped, 200).unwrap(),
+            Some("/PLDTadminLogin".into())
+        );
+        assert_eq!(
+            classify_portal_prime_status(&mapped, 302).unwrap(),
+            Some("/PLDTadminLogin".into())
+        );
+        // Mapped 404 gracefully falls back to root "/" (Ok(None)).
+        assert_eq!(classify_portal_prime_status(&mapped, 404).unwrap(), None);
+        assert!(matches!(
+            classify_portal_prime_status(&mapped, 500),
+            Err(RouterError::HttpError(_))
+        ));
+
+        let explicit = LoginPortalPlan::Explicit("/CustomPortal".into());
+        assert_eq!(
+            classify_portal_prime_status(&explicit, 200).unwrap(),
+            Some("/CustomPortal".into())
+        );
+        let explicit_404 = classify_portal_prime_status(&explicit, 404).unwrap_err();
+        assert!(matches!(explicit_404, RouterError::HttpError(_)));
+        assert!(explicit_404.to_string().contains("/CustomPortal"));
+
+        assert_eq!(
+            classify_portal_prime_status(&LoginPortalPlan::Root, 200).unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn prime_login_portal_handles_http_mapped_404_fallback_and_explicit_404_error() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("loopback listener should bind");
+        let addr = listener.local_addr().unwrap();
+        let base_url = Url::parse(&format!("http://{addr}/")).unwrap();
+
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf).await;
+                let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found";
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+
+        let client = security::build_lan_http_client(&base_url).unwrap();
+
+        // Mapped path returning 404 falls back cleanly to root (Ok(None)).
+        let mapped_res = prime_login_portal(
+            &client,
+            &base_url,
+            &LoginPortalPlan::Mapped("/PLDTadminLogin"),
+        )
+        .await
+        .expect("mapped 404 should fall back to root");
+        assert_eq!(mapped_res, None);
+
+        // Explicit user-configured path returning 404 surfaces a clear error.
+        let explicit_err = prime_login_portal(
+            &client,
+            &base_url,
+            &LoginPortalPlan::Explicit("/MissingPortal".into()),
+        )
+        .await
+        .expect_err("explicit 404 should return an error");
+        assert!(matches!(explicit_err, RouterError::HttpError(_)));
+        assert!(explicit_err.to_string().contains("/MissingPortal"));
+
+        // Root plan makes no HTTP request at all.
+        let root_res = prime_login_portal(&client, &base_url, &LoginPortalPlan::Root)
+            .await
+            .expect("root plan should succeed immediately");
+        assert_eq!(root_res, None);
+
+        let _ = server.await;
     }
 }

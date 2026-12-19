@@ -36,6 +36,17 @@ pub(super) struct CommConfFlags {
     pub integ_check: bool,
 }
 
+impl CommConfFlags {
+    /// Plaintext transport configuration for ZTE ISP firmwares that omit `setEncode`/`IntegCheck`.
+    pub(super) const fn plaintext() -> Self {
+        Self {
+            get_encode: false,
+            set_encode: false,
+            integ_check: false,
+        }
+    }
+}
+
 impl Default for CommConfFlags {
     fn default() -> Self {
         Self {
@@ -46,12 +57,16 @@ impl Default for CommConfFlags {
     }
 }
 
+/// Detected shell crypto configuration parsed from a ZTE Lua/XML (`V9+`) portal shell page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DetectedShellCrypto {
+    pub comm_conf: CommConfFlags,
+    pub rsa_pubkey_pem: Option<String>,
+}
+
 /// Extracts `getEncode`, `setEncode`, and `IntegCheck` flags from ZTE shell HTML if present.
 pub(super) fn extract_comm_conf_flags(html: &str) -> Option<CommConfFlags> {
-    let marker = "commConf = JSON.parse('";
-    let start = html.find(marker)? + marker.len();
-    let end = html[start..].find("');")?;
-    let json_str = &html[start..start + end];
+    let json_str = extract_comm_conf_json(html)?;
     let val: serde_json::Value = serde_json::from_str(json_str).ok()?;
 
     let defaults = CommConfFlags::default();
@@ -69,6 +84,83 @@ pub(super) fn extract_comm_conf_flags(html: &str) -> Option<CommConfFlags> {
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(defaults.integ_check),
     })
+}
+
+fn extract_comm_conf_json(html: &str) -> Option<&str> {
+    for (open, close) in [
+        ("commConf = JSON.parse('", "')"),
+        ("commConf=JSON.parse('", "')"),
+        ("commConf = JSON.parse(\"", "\")"),
+        ("commConf=JSON.parse(\"", "\")"),
+    ] {
+        if let Some(pos) = html.find(open) {
+            let start = pos + open.len();
+            if let Some(end) = html[start..].find(close) {
+                return Some(&html[start..start + end]);
+            }
+        }
+    }
+    None
+}
+
+/// Detects whether a ZTE Lua/XML shell HTML page advertises RSA/AES `setEncode` transport
+/// encryption or genuinely omits encryption parameters on a plaintext ISP firmware build.
+///
+/// Security invariant: Always preserves PLDT F670L's full encrypted defaults when `commConf`,
+/// an RSA public key, or any encryption markers (`setEncode`/`getEncode`/`IntegCheck`/
+/// `asyEncode`/`encryptKey`/`encodeParaValue`) are present, or when `html` is not a recognized
+/// ZTE shell document (`None`).
+pub(super) fn detect_shell_crypto_config(html: &str) -> Option<DetectedShellCrypto> {
+    let rsa_pubkey_pem = extract_rsa_pubkey_pem(html);
+    if let Some(comm_conf) = extract_comm_conf_flags(html) {
+        return Some(DetectedShellCrypto {
+            comm_conf,
+            rsa_pubkey_pem,
+        });
+    }
+
+    let has_crypto_markers = rsa_pubkey_pem.is_some()
+        || html.contains("setEncode")
+        || html.contains("getEncode")
+        || html.contains("IntegCheck")
+        || html.contains("asyEncode")
+        || html.contains("encryptKey")
+        || html.contains("encodeParaValue");
+
+    if has_crypto_markers {
+        return Some(DetectedShellCrypto {
+            comm_conf: CommConfFlags::default(),
+            rsa_pubkey_pem,
+        });
+    }
+
+    let looks_like_zte_shell = html.contains("_sessionTmpToken")
+        || html.contains("_sessionTOKEN")
+        || html.contains("_type=menuView")
+        || html.contains("_type=menuData")
+        || html.contains("_tag=login_entry")
+        || html.contains("menuView");
+
+    if looks_like_zte_shell {
+        return Some(DetectedShellCrypto {
+            comm_conf: CommConfFlags::plaintext(),
+            rsa_pubkey_pem: None,
+        });
+    }
+
+    None
+}
+
+/// Returns `true` when a write field (such as `KeyPassphrase`, `Password`, `NewPassword`)
+/// must be encrypted with AES-256-CBC + RSA-2048 `encode` key wrapping.
+///
+/// Preserves PLDT F670L's encrypted write path whenever both `comm_conf.set_encode` is enabled
+/// and the router's XML `<encode>` directive marks the field as encrypted.
+pub(super) const fn should_encode_write_field(
+    comm_conf: CommConfFlags,
+    xml_marks_field_encoded: bool,
+) -> bool {
+    comm_conf.set_encode && xml_marks_field_encoded
 }
 
 /// Extracts a PEM-formatted RSA public key from ZTE shell HTML/JS if present.
@@ -390,5 +482,52 @@ var pubKey = "{}";
         // Plaintext passphrase with non-base64 chars or non-multiple-of-4 length returns None.
         assert_eq!(try_decode_base64_ascii("ExamplePass24G!"), None);
         assert_eq!(try_decode_base64_ascii("abc"), None);
+    }
+
+    #[test]
+    fn detect_shell_crypto_config_preserves_pldt_encryption_and_handles_plaintext_isp_builds() {
+        // 1. PLDT shell with explicit commConf + RSA key preserves full encryption.
+        let pldt_html = format!(
+            r#"<html><script>
+commConf = JSON.parse('{{"setEncode":true,"IntegCheck":true,"getEncode":true}}');
+var pubKey = "{}";
+</script></html>"#,
+            DEFAULT_ZTE_RSA_PUBKEY_PEM.replace('\n', "\\n")
+        );
+        let pldt = detect_shell_crypto_config(&pldt_html).expect("PLDT shell should detect");
+        assert_eq!(pldt.comm_conf, CommConfFlags::default());
+        assert_eq!(
+            pldt.rsa_pubkey_pem.as_deref(),
+            Some(DEFAULT_ZTE_RSA_PUBKEY_PEM)
+        );
+        assert!(should_encode_write_field(pldt.comm_conf, true));
+        assert!(!should_encode_write_field(pldt.comm_conf, false));
+
+        // 2. Shell mentioning asyEncode/encryptKey without commConf keeps full encryption.
+        let partial_crypto_html = r#"<html><script>var _sessionTmpToken = "st1"; function asyEncode(x){return x;}</script></html>"#;
+        let partial = detect_shell_crypto_config(partial_crypto_html)
+            .expect("partial crypto markers should detect");
+        assert_eq!(partial.comm_conf, CommConfFlags::default());
+
+        // 3. Explicit commConf with setEncode=false & IntegCheck=false disables write encryption.
+        let disabled_html = r#"<html><script>commConf=JSON.parse('{"setEncode":false,"IntegCheck":false,"getEncode":false}');</script></html>"#;
+        let disabled =
+            detect_shell_crypto_config(disabled_html).expect("disabled commConf should detect");
+        assert_eq!(disabled.comm_conf, CommConfFlags::plaintext());
+        assert!(!should_encode_write_field(disabled.comm_conf, true));
+
+        // 4. Genuine ZTE shell HTML omitting all crypto/commConf/RSA markers falls back to plaintext.
+        let plaintext_isp_html = r#"<html><script>var _sessionTmpToken = "st999"; loadPage("/?_type=menuView&_tag=statusMgr");</script></html>"#;
+        let plaintext = detect_shell_crypto_config(plaintext_isp_html)
+            .expect("plaintext ZTE shell should detect");
+        assert_eq!(plaintext.comm_conf, CommConfFlags::plaintext());
+        assert_eq!(plaintext.rsa_pubkey_pem, None);
+
+        // 5. Empty or unrecognized response returns None so caller keeps safe encrypted defaults.
+        assert_eq!(detect_shell_crypto_config(""), None);
+        assert_eq!(
+            detect_shell_crypto_config("<html><body>Redirecting...</body></html>"),
+            None
+        );
     }
 }

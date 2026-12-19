@@ -749,7 +749,9 @@ impl ZteF670lAdapter {
                 }
             }
             Err(RouterError::SessionExpired) => return Err(RouterError::SessionExpired),
-            Err(RouterError::UnsupportedPrivilege(_)) => (None, None, None),
+            Err(RouterError::UnsupportedPrivilege(_) | RouterError::UnsupportedFeature(_)) => {
+                (None, None, None)
+            }
             Err(_) => (None, None, None),
         };
 
@@ -964,7 +966,9 @@ impl ZteF670lAdapter {
             .await
         {
             Ok(wan_xml) => xml::parse_wan_connections(&wan_xml)?,
-            Err(RouterError::UnsupportedPrivilege(_)) => Vec::new(),
+            Err(RouterError::UnsupportedPrivilege(_) | RouterError::UnsupportedFeature(_)) => {
+                Vec::new()
+            }
             Err(err) => return Err(err),
         };
 
@@ -1029,9 +1033,11 @@ impl ZteF670lAdapter {
             })?;
 
         let (comm_conf, rsa_pubkey_pem) = self.crypto_context().await;
-        let encode_passwords = comm_conf.set_encode
-            && (xml::is_field_encoded(&account_xml, "Password")
-                || xml::is_field_encoded(&account_xml, "NewPassword"));
+        let encode_passwords = crypto::should_encode_write_field(
+            comm_conf,
+            xml::is_field_encoded(&account_xml, "Password")
+                || xml::is_field_encoded(&account_xml, "NewPassword"),
+        );
 
         let fields = build_admin_password_fields(
             target_user,

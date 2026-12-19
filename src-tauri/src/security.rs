@@ -98,6 +98,85 @@ pub fn normalize_gateway_str(url: &Url) -> String {
     url.as_str().trim_end_matches('/').to_string()
 }
 
+/// Validates and normalizes an optional custom router login portal path
+/// (e.g. `"/PLDTadminLogin"`, `"/fh"`, `"/isp/admin-1"`).
+///
+/// - `None`, blank whitespace, or `"/"` normalize to `Ok(None)` (gateway root).
+/// - Non-empty values must start with `'/'`, contain only `[A-Za-z0-9/_-]`,
+///   forbid `".."`, `"//"`, whitespace, `'?'`, `'#'`, and control characters,
+///   and be at most 64 characters long.
+/// - Strips a trailing `'/'` when length > 1.
+pub fn validate_login_path(input: Option<&str>) -> Result<Option<String>, RouterError> {
+    let Some(raw) = input else {
+        return Ok(None);
+    };
+
+    if raw.chars().any(char::is_control) {
+        return Err(RouterError::ValidationError(
+            "Login portal path cannot contain control characters.".into(),
+        ));
+    }
+
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "/" {
+        return Ok(None);
+    }
+
+    if !trimmed.starts_with('/') {
+        return Err(RouterError::ValidationError(
+            "Login portal path must start with '/' (e.g. /PLDTadminLogin).".into(),
+        ));
+    }
+
+    if trimmed.contains("//") {
+        return Err(RouterError::ValidationError(
+            "Login portal path cannot contain consecutive slashes ('//').".into(),
+        ));
+    }
+
+    let normalized = if trimmed.len() > 1 {
+        trimmed.strip_suffix('/').unwrap_or(trimmed)
+    } else {
+        trimmed
+    };
+    if normalized.is_empty() {
+        return Ok(None);
+    }
+
+    if normalized.len() > 64 {
+        return Err(RouterError::ValidationError(
+            "Login portal path must be 64 characters or fewer.".into(),
+        ));
+    }
+
+    if normalized.contains("..") {
+        return Err(RouterError::ValidationError(
+            "Login portal path cannot contain '..'.".into(),
+        ));
+    }
+
+    if normalized.chars().any(char::is_whitespace)
+        || normalized.contains('?')
+        || normalized.contains('#')
+    {
+        return Err(RouterError::ValidationError(
+            "Login portal path cannot contain whitespace, query parameters ('?'), or fragments ('#')."
+                .into(),
+        ));
+    }
+
+    if !normalized
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-'))
+    {
+        return Err(RouterError::ValidationError(
+            "Login portal path may only contain letters, digits, '/', '_', and '-'.".into(),
+        ));
+    }
+
+    Ok(Some(normalized.to_string()))
+}
+
 /// Builds a LAN-scoped `reqwest::Client` for a validated private gateway URL.
 ///
 /// Security invariants:
@@ -2016,5 +2095,79 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, RouterError::ValidationError(_)));
         assert!(!err.to_string().contains(bad_pw));
+    }
+
+    #[test]
+    fn validates_and_normalizes_login_path() {
+        // None, empty, whitespace-only, and root "/" normalize to Ok(None).
+        assert_eq!(validate_login_path(None).unwrap(), None);
+        assert_eq!(validate_login_path(Some("")).unwrap(), None);
+        assert_eq!(validate_login_path(Some("   ")).unwrap(), None);
+        assert_eq!(validate_login_path(Some("/")).unwrap(), None);
+        assert_eq!(validate_login_path(Some("  /  ")).unwrap(), None);
+
+        // Valid portal paths and trailing-slash normalization.
+        assert_eq!(
+            validate_login_path(Some("/PLDTadminLogin")).unwrap(),
+            Some("/PLDTadminLogin".into())
+        );
+        assert_eq!(
+            validate_login_path(Some("  /PLDTadminLogin/  ")).unwrap(),
+            Some("/PLDTadminLogin".into())
+        );
+        assert_eq!(
+            validate_login_path(Some("/fh")).unwrap(),
+            Some("/fh".into())
+        );
+        assert_eq!(
+            validate_login_path(Some("/fh/")).unwrap(),
+            Some("/fh".into())
+        );
+        assert_eq!(
+            validate_login_path(Some("/isp/admin-1_v2")).unwrap(),
+            Some("/isp/admin-1_v2".into())
+        );
+        assert_eq!(
+            validate_login_path(Some("/isp/admin-1/")).unwrap(),
+            Some("/isp/admin-1".into())
+        );
+
+        // Exact 64-char boundary is accepted.
+        let max_len = format!("/{}", "a".repeat(63));
+        assert_eq!(max_len.len(), 64);
+        assert_eq!(validate_login_path(Some(&max_len)).unwrap(), Some(max_len));
+
+        // Invalid paths must be rejected with ValidationError.
+        let over_max = format!("/{}", "a".repeat(64));
+        let invalid_cases = [
+            "PLDTadminLogin",
+            "isp/admin",
+            "//",
+            "//admin",
+            "/isp//admin",
+            "/PLDTadminLogin//",
+            "/../etc",
+            "/isp/../admin",
+            "/..",
+            "/PLDTadminLogin?next=1",
+            "/PLDTadminLogin#frag",
+            "/PLDT admin",
+            "/PLDT\tadmin",
+            "/PLDTadminLogin\n",
+            "/PLDTadminLogin\r",
+            "/PLDT\x00admin",
+            "/index.html",
+            "/admin@isp",
+            "/admin%20login",
+            "/ädmïn",
+            over_max.as_str(),
+        ];
+        for bad in invalid_cases {
+            let res = validate_login_path(Some(bad));
+            assert!(
+                matches!(res, Err(RouterError::ValidationError(_))),
+                "expected ValidationError for login_path {bad:?}, got {res:?}"
+            );
+        }
     }
 }
