@@ -24,12 +24,23 @@ Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certi
 
 1. **Strict Private-IP Validation (`src-tauri/src/security.rs`):**
    - Before allowing `danger_accept_invalid_certs(true)` on a `reqwest::Client`, `validate_gateway_url` parses the user-provided gateway URL and verifies the host is an **RFC1918 private IPv4 address** (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`) or `127.0.0.1` (for local mock testing).
-   - Rejects public IPs, external domains, IPv6 hosts, embedded URL credentials, non-root paths/queries/fragments, and non-HTTP(S) schemes (`file://`, `ftp://`, etc.). Users signing in as superadmin `adminpldt` still enter the root gateway URL (`https://192.168.1.1`); `ZteF670lAdapter` handles the internal `/PLDTadminLogin` path and `Referer` header strictly against the validated RFC1918 origin.
+   - Rejects public IPs, external domains, IPv6 hosts, embedded URL credentials, non-root paths/queries/fragments, and non-HTTP(S) schemes (`file://`, `ftp://`, etc.). Users always enter the root gateway URL (`https://192.168.1.1` or `http://192.168.1.1`); optional custom login portal paths are validated separately and joined strictly against the validated RFC1918 origin.
    - `build_lan_http_client()` unconditionally re-validates the gateway URL so no caller can bypass RFC1918 scoping.
-2. **Proxy Bypass Guardrail (`.no_proxy()`):**
+2. **Strict Login Portal Path Validation (`validate_login_path` / `validateLoginPath`):**
+   - Optional custom login portal paths (Connect **Advanced → Login Portal Path** and System Saved Profiles) are normalized and validated identically in Rust (`src-tauri/src/security.rs::validate_login_path`) and TypeScript (`src/lib/validators.ts::validateLoginPath` / `normalizeLoginPath`).
+   - Empty values, whitespace, and `"/"` normalize to `None`/`null` (root portal default); a single trailing `"/"` is trimmed when length `> 1`.
+   - Non-empty paths must start with `/`, stay within `64` characters (`MAX_LOGIN_PATH_LENGTH`), contain only `[A-Za-z0-9/_-]`, and strictly reject path traversal (`..`), consecutive slashes (`//`), query strings (`?`), fragments (`#`), whitespace, and Unicode control characters.
+   - Resolved paths are always joined strictly against the already-validated RFC1918 gateway origin and are never logged alongside credentials.
+3. **Non-Destructive Gateway Fingerprinting (`adapters/registry.rs::probe_gateway`):**
+   - Before authentication, `probe_gateway()` re-validates both the gateway URL (`validate_gateway_url`) and optional `login_path` (`validate_login_path`) and constructs its HTTP client exclusively via `build_lan_http_client()` (RFC1918 + `.no_proxy()` + `reqwest::redirect::Policy::none()`).
+   - Performs strictly read-only `GET` probes (`/?_type=loginData&_tag=login_entry`, optional custom portal shell, and `/` HTML shell) transmitting **zero credentials** to detect the adapter family (`zte_lua_v9`) or fail cleanly with `RouterError::UnsupportedRouter`.
+4. **Proxy Bypass Guardrail (`.no_proxy()`):**
    - `build_lan_http_client()` explicitly configures `.no_proxy()` on `reqwest::ClientBuilder` so system or environment `HTTP_PROXY` / `HTTPS_PROXY` settings can never intercept or route local router credentials, cookies, or session tokens off-LAN.
-3. **No Redirect Following to External Hosts:**
+5. **No Redirect Following to External Hosts:**
    - Configures `reqwest::redirect::Policy::none()` so a malformed response can never redirect credentials off-LAN.
+6. **PLDT Transport Encryption Preservation (`adapters/zte_f670l/crypto.rs`):**
+   - `detect_shell_crypto_config()` inspects ZTE portal shell HTML for `commConf` JSON (`getEncode`, `setEncode`, `IntegCheck`) and RSA public-key / encryption markers (`asyEncode`, `encryptKey`, `encodeParaValue`).
+   - **Invariant:** Whenever `commConf`, an RSA key, or any encryption marker is present—or when the response is not a recognized plaintext ZTE shell—ZedDeck preserves full PLDT F670L encrypted defaults (`get_encode: true`, `set_encode: true`, `integ_check: true`) so AES-256-CBC + RSA-2048 field wrapping and `Check` integrity headers are never silently downgraded. Plaintext mode is selected only on recognized ZTE shells that explicitly advertise `setEncode: false` or genuinely omit all encryption markers.
 
 ---
 
@@ -40,7 +51,7 @@ Because the ZTE F670L serves its admin panel over HTTPS with a self-signed certi
   - **macOS:** macOS Keychain (`features = ["apple-native"]`)
   - **Linux:** Secret Service / Linux Keyring (`features = ["sync-secret-service", "crypto-rust"]`)
 - **Non-sensitive local preferences & metadata (zero secrets):**
-  - Multi-router saved profile metadata (`SavedProfilesStore` / `SavedRouterProfile` — profile name, gateway URL, username, `hasSavedPassword` flag, and last-connected timestamp; **zero password fields**) is stored in `<app_config_dir>/profiles.json` (`%APPDATA%/com.zeddeck.desktop/` on Windows, `~/Library/Application Support/com.zeddeck.desktop/` on macOS, `~/.config/com.zeddeck.desktop/` on Linux), with automatic one-way migration from legacy `profile.json`. Deleting a profile removes its OS keychain credential only when no other saved profile shares the same `<gateway>|<username>` account.
+  - Multi-router saved profile metadata (`SavedProfilesStore` / `SavedRouterProfile` — profile name, gateway URL, username, `hasSavedPassword` flag, optional non-sensitive `loginPath` and `adapterId` metadata, and last-connected timestamp; **zero password fields**) is stored in `<app_config_dir>/profiles.json` (`%APPDATA%/com.zeddeck.desktop/` on Windows, `~/Library/Application Support/com.zeddeck.desktop/` on macOS, `~/.config/com.zeddeck.desktop/` on Linux), with automatic one-way migration from legacy `profile.json`. Deleting a profile removes its OS keychain credential only when no other saved profile shares the same `<gateway>|<username>` account.
   - Non-sensitive WebView `localStorage` keys:
     - `zeddeck.theme.v1` — `"dark" | "light"` UI theme preference (`src/hooks/use-theme.ts` & `index.html`).
     - `zeddeck.deviceLabels.v1` — custom local device nicknames keyed by MAC address (`src/lib/device-labels.ts`).

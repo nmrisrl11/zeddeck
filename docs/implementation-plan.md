@@ -107,23 +107,23 @@
 
 ---
 
-## Phase 8 — `v1.2.0` Release: Multi-ISP ZTE Lua/XML (`V9+`) & Multi-Router Foundation (Planned)
+## Phase 8 — `v1.2.0` Release: Multi-ISP ZTE Lua/XML (`V9+`) & Multi-Router Foundation (In Progress — Foundation Implemented Locally, Not Yet Tagged)
 
-> Detailed engineering blueprint: [docs/multi-router-v1.2.md](multi-router-v1.2.md). Hard cap for `v1.2.x`: max 3 ISP GPON router families (**ZTE Lua/XML `V9+`**, **Huawei `HG8145V5`/`EG8145V5`**, **FiberHome `HG6245D`/`AN5506`**), fixture-verified only.
+> Detailed engineering blueprint: [docs/multi-router-v1.2.md](multi-router-v1.2.md). Hard cap for `v1.2.x`: max 3 ISP GPON router families (**ZTE Lua/XML `V9+`**, **Huawei `HG8145V5`/`EG8145V5`**, **FiberHome `HG6245D`/`AN5506`**), fixture-verified only. Package version remains `1.1.0` until user review, screenshot refresh, and release tagging.
 
-- [ ] **Core Contracts & Security Validation:**
-  - Add normalized `RouterCapabilities` struct across Rust (`src-tauri/src/models.rs`) and TypeScript (`src/types/router.ts`).
-  - Add strict `validate_login_path` validation (`src-tauri/src/security.rs` & `src/lib/validators.ts`) and optional `loginPath` + `adapterId` persistence in `profiles.json` (`SavedRouterProfile`, backward-compatible).
-  - Add `src-tauri/src/adapters/registry.rs` with non-destructive `probe_gateway()` auto-detection and adapter factory.
-- [ ] **Generalized ZTE Lua/XML (`V9+`) Multi-ISP Adapter:**
-  - Replace hardcoded PLDT portal checks in `auth.rs` with 3-layer login portal resolution (explicit `loginPath` override → data-driven ISP portal map with `404` fallback → `/` root default).
-  - Support HTTP/HTTPS RFC1918 gateways, optional `setEncode` detection, and graceful `_tag` capability fallback across non-PLDT `F670L` and sibling `V9+` models (`F670`, `F680`, `F6600P`, `F6605P`) while keeping all 29 PLDT fixtures passing.
-- [ ] **Frontend & Dev Simulator Capability Support:**
-  - Add collapsed **Advanced → Login Portal Path** input on the Connect screen (persisted per profile) and show detected router/adapter metadata in System.
-  - Wire `RouterCapabilities` gating (`<Alert variant="caution">`, `role="note"`) and ISP-agnostic router/privilege copy across all feature views.
-  - Add multi-ISP / limited-firmware presets to `src/dev/` and cover new flows with Vitest, Rust, and Playwright E2E tests.
+- [x] **Core Contracts & Security Validation:**
+  - Added normalized `RouterCapabilities` struct across Rust (`src-tauri/src/models.rs`) and TypeScript (`src/types/router.ts`, `src/lib/router-capabilities.ts`) plus `RouterError::UnsupportedRouter` and `RouterError::UnsupportedFeature`.
+  - Added strict `validate_login_path` / `validateLoginPath` validation (`src-tauri/src/security.rs` & `src/lib/validators.ts`) and optional non-sensitive `loginPath` + `adapterId` persistence in `profiles.json` (`SavedRouterProfile`, backward-compatible).
+  - Added `src-tauri/src/adapters/registry.rs` with non-destructive `probe_gateway()` auto-detection (RFC1918 + `.no_proxy()` + `Policy::none()`, zero credentials sent) and `create_adapter()` factory, and extended `RouterAdapter` to `49` methods with `UnsupportedFeature` defaults.
+- [x] **Generalized ZTE Lua/XML (`V9+`) Multi-ISP Adapter:**
+  - Replaced hardcoded PLDT portal checks in `auth.rs` with 3-layer login portal resolution (explicit `loginPath` override → data-driven ISP portal map with `404` fallback → `/` root default).
+  - Supported HTTP/HTTPS RFC1918 gateways, shell `commConf`/RSA auto-detection (preserving PLDT encrypted defaults), and graceful `_tag` `404` → `UnsupportedFeature` fallback across non-PLDT `F670L` and sibling `V9+` models (`F670`, `F680`, `F6600P`, `F6605P`) while keeping all 29 PLDT fixtures passing.
+- [x] **Frontend & Dev Simulator Capability Support:**
+  - Added collapsed **Advanced → Login Portal Path** input on the Connect screen, `loginPath` badges/editor on System Saved Profiles, and detected adapter metadata in **System → General → Hardware & Firmware**.
+  - Wired `RouterCapabilities` gating (`<UnsupportedCapabilityAlert>` using `<Alert variant="caution">` / `role="note"`), runtime `unsupportedFeature` capability propagation in `router-store.ts`, capability-aware Global Search filtering (`requiredCapability` / `requiredAnyCapabilities`), `isNotificationCategorySupported`, and ISP-agnostic router/privilege copy across all feature views and notifications.
+  - Added multi-ISP (`PLDT F670L`, `Generic F6600P`, `Restricted ISP` 6/16 caps) and `UnsupportedRouter` fault presets to `src/dev/` and expanded Vitest & Playwright E2E coverage.
 - [ ] **Capture-Gated Next Adapters (`v1.2.x`):**
   - Maintain the sanitized capture & fixture workflow in `CONTRIBUTING.md`.
   - Implement and fixture-test **Huawei `HG8145V5`/`EG8145V5`** and **FiberHome `HG6245D`/`AN5506`** adapters once anonymized captures are verified.
 - [ ] **Pre-Release Refresh & Verification (`v1.2.0`):**
-  - Refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` before tagging, run the full Rust + Frontend + E2E + `$audit-privacy` verification gate, and publish `v1.2.0`.
+  - Refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` before tagging, bump version `1.1.0` → `1.2.0` after review, run the full Rust + Frontend + E2E + `$audit-privacy` verification gate, and publish `v1.2.0`.

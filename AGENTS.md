@@ -67,19 +67,20 @@ src/
 │   ├── sparkline.tsx     # Zero-dependency memoized SVG sparkline using semantic CSS tokens
 │   ├── theme-toggle.tsx  # Dark / Light theme switcher (segmented, icon, button)
 │   ├── time-select-field.tsx # Shared 24-hour HH:MM Radix Select picker (used by Wi-Fi & Access Control)
+│   ├── unsupported-capability-alert.tsx # Shared passive `<Alert variant="caution">` capability notice + ISP-agnostic superadmin phrasing helper
 │   ├── ui/               # 18 shadcn/ui (Radix) primitives ONLY (incl. popover & command) — no business logic
 │   └── layout/           # Shared app chrome (AppShell, Sidebar, GatewaySyncDock, TopBar, NotificationCenter, GlobalSearchDialog, StatusPill)
 ├── config/               # Centralized APP_CONFIG identity, defaults, compatibility metadata & allowlisted links (app.ts)
 ├── dev/                  # Dev-only offline UI & stateful IPC sandbox (dev-simulator-mount.tsx, ipc/, scenarios/, actions/, ui/, __tests__/; Ctrl+Shift+D when disconnected or in Demo; hidden during real live sessions; stripped from prod builds)
 ├── features/             # Domain modules grouped by responsibility
-│   ├── connect/          # Flat (7 files): 2-column split login, multi-router Saved Profiles Quick Connect, keychain toggle
+│   ├── connect/          # Flat (8 files): 2-column split login, multi-router Saved Profiles Quick Connect, collapsed Advanced loginPath, keychain toggle
 │   ├── overview/         # Flat: metric cards, Router Info + CPU/Mem sparklines, Fiber / PON Optical Signal card, WAN/LAN + local RX/TX sparklines, Router Power
 │   ├── devices/          # Devices table, band filter, search, export, nicknames + dhcp/ (Pool/DNS & Static Leases), details/ (Inspect + WoL + Reserve IP) & activity/ (Recent Activity)
 │   ├── wifi/             # networks/ (2.4G/5G SSID + VAP isolation/max-clients + QR), advanced/ (Radio/RF Channel & Power/Schedule/Band Steering), scanner/ (Nearby Scan)
 │   ├── parental/         # Access Control: mac-filter/, scheduled-blocking/, port-forwarding/, security-upnp/ (Firewall/Anti-DoS, DMZ, UPnP, DDNS), url-filter/, quick-block/
-│   └── system/           # general/ (Hardware, Profiles/Admin Password, Preferences, Notifications & Sound, Power), diagnostics/ (This PC + Router F670L), logs/ (Syslog), updates-backup/
+│   └── system/           # general/ (Hardware, Profiles/Admin Password, Preferences, Notifications & Sound, Power), diagnostics/ (This PC + Router), logs/ (Syslog), updates-backup/
 ├── hooks/                # Reusable React hooks (useTheme, useDebouncedValue, useCopyToClipboard, useRouterPolling, useUnknownDeviceAlerts, useKeyboardShortcuts)
-├── lib/                  # Pure TS helpers & Tauri IPC bridge (tauri-api.ts, storage-scope.ts, global-search.ts, notifications.ts, notification-sound.ts, validators.ts, formatters.ts, platform.ts, device-display.ts, device-labels.ts, device-events.ts, unknown-device-alerts.ts, telemetry-history.ts, utils.ts)
+├── lib/                  # Pure TS helpers & Tauri IPC bridge (tauri-api.ts, router-capabilities.ts, storage-scope.ts, global-search.ts, notifications.ts, notification-sound.ts, validators.ts, formatters.ts, platform.ts, device-display.ts, device-labels.ts, device-events.ts, local-download.ts, unknown-device-alerts.ts, telemetry-history.ts, utils.ts)
 ├── stores/               # Lightweight Zustand state (only for cross-feature app/session state)
 ├── styles/               # Modular CSS grouped by responsibility (tokens.css, base.css, scrollbars.css)
 └── types/                # Shared TypeScript interfaces mirroring src-tauri/src/models.rs

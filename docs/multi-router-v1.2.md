@@ -2,7 +2,7 @@
 
 > Focused engineering specification for **ZedDeck `v1.2.x`**: generalizing the ZTE Lua/XML (`V9+`) adapter across ISPs & sibling models, introducing `RouterCapabilities` + gateway auto-detection, and establishing a fixture-verified onboarding pipeline for Huawei and FiberHome GPON ONTs.
 >
-> **Status:** Planned (Target: `v1.2.0` foundation + multi-ISP ZTE Lua/XML; `v1.2.x` capture-gated Huawei & FiberHome adapters).
+> **Status:** `v1.2.0` foundation & multi-ISP ZTE Lua/XML (`V9+`) **implemented locally** (pending user review, pre-release screenshot refresh, version bump, and `v1.2.0` tag); `v1.2.x` Huawei & FiberHome adapters remain capture-gated.
 
 ---
 
@@ -102,7 +102,7 @@ Evolution path for `src-tauri/src/adapters/zte_f670l/` → shared ZTE Lua/XML (`
 
 ## 6. Phased Rollout Plan
 
-1. **Step 1 — Core Contracts & Validation:** Add `RouterCapabilities`, `validate_login_path`, optional `loginPath` / `adapterId` on `ConnectRouterPayload` & `SavedRouterProfile`, and `adapters/registry.rs` (`probe_gateway`).
-2. **Step 2 — Generalize ZTE Lua/XML (`V9+`) Adapter:** Refactor PLDT-hardcoded login/crypto/menu assumptions behind the data-driven portal table + graceful capability handling, preserving all 29 existing PLDT fixtures and adding multi-ISP fixture tests.
-3. **Step 3 — Frontend & Dev Simulator:** Add collapsed **Advanced → Login Portal Path** on Connect, wire `RouterCapabilities` gating + router-agnostic labels across views, and add multi-ISP / limited-firmware presets to `src/dev/`.
-4. **Step 4 — Capture-Gated Vendor Adapters (`v1.2.x`):** Use the sanitized capture workflow in [CONTRIBUTING.md](../CONTRIBUTING.md) to build and fixture-test **Huawei (`HG8145V5`/`EG8145V5`)** and **FiberHome (`HG6245D`/`AN5506`)** adapters behind the exact same registry.
+1. **Step 1 — Core Contracts & Validation (Implemented):** Added `RouterCapabilities`, `validate_login_path` / `validateLoginPath`, optional `loginPath` / `adapterId` on `ConnectRouterPayload` & `SavedRouterProfile`, `RouterError::UnsupportedRouter` / `UnsupportedFeature`, and `adapters/registry.rs` (`probe_gateway`, `create_adapter`).
+2. **Step 2 — Generalize ZTE Lua/XML (`V9+`) Adapter (Implemented):** Replaced hardcoded PLDT login/crypto/menu assumptions with 3-layer login portal resolution (explicit `loginPath` → data-driven ISP table with `404` fallback → `/`), HTTP/HTTPS tolerance, shell `commConf`/RSA auto-detection (preserving PLDT encrypted defaults), and graceful `_tag` `404` → `UnsupportedFeature` degradation while keeping all 29 existing PLDT fixtures green.
+3. **Step 3 — Frontend & Dev Simulator (Implemented):** Added collapsed **Advanced → Login Portal Path** on Connect and System Saved Profiles, wired `RouterCapabilities` gating (`<UnsupportedCapabilityAlert>` + runtime `unsupportedFeature` capability propagation + capability-aware Global Search) and ISP-agnostic labels across all views, and added `PLDT F670L` / `Generic F6600P` / `Restricted ISP` + `UnsupportedRouter` presets to `src/dev/`.
+4. **Step 4 — Capture-Gated Vendor Adapters (`v1.2.x` — Planned):** Use the sanitized capture workflow in [CONTRIBUTING.md](../CONTRIBUTING.md) to build and fixture-test **Huawei (`HG8145V5`/`EG8145V5`)** and **FiberHome (`HG6245D`/`AN5506`)** adapters behind the exact same registry.
