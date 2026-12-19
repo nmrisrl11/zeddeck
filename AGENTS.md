@@ -19,8 +19,9 @@ Read the relevant blueprint before implementing any feature or changing protocol
 | `docs/zte-protocol.md`                    | ZTE F670L HTTP/XML protocol spec (`login_token`, SHA-256 auth, `_sessionTOKEN`, `menuView`/`menuData` endpoints)                                     |
 | `docs/security.md`                        | Local-only privacy guarantees, hardened CSP, RFC1918 + `.no_proxy()` TLS scoping, OS keychain, mutation guards & minisign updater key setup/rotation |
 | `docs/mvp.md`                             | v1.0 MVP scope, user flows, out-of-scope boundaries, and acceptance criteria                                                                         |
-| `docs/implementation-plan.md`             | Phased build checklist from Phase 0 (scaffold) through Phase 7 (`v1.1.0` release)                                                                    |
-| `docs/roadmap.md`                         | Post-v1.1 roadmap (Group 2 ZTE F670L & v1.1.0 UX complete; next: `v1.2` multi-router adapters & `v2.0` OS code signing/notarization)                 |
+| `docs/implementation-plan.md`             | Phased build checklist from Phase 0 (scaffold) through Phase 7 (`v1.1.0` shipped) and Phase 8 (`v1.2.0` planned)                                     |
+| `docs/multi-router-v1.2.md`               | `v1.2.x` multi-ISP & multi-router blueprint (3-family GPON cap, `RouterCapabilities`, `probe_gateway`, 3-layer login portal path, ZTE `V9+` plan)    |
+| `docs/roadmap.md`                         | Post-v1.1 roadmap (`v1.1.0` shipped; `v1.2.x` 3-family ISP GPON adapters & `v2.0` OS code signing/notarization)                                      |
 | `docs/references.md`                      | Open-source ZTE protocol references, Tauri v2 patterns, and desktop network utility UX inspirations                                                  |
 | `docs/handoff.md`                         | Live session handoff snapshot (verified environment, completed work, preferences, and immediate next step)                                           |
 | `docs/TODO.local.md`                      | Personal local checklist (gitignored via `*.local.md`)                                                                                               |

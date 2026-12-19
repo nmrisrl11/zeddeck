@@ -49,11 +49,13 @@
 
 ---
 
-## 4. Immediate Next Steps (Post-`v1.1.0` Verification & Roadmap)
+## 4. Immediate Next Steps (Post-`v1.1.0` → `v1.2.0` Plan)
 
-1. **Post-`v1.1.0` Live Auto-Updater Check:**
-   - Live-test the in-app minisign-verified auto-updater from an installed `v1.0.0` desktop build (**System → Updates & Backup → Check for updates** → upgrade to `v1.1.0`).
-   - **Recurring release checklist:** Re-capture and refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` before cutting every future version release so README and GitHub Release visuals always match the shipped UI.
-2. **Post-`v1.1` Roadmap ([docs/roadmap.md](roadmap.md)):**
-   - **Phase 2 — Multi-Router Adapters (`v1.2`):** ZTE family (`F660`/`F670`/`F680`/`F6600P`), Huawei (`HG8145V5`/EchoLife), and FiberHome (`AN5506`/`HG6245D`) behind `RouterAdapter` with auto-detection.
-   - **Phase 3 — OS Code Signing & Notarization (`v2.0`):** Windows Authenticode + macOS Apple Developer notarization on top of the minisign-verified updater pipeline.
+- **Verified:** In-app minisign-verified auto-updater upgrade from installed `v1.0.0` → `v1.1.0` is live-tested end-to-end (including the `latest.json` public CDN URL rewrite in `.github/workflows/release.yml`).
+- **Locked-In `v1.2.x` Scope & Limitation ([docs/multi-router-v1.2.md](multi-router-v1.2.md), [docs/roadmap.md](roadmap.md)):**
+  - **ISP Fiber / GPON focus only**; hard cap of **3 router families** for `v1.2.x` (**ZTE Lua/XML `V9+`**, capture-gated **Huawei `HG8145V5`/`EG8145V5`**, capture-gated **FiberHome `HG6245D`/`AN5506`**); **fixture-verified only** (no blind shipping, no `config.bin` patching, no Telnet/factory-mode unlocks).
+  - **Step 1 (`v1.2.0` Start Here):** Implement `RouterCapabilities` (Rust + TS), strict `validate_login_path` + optional `loginPath`/`adapterId` on Connect & `profiles.json`, and `src-tauri/src/adapters/registry.rs` (`probe_gateway`).
+  - **Step 2:** Generalize `ZteF670lAdapter` → multi-ISP **ZTE Lua/XML (`V9+`)** (3-layer login portal resolution: explicit `loginPath` → data-driven ISP table with `404` fallback → `/` root; HTTP/HTTPS & optional `setEncode` detection; resilient `_tag` fallback).
+  - **Step 3:** Wire `RouterCapabilities` UI gating, ISP-agnostic copy, Connect **Advanced → Login Portal Path**, and Dev Simulator multi-ISP presets.
+  - **Recurring release checklist:** Re-capture and refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` before cutting every future version release so README and GitHub Release visuals always match the shipped UI.
+- **Later (`v2.0`):** Windows Authenticode + macOS Apple Developer notarization on top of the minisign-verified updater pipeline.

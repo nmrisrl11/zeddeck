@@ -232,18 +232,19 @@ cargo clippy --all-targets -- -D warnings
 
 Full architecture, protocol, design, and security blueprints live in [`docs/`](docs/):
 
-| Document                                                                           | Description                                                                                                                         |
-| :--------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
-| [docs/brand.md](docs/brand.md)                                                     | Brand identity, product voice, microcopy, and open-source trademark guidelines                                                      |
-| [docs/design-system.md](docs/design-system.md)                                     | Neutral Dark & Light console palette, semantic tokens, typography, and desktop craft rules                                          |
-| [docs/architecture.md](docs/architecture.md)                                       | Tauri v2 two-layer architecture, `RouterAdapter` trait, IPC commands, and folder structure                                          |
-| [docs/global-search-and-notifications.md](docs/global-search-and-notifications.md) | Global Search (`Ctrl/Cmd+K`) searchable registry, monochrome Notification Center dropdown, and Web Audio sound engine               |
-| [docs/zte-protocol.md](docs/zte-protocol.md)                                       | Live-verified ZTE F670L HTTP/XML protocol, `getEncode`/`setEncode` crypto, and full control schemas                                 |
-| [docs/security.md](docs/security.md)                                               | Zero-cloud privacy guarantees, RFC1918 TLS scoping, cross-platform OS keychain, mutation guards, and minisign updater signing       |
-| [docs/mvp.md](docs/mvp.md)                                                         | v1.0 MVP user flows, supported vs. deferred scope boundaries, and acceptance criteria                                               |
-| [docs/implementation-plan.md](docs/implementation-plan.md)                         | Phased engineering checklist (Phases 0–7)                                                                                           |
-| [docs/roadmap.md](docs/roadmap.md)                                                 | Post-v1.1 roadmap (Group 2 ZTE F670L & v1.1.0 UX shipped; next: `v1.2` multi-router adapters & `v2.0` OS code signing/notarization) |
-| [docs/references.md](docs/references.md)                                           | Open-source ZTE protocol references, Tauri v2 patterns, and desktop UX inspirations                                                 |
+| Document                                                                           | Description                                                                                                                   |
+| :--------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
+| [docs/brand.md](docs/brand.md)                                                     | Brand identity, product voice, microcopy, and open-source trademark guidelines                                                |
+| [docs/design-system.md](docs/design-system.md)                                     | Neutral Dark & Light console palette, semantic tokens, typography, and desktop craft rules                                    |
+| [docs/architecture.md](docs/architecture.md)                                       | Tauri v2 two-layer architecture, `RouterAdapter` trait, IPC commands, and folder structure                                    |
+| [docs/global-search-and-notifications.md](docs/global-search-and-notifications.md) | Global Search (`Ctrl/Cmd+K`) searchable registry, monochrome Notification Center dropdown, and Web Audio sound engine         |
+| [docs/zte-protocol.md](docs/zte-protocol.md)                                       | Live-verified ZTE F670L HTTP/XML protocol, `getEncode`/`setEncode` crypto, and full control schemas                           |
+| [docs/security.md](docs/security.md)                                               | Zero-cloud privacy guarantees, RFC1918 TLS scoping, cross-platform OS keychain, mutation guards, and minisign updater signing |
+| [docs/mvp.md](docs/mvp.md)                                                         | v1.0 MVP user flows, supported vs. deferred scope boundaries, and acceptance criteria                                         |
+| [docs/implementation-plan.md](docs/implementation-plan.md)                         | Phased engineering checklist (Phases 0–7 shipped; Phase 8 `v1.2.0` planned)                                                   |
+| [docs/multi-router-v1.2.md](docs/multi-router-v1.2.md)                             | `v1.2.x` multi-ISP & multi-router adapter blueprint (3-family GPON cap, `RouterCapabilities`, 3-layer login portal path)      |
+| [docs/roadmap.md](docs/roadmap.md)                                                 | Post-v1.1 roadmap (`v1.1.0` shipped; `v1.2.x` 3-family ISP GPON adapters & `v2.0` OS code signing/notarization)               |
+| [docs/references.md](docs/references.md)                                           | Open-source ZTE protocol references, Tauri v2 patterns, and desktop UX inspirations                                           |
 
 ---
 

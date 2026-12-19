@@ -61,14 +61,33 @@ LEFTHOOK=0 git commit -m "chore: wip"
 
 ---
 
-## Adding a New Router Adapter
+## Adding a New Router Adapter & Submitting Sanitized Captures
 
-ZedDeck isolates all model-specific endpoints and parsers behind the `RouterAdapter` trait in `src-tauri/src/adapters/mod.rs` (optional features such as parental controls include default `UnsupportedPrivilege` implementations):
+ZedDeck stays focused on **local ISP Fiber / GPON routers** and isolates all model-specific endpoints and parsers behind the `RouterAdapter` trait in `src-tauri/src/adapters/mod.rs` (see [docs/multi-router-v1.2.md](docs/multi-router-v1.2.md) for the `v1.2` scope, 3-family cap, and `RouterCapabilities` contract). Optional capabilities provide default `UnsupportedPrivilege` implementations so new adapters can start lean.
 
-1. Create a new module under `src-tauri/src/adapters/<vendor_model>/`.
+> **Policy:** No adapter ships without anonymized protocol fixtures and passing Rust unit tests. Never submit Telnet/SSH unlock exploits, factory-mode (`webFac`) tools, or `config.bin` patching workflows.
+
+### Implementing an Adapter
+
+1. Create a new module under `src-tauri/src/adapters/<vendor_family>/`.
 2. Implement `RouterAdapter` returning the normalized models in `src-tauri/src/models.rs`.
-3. Add anonymized fixture-driven unit tests (`cargo test`) covering all response parsers and error states.
+3. Add anonymized fixture-driven unit tests (`cargo test`) covering login, status, devices, Wi-Fi, and error states.
 4. Keep React components (`src/`) strictly router-agnostic.
+
+### Submitting Sanitized Browser Captures (No Rust Required)
+
+Help unlock non-PLDT **ZTE `V9+` Lua/XML** (`F670L`/`F670`/`F680`/`F6600P`), **Huawei (`HG8145V5`/`EG8145V5`)**, or **FiberHome (`HG6245D`/`AN5506`)** support by sharing redacted captures in a GitHub Issue:
+
+1. Open your router's local web panel (`http://` or `https://` LAN gateway) with browser **DevTools → Network** open (**Preserve log** enabled).
+2. Record the request URLs, HTTP methods, request form/JSON keys (not values), and raw response bodies for:
+   - Login portal page + login request/response (note whether a custom login path is used)
+   - Device info / status / WAN / PON optical page
+   - Connected clients (Wi-Fi + LAN) and DHCP leases
+   - Wi-Fi SSID settings (read-only capture is fine)
+3. **Mandatory Redaction Checklist (Before Uploading Anything):**
+   - Replace **all** passwords, Wi-Fi keys, DDNS passwords, PPPoE credentials, `login_token`, `_sessionTOKEN`, CSRF tokens, and `Cookie` / `Set-Cookie` (`SID`) headers with placeholders (`REDACTED`).
+   - Replace real **MAC addresses** with documentation MACs (`AA:BB:CC:DD:EE:01`, etc.), real **serial numbers** with `ZTEG00000001`, real **public WAN IPv4/IPv6 addresses** with `198.51.100.10` / `2001:db8::1`, and personal **SSIDs / hostnames** with generic names (`Home-WiFi-5G`, `Device-1`).
+   - Never attach raw `.har` files or `config.bin` backups directly without stripping secrets first.
 
 ---
 

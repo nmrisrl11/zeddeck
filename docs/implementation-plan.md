@@ -1,6 +1,6 @@
 # ZEDDECK — Implementation Plan
 
-> Phased build checklist for **ZedDeck** from project scaffold through UI/UX redesign, `v1.0.0` public launch, and `v1.1.0` release.
+> Phased build checklist for **ZedDeck** from project scaffold through `v1.0.0`, `v1.1.0`, and planned `v1.2.0` multi-ISP/multi-router work.
 
 ---
 
@@ -103,4 +103,27 @@
 - [x] Refresh `docs/assets/screenshots/*.webp` (and verify/refresh `docs/assets/cover-*.webp`) for `v1.1.0` so README and release visuals match the latest app UI (TopBar Global Search + monochrome Notification Center bell, banner-free layout, and **System → General → Notifications & Sound**). _(Repeat this visual asset refresh before cutting every future version release.)_
 - [x] Bump version from `1.0.0` to `1.1.0` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`.
 - [x] Tag and push `v1.1.0` (`git tag v1.1.0 && git push origin v1.1.0`) and publish signed cross-platform GitHub Release bundles (16 assets), public CDN `latest.json`, and `SHA256SUMS.txt`.
-- [ ] Live-test the in-app minisign-verified auto-updater upgrading an installed `v1.0.0` build to `v1.1.0`.
+- [x] Live-test the in-app minisign-verified auto-updater upgrading an installed `v1.0.0` build to `v1.1.0` (verified end-to-end).
+
+---
+
+## Phase 8 — `v1.2.0` Release: Multi-ISP ZTE Lua/XML (`V9+`) & Multi-Router Foundation (Planned)
+
+> Detailed engineering blueprint: [docs/multi-router-v1.2.md](multi-router-v1.2.md). Hard cap for `v1.2.x`: max 3 ISP GPON router families (**ZTE Lua/XML `V9+`**, **Huawei `HG8145V5`/`EG8145V5`**, **FiberHome `HG6245D`/`AN5506`**), fixture-verified only.
+
+- [ ] **Core Contracts & Security Validation:**
+  - Add normalized `RouterCapabilities` struct across Rust (`src-tauri/src/models.rs`) and TypeScript (`src/types/router.ts`).
+  - Add strict `validate_login_path` validation (`src-tauri/src/security.rs` & `src/lib/validators.ts`) and optional `loginPath` + `adapterId` persistence in `profiles.json` (`SavedRouterProfile`, backward-compatible).
+  - Add `src-tauri/src/adapters/registry.rs` with non-destructive `probe_gateway()` auto-detection and adapter factory.
+- [ ] **Generalized ZTE Lua/XML (`V9+`) Multi-ISP Adapter:**
+  - Replace hardcoded PLDT portal checks in `auth.rs` with 3-layer login portal resolution (explicit `loginPath` override → data-driven ISP portal map with `404` fallback → `/` root default).
+  - Support HTTP/HTTPS RFC1918 gateways, optional `setEncode` detection, and graceful `_tag` capability fallback across non-PLDT `F670L` and sibling `V9+` models (`F670`, `F680`, `F6600P`, `F6605P`) while keeping all 29 PLDT fixtures passing.
+- [ ] **Frontend & Dev Simulator Capability Support:**
+  - Add collapsed **Advanced → Login Portal Path** input on the Connect screen (persisted per profile) and show detected router/adapter metadata in System.
+  - Wire `RouterCapabilities` gating (`<Alert variant="caution">`, `role="note"`) and ISP-agnostic router/privilege copy across all feature views.
+  - Add multi-ISP / limited-firmware presets to `src/dev/` and cover new flows with Vitest, Rust, and Playwright E2E tests.
+- [ ] **Capture-Gated Next Adapters (`v1.2.x`):**
+  - Maintain the sanitized capture & fixture workflow in `CONTRIBUTING.md`.
+  - Implement and fixture-test **Huawei `HG8145V5`/`EG8145V5`** and **FiberHome `HG6245D`/`AN5506`** adapters once anonymized captures are verified.
+- [ ] **Pre-Release Refresh & Verification (`v1.2.0`):**
+  - Refresh `docs/assets/screenshots/*.webp` and `docs/assets/cover-*.webp` before tagging, run the full Rust + Frontend + E2E + `$audit-privacy` verification gate, and publish `v1.2.0`.

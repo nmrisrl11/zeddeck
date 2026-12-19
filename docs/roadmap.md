@@ -6,7 +6,7 @@
 >
 > **Shipped in `v1.0.0` (Group 1 + Port Forwarding):** **WLAN MAC Filtering**, **Scheduled Parental Controls**, **Port Forwarding & Automatic `adminpldt` (`/PLDTadminLogin`) Superadmin Login**, **Wi-Fi Radio, Sleep Schedule & Band Steering Tuning**, **Per-SSID VAP Isolation & Max Clients**, **Nearby Wi-Fi Scanner**, **Offline Wi-Fi QR Code Share**, **WAN & Ethernet Port Telemetry + Local CPU/Memory/LAN/Wi-Fi Sparklines**, **Rich Device Details, Wake-on-LAN, Activity Log & CSV/JSON/Local Backup Export**, **Multi-Router Saved Profiles**, **Local Host Network Diagnostics**, **Admin Account Password Change (`accountMgr`)**, **Cross-Platform System Tray + Launch at OS Login**, **Native OS Toast Notifications (`tauri-plugin-notification`)**, **Unknown-Device & WAN Outage Alerts**, **Configurable Auto-Refresh & Keyboard Shortcuts**, **Privacy-First User-Triggered / Opt-In Signed Updates (`tauri-plugin-updater` + core `app.request_restart()`)**, **Dark & Light Mode**, and **Cross-Platform OS Keychain Support (Windows, macOS, Linux)**.
 >
-> **Shipping in `v1.1.0` (Complete Group 2 ZTE F670L Suite + Global Search, Notification Center & Synthetic Sounds):** All **8 implementable Group 2 ZTE F670L capabilities** (Read-Only Fiber / PON Optical Signal Telemetry, DHCP Pool/LAN DNS & Static Leases, Manual Wi-Fi Channel/Width/TX Power, Firewall Level/Anti-DoS/DMZ/UPnP IGD/DDNS, URL Filtering, Router-Side Ping/Traceroute & Router System Logs) plus **Global Search (`Ctrl/Cmd+K`)**, **Monochrome Notification Center Dropdown**, and **Synthetic Web Audio Notification Sounds**.
+> **Shipped in `v1.1.0` (Complete Group 2 ZTE F670L Suite + Global Search, Notification Center & Synthetic Sounds):** All **8 implementable Group 2 ZTE F670L capabilities** (Read-Only Fiber / PON Optical Signal Telemetry, DHCP Pool/LAN DNS & Static Leases, Manual Wi-Fi Channel/Width/TX Power, Firewall Level/Anti-DoS/DMZ/UPnP IGD/DDNS, URL Filtering, Router-Side Ping/Traceroute & Router System Logs) plus **Global Search (`Ctrl/Cmd+K`)**, **Monochrome Notification Center Dropdown**, and **Synthetic Web Audio Notification Sounds**.
 
 ---
 
@@ -15,9 +15,9 @@
 The following categories remain **strictly out of scope** in ZedDeck to protect users from losing internet service, bricking hardware, or compromising local-first privacy:
 
 - **ISP WAN / PON / VLAN / Bridge / TR-069 / VoIP Mutations:** Mutating ISP provisioning stays strictly excluded to prevent accidental loss of fiber internet, IPTV, or voice service. Read-only WAN status telemetry (`v1.0.0`) and read-only optical/PON fiber signal telemetry (`v1.1.0`) are supported.
-- **Firmware Flashing & Image Uploads:** High brick risk; firmware updates belong strictly to official ISP or vendor recovery paths.
+- **Firmware Flashing, Image Uploads & `config.bin` Patching:** High brick risk; firmware updates and binary backup patching belong strictly to official ISP or vendor recovery paths.
 - **Factory Reset:** Destructive wipe of router and ISP/LAN configuration.
-- **Telnet / SSH Unlock Exploits & Privilege-Escalation Workarounds:** ZedDeck communicates exclusively via standard web-panel HTTP/XML endpoints under the user's own credentials.
+- **Telnet / SSH Unlock Exploits & Privilege-Escalation Workarounds (`webFac` / Factory Mode):** ZedDeck communicates exclusively via standard web-panel HTTP(S) endpoints under the user's own credentials.
 - **Cloud Backends, User Accounts & Telemetry:** Zero remote servers, zero tracking, zero background phoning home (see [docs/security.md](security.md)).
 
 ---
@@ -38,14 +38,33 @@ All **8 implementable Group 2 ZTE F670L capabilities** have been live-captured, 
 
 ---
 
-## Phase 2 — Multi-Router Adapter Ecosystem (v1.2)
+## Phase 2 — Multi-ISP & Multi-Router Adapter Ecosystem (`v1.2.x`)
 
-- Build directly on the Rust `RouterAdapter` trait—v1.x ships `ZteF670lAdapter`, while all protocol/XML/crypto logic stays isolated in `src-tauri/src/adapters/` so additional ISP GPON router adapters (especially popular in the Philippines & Southeast Asia) plug in without frontend changes:
-  - **ZTE family:** F660, F670, F680, F6600P (shared Lua/XML/crypto helpers)
-  - **Huawei:** HG8145V5 / EchoLife series
-  - **FiberHome:** AN5506 / HG6245D series
-- Auto-detect router model on connect and select the matching adapter automatically.
-- Expand community adapter contribution docs (`CONTRIBUTING.md`) with fixture recording guides.
+> Full engineering specification: [docs/multi-router-v1.2.md](multi-router-v1.2.md).
+
+### Scope & Limitation Rules
+
+- **ISP Fiber / GPON Niche Only:** Stay focused on local ISP GPON ONTs rather than sprawling into consumer/mesh routers or cloud-locked ecosystems.
+- **Hard 3-Family Cap for `v1.2.x`:** **ZTE Lua/XML (`V9+`)**, **Huawei (`HG8145V5`/`EG8145V5`)**, and **FiberHome (`HG6245D`/`AN5506`)**.
+- **Fixture-Verified Only:** Never ship an adapter without anonymized protocol fixtures and passing Rust unit tests.
+
+### `v1.2.0` — Foundation & Multi-ISP ZTE Lua/XML (`V9+`)
+
+- [ ] **Adapter Registry & Gateway Auto-Detection (`probe_gateway`):** Fingerprint the local gateway family safely over RFC1918 LAN before login and route to the matching `RouterAdapter`.
+- [ ] **`RouterCapabilities` Contract:** Return per-router/firmware capability flags to React so unsupported tabs/controls display calm _"Not supported on this router/firmware"_ notices alongside account-privilege notices.
+- [ ] **3-Layer Login Portal Handling:** Default `/` for standard & non-PLDT superadmin accounts, data-driven ISP portal table (`adminpldt` → `/PLDTadminLogin`) with graceful fallback, and an optional validated **Advanced → Login Portal Path** override saved per profile.
+- [ ] **Generalized ZTE Lua/XML (`V9+`) Adapter:** Extend `ZteF670lAdapter` to support non-PLDT **ZTE F670L** (Converge, Globe, IndiHome, generic builds) and sibling `V9+` Lua/XML models (**F670**, **F680**, **F6600P**, **F6605P**) with HTTP/HTTPS tolerance, optional `setEncode` detection, and resilient `_tag` fallback.
+- [ ] **Frontend & Dev Simulator Support:** Wire `RouterCapabilities` gating, ISP-agnostic model/privilege copy, optional Connect login-path input, and multi-ISP / limited-firmware Dev Simulator presets.
+- [ ] **Sanitized Capture & Adapter Guide ([CONTRIBUTING.md](../CONTRIBUTING.md)):** Step-by-step DevTools capture and redaction checklist so community members can safely contribute anonymized router fixtures.
+
+### `v1.2.x` — Capture-Gated Vendor Adapters (Max 2 Additional Families)
+
+- [ ] **Huawei EchoLife / OptiXstar (`HG8145V5` / `EG8145V5`):** Built behind `RouterAdapter` once verified anonymized fixtures are available.
+- [ ] **FiberHome GPON (`HG6245D` / `AN5506`):** Built behind `RouterAdapter` once verified anonymized fixtures are available.
+
+### Explicitly Deferred Out of `v1.2.x`
+
+- Older ZTE `.gch` (`F609` / `F660`), Nokia GPON, OpenWrt, MikroTik, TP-Link, and all cloud-only mesh systems.
 
 ---
 
